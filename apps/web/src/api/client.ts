@@ -129,6 +129,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   const body = await parseBody(response);
 
+  if (response.status === 429) {
+    const retryAfter = Number(response.headers.get("retry-after") ?? "");
+    throw new ApiError({
+      status: 429,
+      code: "rate_limited",
+      message: "Rate limit exceeded for this route group.",
+      details: Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : undefined,
+    });
+  }
+
   if (response.ok) return normalizeResponse(path, body) as T;
 
   if (typeof body === "object" && body !== null && "error" in body) {

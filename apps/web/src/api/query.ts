@@ -57,6 +57,34 @@ export const queryClient = new QueryClient({
 
 const keyOf = (path: string) => ["api", path] as const;
 
+/**
+ * One 429 is enough: every tab pauses network calls until the server's window
+ * resets. Ticking observers keep running, but they fail locally instead of
+ * asking the rate limiter for another rejection.
+ */
+let limitedUntil = 0;
+
+async function fetchApi<T>(path: string, signal: AbortSignal): Promise<T> {
+  const waitMs = limitedUntil - Date.now();
+  if (waitMs > 0) {
+    throw new ApiError({
+      status: 429,
+      code: "rate_limited",
+      message: "The API is rate limiting this console; retrying after the window resets.",
+      details: { retryAfterSeconds: Math.ceil(waitMs / 1000) },
+    });
+  }
+  try {
+    return await api.get<T>(path, signal);
+  } catch (error) {
+    if (isApiError(error, "rate_limited")) {
+      const retry = Number(error.details?.retryAfterSeconds ?? 30);
+      limitedUntil = Date.now() + Math.min(Math.max(retry, 3), 10) * 1000;
+    }
+    throw error;
+  }
+}
+
 export function invalidate(prefix: string | string[]): void {
   const prefixes = Array.isArray(prefix) ? prefix : [prefix];
   void queryClient.invalidateQueries({
@@ -80,7 +108,7 @@ export function useApiQuery<T>(
 
   const query = useQuery({
     queryKey: keyOf(path ?? ""),
-    queryFn: ({ signal }) => api.get<T>(path as string, signal),
+    queryFn: ({ signal }) => fetchApi<T>(path as string, signal),
     enabled: active,
     refetchInterval: interval ?? false,
     refetchIntervalInBackground: false,

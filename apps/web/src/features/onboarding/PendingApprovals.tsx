@@ -45,8 +45,22 @@ export function PendingApprovals({
         </div>
         <Badge tone={items.length > 0 ? "warning" : "neutral"}>{items.length} waiting</Badge>
       </div>
+      {error && items.length > 0 ? (
+        <p className="hint" role="status">
+          The API is rate limiting this console. Showing the last known list; it retries
+          automatically.
+        </p>
+      ) : null}
       <DataState
-        state={loading ? "loading" : error ? "error" : items.length === 0 ? "empty" : "success"}
+        state={
+          loading && items.length === 0
+            ? "loading"
+            : error && items.length === 0
+              ? "error"
+              : items.length === 0
+                ? "empty"
+                : "success"
+        }
         error={error}
         onRetry={onRetry}
         emptyTitle="No consent is waiting for approval."
