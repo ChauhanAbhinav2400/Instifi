@@ -91,20 +91,40 @@ export async function syncFromChain(
 
   const agentIds = Array.from({ length: Math.min(counts.agents, limit) }, (_, i) => String(i + 1));
   for (const agentId of agentIds) {
-    if (await ctx.store.getAgent(agentId)) continue;
     const raw = await ctx.chain.getAgent(agentId);
     if (!raw) continue;
-    await ctx.store.upsertAgent(agentFromChain(ctx, agentId, raw));
+    const next = agentFromChain(ctx, agentId, raw);
+    const existing = await ctx.store.getAgent(agentId);
+    // Convergence, not just first fill: a status change or a rotated runtime on
+    // chain must reach the row. A retired agent left as ACTIVE in the database
+    // would still pass the offer preflight.
+    if (
+      existing &&
+      existing.status === next.status &&
+      existing.operator === next.operator &&
+      existing.runtime === next.runtime &&
+      existing.vault === next.vault &&
+      existing.metadataURI === next.metadataURI &&
+      existing.registeredAt === next.registeredAt
+    ) {
+      continue;
+    }
+    await ctx.store.upsertAgent(next);
     result.agents += 1;
   }
 
   const requestIds = Array.from({ length: Math.min(counts.requests, limit) }, (_, i) => String(i + 1));
   for (const requestId of requestIds) {
-    let request = await ctx.store.getRequest(requestId);
-    if (!request) {
-      const raw = await ctx.chain.getRequest(requestId);
-      if (!raw) continue;
-      request = requestFromChain(ctx, requestId, raw);
+    const existingRequest = await ctx.store.getRequest(requestId);
+    const rawRequest = await ctx.chain.getRequest(requestId);
+    if (!rawRequest) continue;
+    const request = requestFromChain(ctx, requestId, rawRequest);
+    if (
+      !existingRequest ||
+      existingRequest.status !== request.status ||
+      existingRequest.loanId !== request.loanId ||
+      existingRequest.expiresAt !== request.expiresAt
+    ) {
       await ctx.store.upsertRequest(request);
       result.requests += 1;
     }
@@ -112,20 +132,41 @@ export async function syncFromChain(
     // Offers hang off a request; hydrate the ones this database has never seen.
     const offerIds = await ctx.chain.getRequestOfferIds(requestId).catch(() => []);
     for (const offerId of offerIds.slice(0, limit)) {
-      if (await ctx.store.getOffer(offerId)) continue;
       const raw = await ctx.chain.getOffer(offerId);
       if (!raw) continue;
-      await ctx.store.upsertOffer(offerFromChain(ctx, request, offerId, raw));
+      const next = offerFromChain(ctx, request, offerId, raw);
+      const existing = await ctx.store.getOffer(offerId);
+      if (
+        existing &&
+        existing.status === next.status &&
+        existing.expiresAt === next.expiresAt &&
+        existing.aprBps === next.aprBps &&
+        existing.collateral === next.collateral
+      ) {
+        continue;
+      }
+      await ctx.store.upsertOffer(next);
       result.offers += 1;
     }
   }
 
   const loanIds = Array.from({ length: Math.min(counts.loans, limit) }, (_, i) => String(i + 1));
   for (const loanId of loanIds) {
-    if (await ctx.store.getLoan(loanId)) continue;
     const raw = await ctx.chain.getLoan(loanId);
     if (!raw) continue;
-    await ctx.store.upsertLoan(await loanFromChain(ctx, loanId, raw));
+    const next = await loanFromChain(ctx, loanId, raw);
+    const existing = await ctx.store.getLoan(loanId);
+    if (
+      existing &&
+      existing.status === next.status &&
+      existing.paid === next.paid &&
+      existing.paidCount === next.paidCount &&
+      existing.outstandingObligation === next.outstandingObligation &&
+      existing.nextDue === next.nextDue
+    ) {
+      continue;
+    }
+    await ctx.store.upsertLoan(next);
     result.loans += 1;
   }
 
