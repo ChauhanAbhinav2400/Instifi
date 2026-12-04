@@ -37,7 +37,7 @@ export default function DiagnosticsPage() {
     <div className="stack stack-6">
       <PageHeading
         title="Diagnostics"
-        subtitle="Deployment, capability, oracle, indexer, database, MCP, and HCS state. No secrets."
+        subtitle="Deployment, capability, oracle, indexer, MCP, and HCS state. No secrets."
         actions={
           <div className="cluster">
             <Button variant="secondary" onClick={copy} disabled={!data}>
@@ -84,25 +84,15 @@ export default function DiagnosticsPage() {
             </DiagnosticCard>
             <DiagnosticCard title="Capabilities">
               <ul className="capability-list">
-                {Object.entries(config.capabilities).map(([name, configured]) => (
-                  <li key={name}>
-                    <span>{name.toUpperCase()}</span>
-                    <span>{configured ? "Configured" : "Not configured"}</span>
-                  </li>
-                ))}
+                {Object.entries(config.capabilities)
+                  .filter(([name]) => name !== "ens" && name !== "x402")
+                  .map(([name, configured]) => (
+                    <li key={name}>
+                      <span>{name.toUpperCase()}</span>
+                      <span>{configured ? "Configured" : "Not configured"}</span>
+                    </li>
+                  ))}
               </ul>
-            </DiagnosticCard>
-            <DiagnosticCard title="Contracts">
-              <div className="stack stack-3">
-                {Object.entries(config.contracts).map(([name, address]) =>
-                  address ? (
-                    <div key={name} className="cluster-between">
-                      <span className="strong">{name}</span>
-                      <CopyValue value={address} label={`Copy ${name} address`} />
-                    </div>
-                  ) : null,
-                )}
-              </div>
             </DiagnosticCard>
             <DiagnosticCard title="Oracle">
               <DefinitionList
@@ -123,10 +113,9 @@ export default function DiagnosticsPage() {
                 ]}
               />
             </DiagnosticCard>
-            <DiagnosticCard title="Database and MCP">
+            <DiagnosticCard title="MCP and manifest">
               <DefinitionList
                 items={[
-                  { term: "Database", value: config.capabilities.postgres ? "Configured" : "Not configured" },
                   { term: "MCP", value: "Not exposed by the manifest" },
                   { term: "Manifest version", value: config.protocolVersion ?? "instifi.lender", mono: true },
                 ]}
@@ -140,6 +129,19 @@ export default function DiagnosticsPage() {
                   { term: "Decisions topic", value: config.topics?.decisions ?? "Not reported", mono: Boolean(config.topics?.decisions) },
                 ]}
               />
+            </DiagnosticCard>
+
+            <DiagnosticCard title="Contracts" wide>
+              <div className="contract-list">
+                {Object.entries(config.contracts).map(([name, address]) =>
+                  address ? (
+                    <div key={name} className="contract-row">
+                      <span className="strong">{name}</span>
+                      <CopyValue value={address} label={`Copy ${name} address`} />
+                    </div>
+                  ) : null,
+                )}
+              </div>
             </DiagnosticCard>
           </div>
         </Panel>
@@ -182,8 +184,6 @@ export default function DiagnosticsPage() {
                   [
                     ["HTS", data.capabilities.hts],
                     ["HCS", data.capabilities.hcs],
-                    ["ENS", data.capabilities.ens],
-                    ["x402", data.capabilities.x402],
                     ["Chainlink", data.capabilities.chainlink],
                     ["Postgres", data.capabilities.postgres],
                     ["Model", data.capabilities.model],
@@ -209,22 +209,6 @@ export default function DiagnosticsPage() {
               />
             </DiagnosticCard>
 
-            <DiagnosticCard title="Contracts">
-              <div className="stack stack-3">
-                {Object.entries(data.contracts).map(([name, contract]) => (
-                  <div key={name} className="cluster-between">
-                    <div className="stack stack-2">
-                      <span className="strong">{name}</span>
-                      <CopyValue value={contract.address} label={`Copy ${name} address`} />
-                    </div>
-                    <Badge tone={contract.codePresent ? "success" : "danger"}>
-                      {contract.codePresent ? "Bytecode present" : "Bytecode missing"}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            </DiagnosticCard>
-
             <DiagnosticCard title="Oracle">
               <DefinitionList
                 items={[
@@ -244,16 +228,6 @@ export default function DiagnosticsPage() {
                   { term: "Last block", value: data.indexer.lastBlock, mono: true },
                   { term: "Lag", value: `${data.indexer.lagBlocks} blocks` },
                   { term: "Status", value: data.indexer.status },
-                ]}
-              />
-            </DiagnosticCard>
-
-            <DiagnosticCard title="Database">
-              <DefinitionList
-                items={[
-                  { term: "Status", value: data.database.status },
-                  { term: "Migrations", value: data.database.migrations },
-                  { term: "Latency", value: `${data.database.latencyMs} ms` },
                 ]}
               />
             </DiagnosticCard>
@@ -290,6 +264,22 @@ export default function DiagnosticsPage() {
                 ]}
               />
             </DiagnosticCard>
+
+            <DiagnosticCard title="Contracts" wide>
+              <div className="contract-list">
+                {Object.entries(data.contracts).map(([name, contract]) => (
+                  <div key={name} className="contract-row">
+                    <div className="cluster-between">
+                      <span className="strong">{name}</span>
+                      <Badge tone={contract.codePresent ? "success" : "danger"}>
+                        {contract.codePresent ? "Bytecode present" : "Bytecode missing"}
+                      </Badge>
+                    </div>
+                    <CopyValue value={contract.address} label={`Copy ${name} address`} />
+                  </div>
+                ))}
+              </div>
+            </DiagnosticCard>
           </div>
         ) : null}
       </DataState>
@@ -297,16 +287,27 @@ export default function DiagnosticsPage() {
       <Panel title="Redaction" tone="muted">
         <p className="muted">
           The API redacts the RPC host. This page never reads environment variables, secrets,
-          database URLs, or private keys. Copying diagnostics copies only the visible projection.
+          connection strings, or private keys. Copying diagnostics copies only the visible projection.
         </p>
       </Panel>
     </div>
   );
 }
 
-function DiagnosticCard({ title, children }: { title: string; children: React.ReactNode }) {
+function DiagnosticCard({
+  title,
+  wide = false,
+  children,
+}: {
+  title: string;
+  wide?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="diagnostic-card" aria-labelledby={`diag-${title}`}>
+    <section
+      className={wide ? "diagnostic-card diagnostic-card-wide" : "diagnostic-card"}
+      aria-labelledby={`diag-${title}`}
+    >
       <h2 id={`diag-${title}`}>{title}</h2>
       {children}
     </section>

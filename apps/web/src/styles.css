@@ -2111,6 +2111,24 @@ textarea {
   background: var(--color-surface);
 }
 
+.diagnostic-card-wide {
+  grid-column: 1 / -1;
+}
+
+.contract-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px 32px;
+}
+
+.contract-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
 .diagnostic-card h2 {
   margin-bottom: 8px;
   font-size: 14px;
