@@ -27,7 +27,13 @@ export type EvaluationFacts = {
 const BPS = 10_000n;
 const E18 = 10n ** 18n;
 
-export function evaluate(policy: Policy, facts: EvaluationFacts): EngineDecision {
+export type DecideOverride = { aprBps?: number; collateral?: bigint };
+
+export function evaluate(
+  policy: Policy,
+  facts: EvaluationFacts,
+  override: DecideOverride = {},
+): EngineDecision {
   const localHash = policyHash(policy);
   if (facts.policyHashPinned && facts.policyHashPinned.toLowerCase() !== localHash.toLowerCase()) {
     return abstain("policy_hash_mismatch", undefined, true);
@@ -91,7 +97,9 @@ export function evaluate(policy: Policy, facts: EvaluationFacts): EngineDecision
   if (postUtilization > policy.rules.maxUtilizationBps) return abstain("utilization_limit");
   const currentUtilization = utilizationBps(reserved, totalLiquidity);
   const bestCompetitor = bestCompetitorApr(facts.offers, facts.agent.agentId);
-  const apr = proposeApr(policy, facts.request.durationMonths, currentUtilization, bestCompetitor);
+  const apr =
+    override.aprBps ??
+    proposeApr(policy, facts.request.durationMonths, currentUtilization, bestCompetitor);
   if (apr < policy.rules.minAprBps || apr > policy.rules.maxAprBps) return abstain("apr_out_of_range");
   if (apr > facts.request.maxAprBps) {
     return abstain("apr_out_of_range", facts.request.maxAprBps < policy.rules.minAprBps ? "request_below_floor" : "request_max_apr");
@@ -103,7 +111,8 @@ export function evaluate(policy: Policy, facts: EvaluationFacts): EngineDecision
     return abstain("installment_limit");
   }
   const maxCollateral = toBigInt(facts.request.maxCollateral);
-  const collateral = requiredCollateral(finance.total, policy.rules.maxLtvBps, price);
+  const collateral =
+    override.collateral ?? requiredCollateral(finance.total, policy.rules.maxLtvBps, price);
   if (collateral === null) return abstain("ltv_exceeded", "collateral_rounding");
   if (maxCollateral !== null && collateral > maxCollateral) return abstain("ltv_exceeded", "collateral_above_request_max");
   const collateralValue = (collateral * price) / E18;
@@ -139,6 +148,9 @@ export function evaluate(policy: Policy, facts: EvaluationFacts): EngineDecision
   }
   return { kind: "BID", action: "SUBMIT", aprBps: apr, collateral, expiresAt, reason: `policy_${policy.objective}` };
 }
+
+export const abstainDecision = (reason: GuardReason, detail?: string): EngineDecision =>
+  abstain(reason, detail);
 
 function proposeApr(policy: Policy, durationMonths: number, utilization: number, bestCompetitorApr: number | null): number {
   const rules = policy.rules;

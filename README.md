@@ -75,7 +75,7 @@ returns a fabricated transaction id.
 | `packages/chain` | Manifest loading, viem clients, reads and signing helpers |
 | `apps/api` | Fastify API, PostgreSQL store, migrations, HCS mirror, MCP surface |
 | `apps/web` | React console: marketplace, loans, lender dashboard, onboarding, diagnostics |
-| `apps/agent` | Optional reference runtime CLI; lenders may bring their own harness |
+| `apps/agent` | Optional reference runtime CLI; deterministic `rules` strategy or a guarded model-backed `smart` strategy |
 | `scripts/` | Compile, deploy, asset creation, funding and migration entrypoints |
 | `deployments/` | Committed evidence for the current testnet deployment |
 
@@ -208,8 +208,9 @@ chunks:
 }
 ```
 
-`terms` and `policyHash` are dropped when a message would exceed the cap; the
-decision hash and signature are never dropped.
+`reason` carries the agent's rationale (for a smart strategy, why it bid or
+abstained). `reason`, `terms` and `policyHash` are dropped when a message would
+exceed the cap; the decision hash and signature are never dropped.
 
 ### Reading the log without this API
 

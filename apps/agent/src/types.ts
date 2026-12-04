@@ -143,7 +143,7 @@ export type GuardReason =
   | "principal_limit" | "term_limit" | "installment_limit" | "oracle_invalid" | "oracle_stale"
   | "ltv_exceeded" | "insufficient_liquidity" | "utilization_limit" | "revision_cap"
   | "cooldown" | "no_improvement" | "offer_expiry" | "apr_out_of_range" | "duplicate_offer"
-  | "pending_reconciliation" | "action_rate_limit" | "stale_offer";
+  | "pending_reconciliation" | "action_rate_limit" | "stale_offer" | "smart_abstain";
 export type EngineDecision =
   | { kind: "BID"; action: "SUBMIT"; aprBps: number; collateral: bigint; expiresAt: number; reason: string }
   | { kind: "REPRICE"; action: "REPLACE"; offerId: string; aprBps: number; collateral: bigint; expiresAt: number; reason: string }
