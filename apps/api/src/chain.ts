@@ -66,6 +66,8 @@ export interface ChainReads {
   liquidationThresholdBps(): Promise<number | null>;
   balanceOf(token: Address, account: Address): Promise<string | null>;
   nativeBalance(account: Address): Promise<string | null>;
+  /** Highest ids on chain, so a fresh database can hydrate from the deployment. */
+  counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null>;
   allowance(token: Address, owner: Address, spender: Address): Promise<string | null>;
 }
 
@@ -369,6 +371,9 @@ class UnavailableChain implements ChainReads {
   async liquidationThresholdBps(): Promise<number | null> { return null; }
   async balanceOf(): Promise<string | null> { return null; }
   async nativeBalance(): Promise<string | null> { return null; }
+  async counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null> {
+    return null;
+  }
   async allowance(): Promise<string | null> { return null; }
 }
 
@@ -678,6 +683,25 @@ class ViemChain implements ChainReads {
   async nativeBalance(account: Address): Promise<string | null> {
     try {
       return String(await this.client.getBalance({ address: account }));
+    } catch {
+      return null;
+    }
+  }
+
+  async counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null> {
+    try {
+      const [agents, requests, offers, loans] = await Promise.all([
+        this.readContract("LenderAgentRegistry", "agentCount"),
+        this.readContract("CreditMarketplace", "requestCount"),
+        this.readContract("CreditMarketplace", "offerCount"),
+        this.readContract("InstallmentLoan", "loanCount"),
+      ]);
+      return {
+        agents: Number(agents),
+        requests: Number(requests),
+        offers: Number(offers),
+        loans: Number(loans),
+      };
     } catch {
       return null;
     }

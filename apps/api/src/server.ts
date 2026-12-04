@@ -8,6 +8,7 @@ import { createChain, type ChainReads } from "./chain.ts";
 import { createFaucet, type Faucet } from "./faucet.ts";
 import { openStore, type Store } from "./db/index.ts";
 import { startHcsWorkers, type HcsWorkers } from "./hcs/worker.ts";
+import { startChainSync, type ChainSync } from "./sync.ts";
 import { IdempotencyStore } from "./idempotency.ts";
 import { SseHub } from "./events.ts";
 import type { ServiceContext } from "./service.ts";
@@ -39,6 +40,8 @@ export interface BuildOptions {
   dataStore?: Store | null;
   /** Start the HCS relay and mirror loops. Defaults to on outside tests. */
   hcsWorkers?: boolean;
+  /** Hydrate projection tables from chain. Defaults to on outside tests. */
+  chainSync?: boolean;
 }
 
 export interface BuiltApi {
@@ -83,6 +86,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     faucet,
     dataStore,
     hcs: hcsWorkers,
+    chainSync: null,
     events,
     idempotency,
     now,
@@ -225,6 +229,10 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
   await registerLoanRoutes(app, ctx);
   await registerMcpRoutes(app, ctx);
 
+  const chainSync: ChainSync | null =
+    chain.available && (options.chainSync ?? !isTest) ? startChainSync(ctx) : null;
+  ctx.chainSync = chainSync;
+
   const startedAt = Date.now();
 
   return {
@@ -237,6 +245,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
       return `http://${host}:${port}`;
     },
     async close(): Promise<void> {
+      chainSync?.stop();
       await hcsWorkers?.stop();
       await app.close();
       await store.close();
