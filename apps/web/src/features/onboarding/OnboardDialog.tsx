@@ -4,7 +4,7 @@ import { api, errorCopy } from "../../api/client.ts";
 import { invalidate } from "../../api/query.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
-import { walletClientFromProvider, walletErrorMessage } from "../../wallet/chain.ts";
+import { chainFromConfig, walletClientFromProvider, walletErrorMessage } from "../../wallet/chain.ts";
 import { Alert } from "../../ui/Feedback.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
@@ -169,7 +169,7 @@ export function OnboardDialog({
     setSigning(true);
     try {
       setStage("Waiting for the wallet signature.");
-      const client = walletClientFromProvider(wallet.account);
+      const client = walletClientFromProvider(wallet.account, chainFromConfig(config));
       const signature = await client.signMessage({
         account: wallet.account,
         message: prepared.message,
