@@ -158,7 +158,11 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
   /* 6. rate-limit: the same plugin and budget the reference deployment uses.
      The global window is generous because the console polls several read paths;
      sensitive routes narrow it per route. */
-  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
+  const rateMax = Number(env.RATE_LIMIT_MAX ?? 10_000);
+  await app.register(rateLimit, {
+    max: Number.isFinite(rateMax) && rateMax > 0 ? rateMax : 10_000,
+    timeWindow: "1 minute",
+  });
 
   /* 11. error-handler */
   app.setErrorHandler((error, request, reply) => {

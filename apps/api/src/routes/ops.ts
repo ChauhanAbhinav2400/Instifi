@@ -180,7 +180,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     reply.hijack();
     await events.attach(reply.raw, ip, lastEventId);
     return reply;
-  }, RATE(5));
+  }, RATE(60));
 
   /* ---------------------------------------------------------------- */
   /* POST /api/faucet                                                 */
