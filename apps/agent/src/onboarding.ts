@@ -155,25 +155,55 @@ export async function onboardOnce(options: OnboardOptions): Promise<OnboardResul
 
   let status = invite.status;
   let digest = invite.digest ?? null;
-  let consentSignature: Hex | null = null;
+  let consentSignature: Hex | null = invite.consent ?? null;
 
   if (status === "INVITED") {
     if (invite.deadline < Math.floor(now() / 1000) + 60) {
       throw new OnboardingError("EXPIRED", "consent_deadline_too_close");
     }
-    const joined = await postJoin({
-      apiUrl: options.apiUrl,
-      style,
-      invite,
-      runtime,
-      signer: options.signer,
-      now,
-      fetchImpl: options.fetchImpl,
-      httpTimeoutMs: options.httpTimeoutMs,
-    });
-    digest = joined.digest;
-    status = "JOINED";
-    assertStable(invite, joined);
+    let joined: JoinResponse | null = null;
+    try {
+      joined = await postJoin({
+        apiUrl: options.apiUrl,
+        style,
+        invite,
+        runtime,
+        signer: options.signer,
+        now,
+        fetchImpl: options.fetchImpl,
+        httpTimeoutMs: options.httpTimeoutMs,
+      });
+    } catch (error) {
+      // A consumed join is not an error: re-read and resume from the observed
+      // state, exactly as the single-use state machine requires.
+      if (!(error instanceof OnboardingError) || error.code !== "STATE") throw error;
+      const observed = await getInvite(options.apiUrl, options.inviteId, {
+        fetchImpl: options.fetchImpl,
+        httpTimeoutMs: options.httpTimeoutMs,
+        style,
+      });
+      assertBound(observed.record, runtime, options);
+      if (observed.record.status === "REGISTERED") {
+        return toResult(
+          observed.record,
+          observed.record.digest ?? digest,
+          observed.record.consent ?? consentSignature,
+          runtime,
+          options.policy,
+        );
+      }
+      if (observed.record.status !== "JOINED" && observed.record.status !== "CONSENTED") {
+        throw error;
+      }
+      status = observed.record.status;
+      digest = observed.record.digest ?? digest;
+      consentSignature = observed.record.consent ?? consentSignature;
+    }
+    if (joined) {
+      digest = joined.digest;
+      status = "JOINED";
+      assertStable(invite, joined);
+    }
   }
 
   if (status === "JOINED") {
@@ -198,7 +228,16 @@ export async function onboardOnce(options: OnboardOptions): Promise<OnboardResul
         style,
       });
       assertBound(observed.record, runtime, options);
-      if (observed.record.status !== "CONSENTED" && observed.record.status !== "REGISTERED") {
+      if (observed.record.status === "REGISTERED") {
+        return toResult(
+          observed.record,
+          digest,
+          observed.record.consent ?? consentSignature,
+          runtime,
+          options.policy,
+        );
+      }
+      if (observed.record.status !== "CONSENTED") {
         throw error;
       }
       status = observed.record.status;
@@ -350,6 +389,9 @@ export async function pollRegistered(input: {
       }).catch((error) => {
         throw new OnboardingError("WRONG_SIGNER", "stored_consent_wrong_signer", error.message);
       });
+    }
+    if (record.consent && !input.digest) {
+      throw new OnboardingError("INVALID_RESPONSE", "stored_consent_without_digest");
     }
     if (input.now() >= deadline) {
       throw new OnboardingError("TIMEOUT", "registration_not_confirmed");
@@ -505,6 +547,9 @@ export async function verifyMetadataDocument(
   }
   if (instifi.operator && String(instifi.operator).toLowerCase() !== invite.operator.toLowerCase()) {
     throw new OnboardingError("INVALID_RESPONSE", "registration_operator_mismatch");
+  }
+  if (instifi.registry && String(instifi.registry).toLowerCase() !== invite.registry.toLowerCase()) {
+    throw new OnboardingError("INVALID_RESPONSE", "registration_registry_mismatch");
   }
   if (instifi.chainId !== undefined && Number(instifi.chainId) !== invite.chainId) {
     throw new OnboardingError("INVALID_RESPONSE", "registration_chain_id_mismatch");

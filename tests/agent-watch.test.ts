@@ -19,7 +19,7 @@ import {
   type AgentState,
   type IntentRecord,
 } from "../apps/agent/src/state.ts";
-import { processRequest, stopCondition } from "../apps/agent/src/watch.ts";
+import { processRequest, reconcilePending, stopCondition } from "../apps/agent/src/watch.ts";
 import type { Address, EngineDecision, Hex } from "../apps/agent/src/types.ts";
 import {
   CHAIN_TIME,
@@ -272,6 +272,53 @@ test("policy_hash_change_stops_runtime", async () => {
     state,
   });
   assert.equal(reason, "policy_hash_mismatch");
+});
+
+test("pending_intent_reconciled_on_restart", async () => {
+  const runtimeAddress = await runtime();
+  const fact = facts(runtimeAddress);
+  const decision = evaluate(policy, fact);
+  const state = pendingState(runtimeAddress, decision);
+  state.requests["42"].intent = {
+    ...state.requests["42"].intent!,
+    txHash: ("0x" + "77".repeat(32)) as Hex,
+    at: CHAIN_TIME - 30,
+  };
+  let saves = 0;
+  const count = await reconcilePending({
+    state,
+    now: () => CHAIN_TIME,
+    save: () => {
+      saves++;
+    },
+    chain: {
+      getTransactionReceipt: async () => ({ status: "success" }),
+    },
+  } as never);
+  assert.equal(count, 1);
+  assert.equal(saves, 1);
+  assert.equal(state.requests["42"].intent?.status, "CONFIRMED");
+});
+
+test("unresolved_pending_becomes_reconcile_after_window", async () => {
+  const runtimeAddress = await runtime();
+  const fact = facts(runtimeAddress);
+  const decision = evaluate(policy, fact);
+  const state = pendingState(runtimeAddress, decision);
+  state.requests["42"].intent = {
+    ...state.requests["42"].intent!,
+    txHash: ("0x" + "88".repeat(32)) as Hex,
+    at: CHAIN_TIME - 601,
+  };
+  const count = await reconcilePending({
+    state,
+    now: () => CHAIN_TIME,
+    chain: {
+      getTransactionReceipt: async () => null,
+    },
+  } as never);
+  assert.equal(count, 1);
+  assert.equal(state.requests["42"].intent?.status, "RECONCILE");
 });
 
 test("rate_limit_short_circuits_before_execution", async () => {

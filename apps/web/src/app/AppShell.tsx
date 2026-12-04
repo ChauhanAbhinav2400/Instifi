@@ -1,0 +1,378 @@
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Link, RouteView, routeTitle, useIsActive, useRouter } from "../router.tsx";
+import { useAppConfig } from "./ConfigProvider.tsx";
+import { ErrorBoundary } from "./ErrorBoundary.tsx";
+import { HealthBanner, WalletDialog } from "./WalletDialog.tsx";
+import { useWallet } from "../wallet/WalletProvider.tsx";
+import { useApiQuery, invalidate } from "../api/query.ts";
+import { useBalances } from "../api/balances.ts";
+import { useProjectionStream } from "../api/stream.ts";
+import { api, errorCopy, isApiError } from "../api/client.ts";
+import type { Balances, Health, OnboardingRecord } from "../api/types.ts";
+import { formatToken, shortAddress } from "../api/format.ts";
+import { Badge } from "../ui/Badge.tsx";
+import { Button } from "../ui/Button.tsx";
+import { Dialog } from "../ui/Dialog.tsx";
+import { CopyValue } from "../ui/CopyValue.tsx";
+import { useToast } from "../ui/Toast.tsx";
+import { useTx } from "../tx/useTx.ts";
+import { erc20Abi } from "../tx/abis.ts";
+
+const NAV_ITEMS = [
+  { to: "/", label: "Overview" },
+  { to: "/marketplace", label: "Marketplace" },
+  { to: "/loans", label: "My loans" },
+  { to: "/lender", label: "Lender dashboard" },
+  { to: "/agents", label: "Agent directory" },
+  { to: "/activity", label: "Live agent activity" },
+  { to: "/economics", label: "Economics" },
+  { to: "/fleet", label: "Fleet / onboarding", badge: true },
+  { to: "/diagnostics", label: "Diagnostics" },
+];
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const config = useAppConfig();
+  const wallet = useWallet();
+  const router = useRouter();
+  const [navOpen, setNavOpen] = useState(false);
+  const [walletOpen, setWalletOpen] = useState(false);
+  const walletButtonRef = useRef<HTMLButtonElement>(null);
+  const stream = useProjectionStream();
+
+  const health = useApiQuery<Health>("/api/health", { interval: 15_000 });
+  const pending = useApiQuery<{ items: OnboardingRecord[] }>(
+    wallet.account ? `/api/agents/onboard?operator=${wallet.account}&status=CONSENTED` : null,
+    { interval: 5_000, enabled: Boolean(wallet.account) },
+  );
+  const balances = useBalances(wallet.account);
+
+  const pendingCount = pending.data?.items?.length ?? 0;
+
+  useEffect(() => {
+    if (!wallet.account) setWalletOpen(false);
+  }, [wallet.account]);
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main">
+        Skip to main content
+      </a>
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <Link to="/" className="brand-link" aria-label="InstiFi overview">
+            <span className="brand-mark">InstiFi</span>
+            <span className="brand-sub">Lender console</span>
+          </Link>
+        </div>
+        <nav aria-label="Primary" className="nav">
+          <ul className="nav-list">
+            {NAV_ITEMS.map((item) => (
+              <SidebarItem
+                key={item.to}
+                to={item.to}
+                label={item.label}
+                badge={item.badge ? pendingCount : 0}
+              />
+            ))}
+          </ul>
+        </nav>
+        <div className="sidebar-foot">
+          <span className="sidebar-network">{config.networkLabel}</span>
+          <span className="sidebar-chain mono">Chain {config.chainId}</span>
+        </div>
+      </aside>
+
+      <div className="main-shell">
+        <Topbar
+          title={routeTitle(router.pathname)}
+          config={config}
+          walletButtonRef={walletButtonRef}
+          onOpenWallet={() => setWalletOpen(true)}
+          onOpenNav={() => setNavOpen(true)}
+        />
+        {wallet.account ? <BalancesStrip balances={balances} /> : null}
+        <main id="main" className="main">
+          <div className="page page-with-banners">
+            <TestFundsNotice />
+            <NetworkBanner />
+            {health.data ? <HealthBanner health={health.data} /> : null}
+            {health.error && !health.data ? (
+              <p className="inline-warning" role="status">
+                Health could not be read. {errorCopy(health.error)}
+              </p>
+            ) : null}
+            {children}
+          </div>
+        </main>
+        <AppFooter paused={stream.paused} />
+      </div>
+
+      <Dialog open={navOpen} onClose={() => setNavOpen(false)} title="Navigation" size="sm">
+        <nav aria-label="Primary mobile" className="nav">
+          <ul className="nav-list">
+            {NAV_ITEMS.map((item) => (
+              <SidebarItem
+                key={item.to}
+                to={item.to}
+                label={item.label}
+                badge={item.badge ? pendingCount : 0}
+                onNavigate={() => setNavOpen(false)}
+              />
+            ))}
+          </ul>
+        </nav>
+      </Dialog>
+
+      <WalletDialog open={walletOpen} onClose={() => setWalletOpen(false)} config={config} />
+    </div>
+  );
+}
+
+function SidebarItem({
+  to,
+  label,
+  badge,
+  onNavigate,
+}: {
+  to: string;
+  label: string;
+  badge?: number;
+  onNavigate?: () => void;
+}) {
+  const active = useIsActive(to);
+  return (
+    <li>
+      <Link
+        to={to}
+        className="nav-link"
+        aria-current={active ? "page" : undefined}
+        onClick={onNavigate}
+      >
+        <span className="nav-label">{label}</span>
+        {badge && badge > 0 ? <span className="nav-badge">{badge}</span> : null}
+      </Link>
+    </li>
+  );
+}
+
+function Topbar({
+  title,
+  config,
+  walletButtonRef,
+  onOpenWallet,
+  onOpenNav,
+}: {
+  title: string;
+  config: ReturnType<typeof useAppConfig>;
+  walletButtonRef: RefObject<HTMLButtonElement>;
+  onOpenWallet: () => void;
+  onOpenNav: () => void;
+}) {
+  const wallet = useWallet();
+  return (
+    <header className="topbar">
+      <div className="topbar-left">
+        <button type="button" className="icon-text-button" onClick={onOpenNav} aria-label="Open navigation">
+          Menu
+        </button>
+        <span className="topbar-title">{title}</span>
+      </div>
+      <div className="topbar-actions">
+        <span className="network-badge" data-testid="network-badge">
+          <span className="network-dot" aria-hidden="true" />
+          {config.networkLabel}
+          {wallet.status === "wrong-network" ? <Badge tone="danger">Wrong network</Badge> : null}
+        </span>
+        <button
+          type="button"
+          className="wallet-button"
+          data-testid="wallet-button"
+          ref={walletButtonRef}
+          onClick={onOpenWallet}
+          aria-label={
+            wallet.account
+              ? `Wallet ${shortAddress(wallet.account, 6)}, open wallet menu`
+              : "Connect wallet"
+          }
+        >
+          {wallet.status === "detecting"
+            ? "Checking wallet…"
+            : wallet.status === "connecting"
+              ? "Connecting…"
+              : wallet.account
+                ? shortAddress(wallet.account, 4)
+                : "Connect wallet"}
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function BalancesStrip({ balances }: { balances: ReturnType<typeof useApiQuery<Balances>> }) {
+  const config = useAppConfig();
+  if (balances.loading && !balances.data) {
+    return (
+      <div className="balance-strip" aria-busy="true">
+        <span className="muted">Reading balances…</span>
+      </div>
+    );
+  }
+  if (balances.error && !balances.data) {
+    return (
+      <div className="balance-strip">
+        <span className="muted">
+          {isApiError(balances.error, "not_found")
+            ? "Balances are not exposed by this deployment; the wallet still signs direct transactions."
+            : `Balances unavailable. ${errorCopy(balances.error)}`}
+        </span>
+      </div>
+    );
+  }
+  const data = balances.data;
+  if (!data) return null;
+  return (
+    <div className="balance-strip">
+      <span className="balance-item">
+        <span className="balance-label">Native</span>
+        <span className="mono">{formatToken(data.native, 18, config.nativeCurrency.symbol)}</span>
+      </span>
+      <span className="balance-item">
+        <span className="balance-label">{config.loanAsset.symbol}</span>
+        <span className="mono">{formatToken(data.loan, 6, config.loanAsset.symbol)}</span>
+      </span>
+      <span className="balance-item">
+        <span className="balance-label">{config.collateralAsset.symbol}</span>
+        <span className="mono">{formatToken(data.collateral, 18, config.collateralAsset.symbol)}</span>
+      </span>
+      <span className="balance-item">
+        <span className="balance-label">Association</span>
+        <span>
+          {data.associated === true ? "Associated" : data.associated === false ? "Not associated" : "Check unavailable"}
+        </span>
+      </span>
+      <FaucetButton />
+    </div>
+  );
+}
+
+function FaucetButton() {
+  const config = useAppConfig();
+  const wallet = useWallet();
+  const toast = useToast();
+  const tx = useTx({ config });
+  const [busy, setBusy] = useState(false);
+  const [needsAssociation, setNeedsAssociation] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (config.network !== "hedera-testnet" || !wallet.account) return null;
+
+  const claim = async () => {
+    if (!wallet.account) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/api/faucet", { address: wallet.account });
+      toast.show({ tone: "success", message: "Test funds claimed." });
+      invalidate(["/api/balances", "/api/oracle"]);
+      setNeedsAssociation(false);
+    } catch (cause) {
+      if (isApiError(cause, "needs_association")) {
+        setNeedsAssociation(true);
+        setError("This token is not associated with your account yet. Associate it, then claim again.");
+      } else {
+        setError(errorCopy(cause));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const associate = async () => {
+    await tx.run({
+      steps: [
+        {
+          kind: "contract",
+          label: `Associate ${config.loanAsset.symbol}`,
+          address: config.contracts.LoanToken,
+          abi: erc20Abi,
+          functionName: "associate",
+        },
+      ],
+      refresh: ["/api/balances"],
+      successMessage: `${config.loanAsset.symbol} associated.`,
+    });
+  };
+
+  return (
+    <span className="faucet">
+      <Button size="sm" variant="ghost" onClick={() => void claim()} loading={busy}>
+        Faucet
+      </Button>
+      {needsAssociation ? (
+        <Button size="sm" variant="secondary" onClick={() => void associate()} loading={tx.busy}>
+          Associate {config.loanAsset.symbol}
+        </Button>
+      ) : null}
+      {error ? <span className="inline-warning">{error}</span> : null}
+    </span>
+  );
+}
+
+function NetworkBanner() {
+  const config = useAppConfig();
+  const wallet = useWallet();
+  const [error, setError] = useState<string | null>(null);
+  if (wallet.status !== "wrong-network") return null;
+  return (
+    <div className="network-banner" data-testid="network-banner" role="alert">
+      <div>
+        <strong>
+          Wrong network. Switch to {config.networkLabel} ({config.chainId}) to continue.
+        </strong>
+        {error ? <p className="network-banner-error">{error}</p> : null}
+        {wallet.lastError && !error ? <p className="network-banner-error">{wallet.lastError}</p> : null}
+      </div>
+      <button
+        type="button"
+        className="btn btn-primary btn-sm"
+        onClick={() => {
+          setError(null);
+          void wallet.switchNetwork().catch((cause: unknown) => {
+            setError(cause instanceof Error ? cause.message : "The wallet kept the previous network. No transaction was sent.");
+          });
+        }}
+      >
+        Switch to {config.networkLabel}
+      </button>
+    </div>
+  );
+}
+
+function TestFundsNotice() {
+  const config = useAppConfig();
+  return (
+    <p className="test-funds-notice" role="note">
+      Test environment. Funds have no value. Chain {config.chainId}.
+    </p>
+  );
+}
+
+function AppFooter({ paused }: { paused: boolean }) {
+  const config = useAppConfig();
+  return (
+    <footer className="app-footer">
+      <span>InstiFi · {config.schemaVersion}</span>
+      <Link to="/collateral" className="footer-link">
+        Collateral intelligence — unavailable on this deployment
+      </Link>
+      {paused ? (
+        <span className="stream-note" role="status">
+          Live updates paused; refreshing every few seconds.
+        </span>
+      ) : null}
+      <span className="footer-address">
+        <CopyValue value={config.contracts.CreditMarketplace} display={shortAddress(config.contracts.CreditMarketplace, 6)} label="Copy marketplace address" />
+      </span>
+    </footer>
+  );
+}

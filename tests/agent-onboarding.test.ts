@@ -418,6 +418,60 @@ test("expired_deadline_fails_closed_before_join", async () => {
   assert.equal(state.joinCalls, 0);
 });
 
+test("resume_from_joined_and_consented", async () => {
+  const runtime = await runtimeAddress(RUNTIME_KEY);
+  const signer = makeSigner(RUNTIME_KEY);
+  const state: FetchState = {
+    status: "JOINED",
+    inviteRecord: invite(runtime, { digest: DIGEST }),
+    joinCalls: 0,
+    consentCalls: 0,
+    joinBody: null,
+    consentBody: null,
+    urls: [],
+    consentSignature: null,
+    includeConsent: false,
+  };
+  const result = await onboardOnce(options({ runtime, signer, fetchImpl: makeFetch(state) }));
+  assert.equal(result.status, "REGISTERED");
+  assert.equal(state.joinCalls, 0);
+  assert.equal(state.consentCalls, 1);
+});
+
+test("consumed_join_resumes_from_observed_state", async () => {
+  const runtime = await runtimeAddress(RUNTIME_KEY);
+  const signer = makeSigner(RUNTIME_KEY);
+  const state: FetchState = {
+    status: "INVITED",
+    inviteRecord: invite(runtime),
+    joinCalls: 0,
+    consentCalls: 0,
+    joinBody: null,
+    consentBody: null,
+    urls: [],
+    consentSignature: null,
+    includeConsent: false,
+  };
+  const baseFetch = makeFetch(state);
+  let joinAttempts = 0;
+  const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url.endsWith(`/invites/${INVITE_ID}/join`)) {
+      joinAttempts++;
+      state.status = "JOINED";
+      return jsonResponse(
+        { error: { code: "invalid_state_transition", message: "join already consumed" } },
+        409,
+      );
+    }
+    return baseFetch(input, init);
+  };
+  const result = await onboardOnce(options({ runtime, signer, fetchImpl }));
+  assert.equal(result.status, "REGISTERED");
+  assert.equal(joinAttempts, 1);
+  assert.equal(state.consentCalls, 1);
+});
+
 test("join_message_shape_is_stable", () => {
   const message = joinMessage({
     chainId: 296,

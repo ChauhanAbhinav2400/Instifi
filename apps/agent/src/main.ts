@@ -122,6 +122,7 @@ export function parseArgs(argv: string[]): Args {
   let modes = 0;
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index];
+    if (token === "--") continue;
     if (token === "--help" || token === "-h") {
       args.mode = "help";
       continue;
@@ -135,7 +136,17 @@ export function parseArgs(argv: string[]): Args {
       modes++;
       continue;
     }
+    if (token === "setup") {
+      args.mode = "setup";
+      modes++;
+      continue;
+    }
     if (token === "--watch") {
+      args.mode = "watch";
+      modes++;
+      continue;
+    }
+    if (token === "watch") {
       args.mode = "watch";
       modes++;
       continue;
@@ -145,7 +156,17 @@ export function parseArgs(argv: string[]): Args {
       modes++;
       continue;
     }
+    if (token === "once" || token === "manual") {
+      args.mode = "once";
+      modes++;
+      continue;
+    }
     if (token === "--status") {
+      args.mode = "status";
+      modes++;
+      continue;
+    }
+    if (token === "status") {
       args.mode = "status";
       modes++;
       continue;
@@ -156,8 +177,22 @@ export function parseArgs(argv: string[]): Args {
       modes++;
       continue;
     }
+    if (token === "join" || token === "onboard") {
+      args.mode = "join";
+      modes++;
+      const next = argv[index + 1];
+      if (next && !next.startsWith("-")) {
+        args.inviteId = next;
+        index++;
+      }
+      continue;
+    }
     if (token === "--invite") {
       args.inviteId = requireValue(argv, ++index, "--invite");
+      continue;
+    }
+    if (token === "--request") {
+      parseRequestId(requireValue(argv, ++index, "--request"));
       continue;
     }
     if (token === "--policy") {
@@ -359,10 +394,12 @@ async function runAgent(
   const path = stateFilePath(config.stateDir);
   const state = loadState(path, { runtime, chainId, registry });
   const localHash = policyHash(policy);
-  if (state.policyHash && state.policyHash.toLowerCase() !== localHash.toLowerCase()) {
+  if (!state.policyHash) {
+    throw new GuardError("runtime has no pinned policy hash; complete onboarding first");
+  }
+  if (state.policyHash.toLowerCase() !== localHash.toLowerCase()) {
     throw new GuardError("policy hash does not match the artifact bound to this runtime");
   }
-  state.policyHash = localHash;
   if (state.stopped) throw new GuardError("runtime is stopped; operator action is required");
 
   const chain = new ChainReader({
@@ -425,6 +462,14 @@ async function runAgent(
     if (mode === "once") {
       const result = await runOnce(options);
       saveState(path, state);
+      if (
+        result.kind === "stopped" &&
+        result.stopReason &&
+        result.stopReason !== "pause_file" &&
+        result.stopReason !== "signal"
+      ) {
+        throw new GuardError(result.stopReason);
+      }
       print(args.json, result);
       return 0;
     }
@@ -433,13 +478,17 @@ async function runAgent(
     const stop = () => controller.abort();
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
+    let stopReason: string | null = null;
     try {
-      await runWatch({ ...options, signal: controller.signal });
+      stopReason = await runWatch({ ...options, signal: controller.signal });
     } finally {
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);
     }
     saveState(path, state);
+    if (stopReason && stopReason !== "signal" && stopReason !== "pause_file") {
+      throw new GuardError(stopReason);
+    }
     return 0;
   } finally {
     release();
@@ -465,9 +514,12 @@ async function runStatus(args: Args, env: Record<string, string | undefined>): P
   const health = await market.health();
   print(args.json, {
     runtime,
-    api: health
-      ? { status: health.status, chainId: health.chainId ?? null }
-      : { status: "unavailable", chainId: null },
+    signer: "ready",
+    api: health ? "ready" : "unavailable",
+    apiStatus: health?.status ?? null,
+    mcp: config.mcpUrl ? "ready" : "not_configured",
+    rpc: config.rpcUrl ? "ready" : "not_configured",
+    chainId: health?.chainId ?? config.chainId ?? null,
     state: {
       path,
       agentId: state.agentId,
@@ -620,6 +672,10 @@ function parseTimeout(value: string | undefined): number | undefined {
     throw new ConfigError("AGENT_ONBOARD_TIMEOUT_MS must be a positive integer");
   }
   return parsed;
+}
+
+function parseRequestId(value: string): void {
+  if (!/^[0-9]+$/.test(value)) throw new ConfigError("--request must be an integer id");
 }
 
 function ask(

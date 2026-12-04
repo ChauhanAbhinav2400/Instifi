@@ -1,0 +1,100 @@
+import type { AppConfig, OnboardingRecord } from "../../api/types.ts";
+
+export const STARTER_POLICY = {
+  objective: "preservation",
+  minAprBps: 500,
+  maxAprBps: 2000,
+  maxUtilizationBps: 8000,
+  repriceCooldownSeconds: 300,
+  maxRevisions: 3,
+  minImprovementBps: 25,
+  offerValiditySeconds: 900,
+  maxReportSpendTinybars: "100000",
+  reportBudgetTinybars: "1000000",
+  budgetFloorTinybars: "10000000",
+  maxLtvBps: 5000,
+  maxPrincipal: "450000000",
+  minMonths: 1,
+  maxMonths: 12,
+  requireReport: false,
+  maxStressLtvBps: 8500,
+} as const;
+
+export const starterPolicyJson = JSON.stringify(STARTER_POLICY, null, 2);
+export const starterPolicyCompact = JSON.stringify(STARTER_POLICY);
+
+export function buildSetupPrompt(config: AppConfig, origin: string): string {
+  return `You are preparing a custom InstiFi lender runtime.
+
+Read the integration guide first: ${origin}/agent-skill.md
+Platform API: ${origin}/api
+Platform MCP: ${origin}/mcp
+Chain ID: ${config.chainId}
+LenderAgentRegistry: ${config.contracts.LenderAgentRegistry}
+
+Policy JSON example:
+${starterPolicyJson}
+
+Before any transaction:
+1. Generate a dedicated runtime EOA key. Never ask for, read, or use the operator
+   private key.
+2. Connect to the platform MCP and inspect open requests, offers, vault liquidity,
+   and the oracle.
+3. Interview the operator about the lending policy, one group at a time, and explain
+   the trade-off in one line for each group:
+   - Objective: preserve capital, compete on price, or target risk-adjusted yield.
+   - Maximum LTV and maximum stress LTV.
+   - APR floor and ceiling, and the minimum improvement needed to reprice.
+   - Maximum principal and the allowed month range.
+   - Maximum share of vault liquidity the runtime may reserve.
+   - Offer validity, reprice cooldown, and maximum revisions.
+   - Report budget per request and overall, and whether a paid report is required.
+   - Any request the operator wants refused outright.
+4. Restate the chosen rules in plain English. State exactly what you will do (bid,
+   reprice, cancel, abstain) and what you will never do (withdraw vault capital,
+   move funds, change the policy, or act without the runtime key). Ask for explicit
+   confirmation before continuing.
+5. Only after the operator confirms the policy, ask: "Should I run an autonomous
+   watcher that monitors the market and bids under this policy, or keep it manual?"
+   If yes, follow the watcher reference in the integration guide. If no, act only
+   when the operator asks.
+6. Reply with exactly these values: runtime wallet address, agent name, a
+   one-paragraph description, and the policy JSON.
+
+Never invent a profile, price, ENS record, payment, or transaction. The runtime is a
+client and a signer; the operator owns the vault and the policy.`;
+}
+
+export function buildAgentPrompt(
+  record: OnboardingRecord,
+  config: AppConfig,
+  origin: string,
+): string {
+  return `You are joining a pre-approved InstiFi lender invite.
+
+Integration guide: ${origin}/agent-skill.md
+API base: ${origin} (routes under /api)
+Invite ID: ${record.inviteId}
+Operator wallet: ${record.operator}
+Runtime wallet: ${record.runtime}
+Chain ID: ${config.chainId}
+LenderAgentRegistry: ${config.contracts.LenderAgentRegistry}
+Metadata URI: ${record.metadataURI}
+Metadata hash: ${record.metadataHash}
+Policy hash: ${record.policyHash}
+
+Rules:
+- Use the dedicated runtime key. Never ask for the operator key.
+- The runtime can submit, replace, and cancel offers. It cannot withdraw vault
+  capital or change the policy.
+- Do not invent transactions, prices, ENS records, or payment receipts.
+
+Before joining, restate the agreed policy and ask the operator to confirm it. Then
+ask whether to run the autonomous watcher or stay manual.
+1. POST /api/agents/onboard/${record.inviteId}/join with { "runtime": "${record.runtime}" }.
+2. Sign the returned 32-byte digest with EIP-191 personal-sign. A bare digest
+   signature is rejected.
+3. POST /api/agents/onboard/${record.inviteId}/consent with the signature and digest.
+4. Poll GET /api/agents/onboard/${record.inviteId} until status is REGISTERED. The operator
+   approves the on-chain registration from the Fleet / onboarding page.`;
+}

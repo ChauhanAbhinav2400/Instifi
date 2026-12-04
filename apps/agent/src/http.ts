@@ -113,6 +113,11 @@ export async function requestJson<T>(
 
     const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
     if (response.status === 429) {
+      if (attempt < retries) {
+        await sleep(retryAfterMs ?? backoff(attempt, retryBaseMs, retryCapMs));
+        attempt++;
+        continue;
+      }
       throw new HttpError({
         code: "rate_limited",
         message: errorMessage(data) ?? "rate limited",

@@ -99,7 +99,9 @@ export function evaluate(policy: Policy, facts: EvaluationFacts): EngineDecision
   const principal = toBigInt(facts.request.principal);
   const maxPrincipal = toBigInt(policy.rules.maxPrincipal);
   if (principal === null || maxPrincipal === null) return abstain("principal_limit", "invalid_principal");
-  if (principal <= 0n || principal > maxPrincipal) return abstain("principal_limit");
+  if (principal <= 0n) return abstain("principal_limit");
+  if (principal > maxPrincipal) return abstain("principal_limit");
+  if (principal < 1_000_000n) return abstain("principal_limit", "below_marketplace_minimum");
 
   // 10. Term.
   if (!Number.isInteger(facts.request.durationMonths)) return abstain("term_limit");
@@ -162,6 +164,11 @@ export function evaluate(policy: Policy, facts: EvaluationFacts): EngineDecision
 
   const finance = tryFinanceTerms(principal, apr, facts.request.durationMonths);
   if (!finance) return abstain("apr_out_of_range", "finance_terms_invalid");
+
+  const maxInstallment = toBigInt(facts.request.maxInstallment);
+  if (maxInstallment !== null && (finance.emi > maxInstallment || finance.finalAmount > maxInstallment)) {
+    return abstain("installment_limit");
+  }
 
   const maxCollateral = toBigInt(facts.request.maxCollateral);
   const collateral = requiredCollateral(finance.total, policy.rules.maxLtvBps, price);
