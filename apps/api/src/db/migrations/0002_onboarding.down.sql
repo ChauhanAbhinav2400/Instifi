@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS decisions, onboarding_records CASCADE;

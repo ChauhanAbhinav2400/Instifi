@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS installments, loans, offers, requests, agents CASCADE;
