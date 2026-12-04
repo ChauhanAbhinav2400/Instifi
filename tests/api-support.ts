@@ -256,7 +256,7 @@ export class FakeChain implements ChainReads {
     metadataURI: string;
     metadataHash?: `0x${string}`;
     policyHash?: `0x${string}`;
-    status?: "ACTIVE" | "PAUSED" | "RETIRED";
+    status?: "ACTIVE" | "PAUSED" | "RETIRED" | number;
     now: number;
   }): void {
     this.agents.set(input.agentId, {

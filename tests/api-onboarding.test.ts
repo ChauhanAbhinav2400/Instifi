@@ -165,7 +165,7 @@ test("onboarding happy path: prepare -> invite -> join -> consent -> registered"
     metadataURI: record.metadataURI,
     metadataHash: record.metadataHash,
     policyHash: record.policyHash,
-    status: "ACTIVE",
+    status: 1,
     now: clock.t,
   });
 
@@ -198,6 +198,7 @@ test("onboarding happy path: prepare -> invite -> join -> consent -> registered"
   assert.equal(agent.json().identityConfigured, false);
   assert.equal(agent.json().identity.status, "NOT_CONFIGURED");
   assert.equal(agent.json().registrationTxHash, txHash);
+  assert.equal(agent.json().status, "ACTIVE");
 
   await api.close();
 });
