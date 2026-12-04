@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "instifi.hts",
+  "chainId": 296,
+  "symbol": "iUSDC",
+  "name": "InstiFi Test USDC",
+  "decimals": 6,
+  "tokenId": "0.0.11721843",
+  "evmAddress": "0x0000000000000000000000000000000000b2dc73",
+  "treasury": "0.0.11624437",
+  "initialSupply": "10000000000000",
+  "transactionId": "0.0.11624437@1796349370.605686195",
+  "createdAt": "2026-12-04T01:56:19.507Z"
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "instifi.deployment",
+  "name": "InstiFi",
+  "network": "hedera-testnet",
+  "chainId": 296,
+  "rpcUrl": "https://testnet.hashio.io/api",
+  "deploymentBlock": "43901591",
+  "contracts": {
+    "LoanToken": "0x0000000000000000000000000000000000B2dc73",
+    "CollateralToken": "0x46714b89B4F3d48A43638EcB4020029ef365cBe0",
+    "PriceOracle": "0x8199d25Fd3f543BDB3CA0c1Bb172f22D26ba6DE7",
+    "InstallmentLoan": "0xEE10155e55bD83a5736995aa04133EB5c27AD44e",
+    "CollateralEscrow": "0xE49D4973162DC4EA4Fb942B02F53AE5BA0e6F849",
+    "LiquidationPool": "0x285Ecbd78d35668470Addc826A61De67Ea6bDb38",
+    "LenderAgentRegistry": "0x96F6ebC54072B3Ad206114beF7fE3A100b945E4C",
+    "CreditMarketplace": "0xd872069af8ba279b10B432391aFF26f4205Fab47",
+    "LenderVaultFactory": "0x6e53Ed4552FeF63caf013e9a0e08777f999c8920",
+    "MetadataRegistry": "0xb5959f47C6AF4960eb12670F368A487FD7a347EE"
+  },
+  "transactions": {
+    "CollateralToken": "0x4f5e71e645873391bc695b8f804fc3fa680d120ba043c7a7195de452460b0261",
+    "PriceOracle": "0x8171078ba691ffb099e0695c63e27626412b6a89844e522234b5a65eb9858ada",
+    "InstallmentLoan": "0x2ff4f9821188e48aa59b6135be5b43e41091c92e989b5c1783b1dbdaf16cf47c",
+    "CollateralEscrow": "0x2ff4f9821188e48aa59b6135be5b43e41091c92e989b5c1783b1dbdaf16cf47c",
+    "LiquidationPool": "0x2ff4f9821188e48aa59b6135be5b43e41091c92e989b5c1783b1dbdaf16cf47c",
+    "LenderAgentRegistry": "0xa9455844868b86c2d5f4914f4361d96e7cb34fdeb3abe2e911ca84d64becf446",
+    "CreditMarketplace": "0x763cd2eccdc50a2b1f1e62d560759a8f5075917961afcc03d2eb2152a670142a",
+    "LenderVaultFactory": "0x6e425cb24f4b8179d05a4380530c068d036aaf4df901704a4adb15ca3e395fcf",
+    "MetadataRegistry": "0x3eb61badf6c5399c9cd127ff517dea7952fc81d5d1ee762d56b5c9b0a3840053"
+  },
+  "loanAsset": {
+    "symbol": "iUSDC",
+    "decimals": 6,
+    "kind": "hts",
+    "tokenId": "0.0.11721843"
+  },
+  "oracle": {
+    "kind": "chainlink",
+    "feed": "0xb9d461e0b962aF219866aDfA7DD19C52bB9871b9",
+    "maxAge": 86400,
+    "source": "https://docs.chain.link/data-feeds/price-feeds/addresses?network=hedera"
+  },
+  "topics": {
+    "publisher": "0xb9Fe1F590693bF63f0E132b96fb32B45Bd875fba",
+    "market": "0.0.11721844",
+    "decisions": "0.0.11721847",
+    "economics": "0.0.11721848"
+  }
+}

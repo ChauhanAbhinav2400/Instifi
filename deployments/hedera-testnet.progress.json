@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "instifi.deploy-progress",
+  "network": "hedera-testnet",
+  "chainId": 296,
+  "state": "COMPLETE",
+  "startedAt": "2026-12-04T01:56:43.102Z",
+  "updatedAt": "2026-12-04T01:57:49.037Z",
+  "deploymentBlock": "43901591",
+  "aliases": {
+    "CollateralToken": {
+      "status": "COMPLETE",
+      "hash": "0x4f5e71e645873391bc695b8f804fc3fa680d120ba043c7a7195de452460b0261",
+      "address": "0x46714b89B4F3d48A43638EcB4020029ef365cBe0"
+    },
+    "PriceOracle": {
+      "status": "COMPLETE",
+      "hash": "0x8171078ba691ffb099e0695c63e27626412b6a89844e522234b5a65eb9858ada",
+      "address": "0x8199d25Fd3f543BDB3CA0c1Bb172f22D26ba6DE7"
+    },
+    "InstallmentLoan": {
+      "status": "COMPLETE",
+      "hash": "0x2ff4f9821188e48aa59b6135be5b43e41091c92e989b5c1783b1dbdaf16cf47c",
+      "address": "0xEE10155e55bD83a5736995aa04133EB5c27AD44e"
+    },
+    "LenderAgentRegistry": {
+      "status": "COMPLETE",
+      "hash": "0xa9455844868b86c2d5f4914f4361d96e7cb34fdeb3abe2e911ca84d64becf446",
+      "address": "0x96F6ebC54072B3Ad206114beF7fE3A100b945E4C"
+    },
+    "CreditMarketplace": {
+      "status": "COMPLETE",
+      "hash": "0x763cd2eccdc50a2b1f1e62d560759a8f5075917961afcc03d2eb2152a670142a",
+      "address": "0xd872069af8ba279b10B432391aFF26f4205Fab47"
+    },
+    "LenderVaultFactory": {
+      "status": "COMPLETE",
+      "hash": "0x6e425cb24f4b8179d05a4380530c068d036aaf4df901704a4adb15ca3e395fcf",
+      "address": "0x6e53Ed4552FeF63caf013e9a0e08777f999c8920"
+    },
+    "MetadataRegistry": {
+      "status": "COMPLETE",
+      "hash": "0x3eb61badf6c5399c9cd127ff517dea7952fc81d5d1ee762d56b5c9b0a3840053",
+      "address": "0xb5959f47C6AF4960eb12670F368A487FD7a347EE"
+    }
+  }
+}
