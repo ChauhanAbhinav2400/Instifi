@@ -81,13 +81,16 @@ returns a fabricated transaction id.
 
 ## Web skin
 
-The console uses a **blockwork skin** (`apps/web/src/theme.css`, loaded after
-`styles.css`): flat blocks, 2px ink rules, hard offset shadows, zero container
-radius, Jersey 25 display + JetBrains Mono body. The palette is Supabaze
--inspired: white canvas, near-black ink, one emerald primary (`#3ecf8e`) as the
-only chromatic event in system UI, plus the ROY accent stripe (tomato / amber /
-emerald / indigo / violet / crimson) on footer and hero bands. Dark mode swaps
-to canvas-night surfaces (`#1c1c1c` / `#202020`) with black block edges.
+The console uses a **soft skin** (`apps/web/src/theme.css`, loaded after
+`styles.css`): hairline edges, rounded surfaces, soft depth and generous
+padding instead of the old box mosaic. Iceberg carries the display type, Inter
+the interface copy and JetBrains Mono the numbers and addresses. Panels, stat
+tiles and every record card (offers, loans, agents, decisions, diagnostics) are
+spotlight surfaces, numbers count up, the hero headline resolves from a blur and
+the live feed staggers in (all four adapted from React Bits, see
+`apps/web/src/ui/reactbits`). Dark mode swaps to canvas-night surfaces
+(`#1c1c1c` / `#202020`) while the emerald stays the one chromatic accent; the ROY
+stripe remains on the footer band.
 
 ## Run locally
 
