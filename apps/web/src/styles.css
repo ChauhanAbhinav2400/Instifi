@@ -2474,9 +2474,14 @@ h3 {
 }
 
 .nav-link[aria-current="page"] {
-  background: #303044;
-  color: #d2c6ff;
-  box-shadow: inset 3px 0 #a18bf7;
+  background: #2c2947;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.nav-link[aria-current="page"]:hover {
+  background: #322e51;
+  color: #ffffff;
 }
 
 .nav-link[aria-current="page"]::before {
