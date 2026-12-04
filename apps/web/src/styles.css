@@ -27,18 +27,18 @@
   --color-border: light-dark(rgb(14 15 23 / 0.08), rgb(255 255 255 / 0.08));
   --color-border-strong: light-dark(rgb(14 15 23 / 0.16), rgb(255 255 255 / 0.18));
 
-  /* Accent: Uniswap pink, deepened in light mode for contrast */
-  --color-accent: light-dark(#d6179a, #fc72ff);
-  --color-accent-hover: light-dark(#bb0f83, #ff93ff);
-  --color-accent-fg: light-dark(#ffffff, #230a24);
-  --color-accent-soft: light-dark(rgb(214 23 154 / 0.08), rgb(252 114 255 / 0.13));
-  --color-accent-2: light-dark(#6c4bff, #8f80ff);
+  /* Accent: supabaze emerald, the only chromatic event */
+  --color-accent: light-dark(#24b47e, #3ecf8e);
+  --color-accent-hover: light-dark(#1d9c6c, #4ade80);
+  --color-accent-fg: light-dark(#171717, #171717);
+  --color-accent-soft: light-dark(rgb(62 207 142 / 0.12), rgb(62 207 142 / 0.14));
+  --color-accent-2: light-dark(#6b01c2, #a06be0);
 
   --color-success: light-dark(#0b8a55, #3fd68f);
   --color-success-soft: light-dark(rgb(11 138 85 / 0.1), rgb(63 214 143 / 0.13));
   --color-warning: light-dark(#a35f00, #ffb84d);
   --color-warning-soft: light-dark(rgb(163 95 0 / 0.1), rgb(255 184 77 / 0.13));
-  --color-danger: light-dark(#d02a3f, #ff6b7d);
+  --color-danger: light-dark(#e2005a, #ff4d85);
   --color-danger-soft: light-dark(rgb(208 42 63 / 0.09), rgb(255 107 125 / 0.13));
   --color-info: light-dark(#1f64c9, #6cb4ff);
   --color-info-soft: light-dark(rgb(31 100 201 / 0.09), rgb(108 180 255 / 0.13));

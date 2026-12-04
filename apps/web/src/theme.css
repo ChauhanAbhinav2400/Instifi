@@ -30,6 +30,15 @@
   --hairline: #dfdfdf;
   --hairline-strong: #c7c7c7;
   --hairline-cool: #ededed;
+  /* Supabaze accent set — reserved for the ROY stripe, charts and
+     integration marks only, never system UI. */
+  --accent-purple: #6b01c2;
+  --accent-violet: #644fc1;
+  --accent-yellow: #ffdb13;
+  --accent-tomato: #ff2201;
+  --accent-pink: #c7007e;
+  --accent-indigo: #054cff;
+  --accent-crimson: #e2005a;
 
   --display: "Jersey 25", "Silkscreen", "Press Start 2P", monospace;
   --mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
@@ -517,9 +526,12 @@ code {
   border-bottom: 2px solid var(--ink);
   background: linear-gradient(
     90deg,
-    var(--primary) 0 72%,
-    var(--ink) 72% 86%,
-    var(--primary-deep) 86% 100%
+    var(--accent-tomato) 0 16.6%,
+    var(--accent-yellow) 16.6% 33.2%,
+    var(--primary) 33.2% 49.8%,
+    var(--accent-indigo) 49.8% 66.4%,
+    var(--accent-violet) 66.4% 83%,
+    var(--accent-crimson) 83% 100%
   );
 }
 
@@ -3137,9 +3149,12 @@ a.hero-tile:hover {
   border-bottom: 2px solid var(--ink);
   background: linear-gradient(
     90deg,
-    var(--primary) 0 72%,
-    var(--ink) 72% 86%,
-    var(--primary-deep) 86% 100%
+    var(--accent-tomato) 0 16.6%,
+    var(--accent-yellow) 16.6% 33.2%,
+    var(--primary) 33.2% 49.8%,
+    var(--accent-indigo) 49.8% 66.4%,
+    var(--accent-violet) 66.4% 83%,
+    var(--accent-crimson) 83% 100%
   );
 }
 
