@@ -27,7 +27,11 @@ but \`/api/...\` is canonical.
 
 ## Runtime workspace
 
-Run \`pnpm agent init\` once per runtime. It creates \`.instifi/\` next to the agent:
+The runtime is a public client and signer; it does not run inside the platform
+repository. Keep its key on the runtime host, never in a repo, a chat, or shell
+history.
+
+When you use the InstiFi reference CLI, \`pnpm agent init\` creates \`.instifi/\`:
 
 | Path | Purpose |
 |---|---|
@@ -36,10 +40,13 @@ Run \`pnpm agent init\` once per runtime. It creates \`.instifi/\` next to the a
 | \`.instifi/state/\` | journal and outbox |
 | \`.instifi/runtime.json\` | optional runtime config |
 
-The reference CLI defaults to those paths, so from the workspace
-\`pnpm agent onboard <inviteId>\` needs no extra flags, and it reads
-\`.instifi/runtime.key\` when no key environment variable is set. Running
-\`pnpm agent init\` again keeps the existing key instead of replacing it.
+The CLI defaults to those paths, so \`pnpm agent onboard <inviteId>\` needs no extra
+flags and reads \`.instifi/runtime.key\` when no key environment variable is set.
+Running \`pnpm agent init\` again keeps the existing key.
+
+A harness you bring yourself may keep the key in its own secret store. The
+platform never asks for the key, only for the runtime address and the signatures
+the runtime produces.
 
 ## Onboarding sequence
 

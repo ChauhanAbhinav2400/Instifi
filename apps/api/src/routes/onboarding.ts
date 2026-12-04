@@ -35,11 +35,15 @@ import {
   sameAddress,
 } from "../signatures.ts";
 import type { AgentRecord, OnboardingRecord } from "../types.ts";
+import type { RouteShorthandOptions } from "fastify";
 import { API_BASES, ONBOARDING_BASES, mount, mountPost, type Handler } from "./surface.ts";
 
 const POLICY_MAX_BYTES = 16_384;
 const DEADLINE_MIN = 60;
 const DEADLINE_MAX = 3_600;
+const RATE = (max: number): RouteShorthandOptions => ({
+  config: { rateLimit: { max, timeWindow: "1 minute" } },
+});
 
 interface Idem {
   replay: unknown | null;
@@ -259,12 +263,12 @@ export async function registerOnboardingRoutes(
   };
 
   for (const base of ONBOARDING_BASES) {
-    mountPost(app, [base], "/invite/prepare", prepareInviteHandler);
-    mountPost(app, [base], "/invite", inviteHandler);
+    mountPost(app, [base], "/invite/prepare", prepareInviteHandler, RATE(60));
+    mountPost(app, [base], "/invite", inviteHandler, RATE(60));
   }
   // Plan aliases: `/api/v1/onboarding/invites/prepare` and `/api/v1/onboarding/invites`.
-  mountPost(app, ["/api/v1/onboarding"], "/invites/prepare", prepareInviteHandler);
-  mountPost(app, ["/api/v1/onboarding/invites"], "", inviteHandler);
+  mountPost(app, ["/api/v1/onboarding"], "/invites/prepare", prepareInviteHandler, RATE(60));
+  mountPost(app, ["/api/v1/onboarding/invites"], "", inviteHandler, RATE(60));
 
   /* ---------------------------------------------------------------- */
   /* GET /agents/onboard                                              */

@@ -6,6 +6,7 @@ import { useToast } from "../ui/Toast.tsx";
 import { useWallet } from "../wallet/WalletProvider.tsx";
 import {
   publicClientFromConfig,
+  chainFromConfig,
   walletClientFromProvider,
   walletErrorCode,
   walletErrorMessage,
@@ -102,7 +103,7 @@ export function useTx({ config }: TxContext) {
       });
 
       const publicClient = publicClientFromConfig(config);
-      const walletClient = walletClientFromProvider(wallet.account);
+      const walletClient = walletClientFromProvider(wallet.account, chainFromConfig(config));
       const hashes: Hex[] = [];
       const receipts: TransactionReceipt[] = [];
 
@@ -153,7 +154,7 @@ export function useTx({ config }: TxContext) {
             setState((previous) => ({ ...previous, phase: "wallet", stepIndex: index }));
             const hash = await walletClient.sendTransaction({
               account: wallet.account,
-              chain: null,
+              chain: chainFromConfig(config),
               to: step.to,
               value: step.value,
               gas: (estimate * BigInt(step.gasBufferBps ?? 13_000)) / 10_000n,

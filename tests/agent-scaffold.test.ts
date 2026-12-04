@@ -86,13 +86,19 @@ test("the setup prompt points the runtime at the workspace", async () => {
   const config = testConfig() as unknown as Parameters<typeof buildSetupPrompt>[0];
   const setup = buildSetupPrompt(config, "http://127.0.0.1:4100");
   for (const needle of [
-    "pnpm agent init",
+    "reference CLI",
     ".instifi/runtime.key",
     ".instifi/policy.json",
     ".instifi/state/",
+    "does not run inside the platform repo",
   ]) {
     assert.ok(setup.includes(needle), `setup prompt is missing ${needle}`);
   }
+  // The runtime is a public agent: the prompt must not require our repo or pnpm.
+  assert.ok(
+    !/Create the runtime workspace with \`pnpm agent init\`/.test(setup),
+    "the prompt must not make the reference CLI mandatory",
+  );
 
   const agent = buildAgentPrompt(
     {
