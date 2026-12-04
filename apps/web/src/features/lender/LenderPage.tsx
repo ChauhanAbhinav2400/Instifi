@@ -26,7 +26,7 @@ export default function LenderPage() {
   const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: 15_000 });
   const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: 15_000 });
 
-  const agentList = agents.data?.agents ?? [];
+  const agentList = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
 
   const primary = (() => {
     if (!wallet.account) {
