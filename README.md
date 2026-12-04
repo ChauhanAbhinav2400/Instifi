@@ -1,3 +1,129 @@
 # InstiFi
 
 Agentic credit marketplace on Hedera Testnet.
+
+Borrowers publish loan requests, lenders fund them through agent vaults, and
+every decision is signed by the agent runtime and mirrored to a Hedera Consensus
+Service topic. Loans, collateral and repayments settle on Hedera EVM (chain 296).
+
+## Token model
+
+The demo needs assets that behave like dollars and ETH while staying free to
+issue, so testnet uses two test assets:
+
+| Asset | What it is | Where it lives | Decimals |
+|---|---|---|---|
+| `iUSDC` | Test USDC equivalent | Native Hedera token (HTS), token `0.0.11721843`, EVM address `0x0000000000000000000000000000000000B2dc73` | 6 |
+| `tWETH` | Mock WETH used as collateral | `MockToken` ERC-20 on Hedera EVM | 18 |
+
+`iUSDC` is a real HTS token, not an ERC-20 mock, because the app has to be able
+to issue test dollars on demand: the HTS treasury can transfer it to any
+associated account without a dollar reserve behind it. It exposes the standard
+ERC-20 surface (`balanceOf`, `transfer`, `approve`), so the contracts treat it
+exactly like USDC. A production deployment would point the same code at a real
+USDC or a bridged USDC.
+
+`tWETH` is an open-mint `MockToken` so the faucet can hand out collateral. A
+production deployment would replace it with a bridged WETH, for example through
+LayerZero, and keep the same ERC-20 interface.
+
+Only `iUSDC` requires an HTS association. `tWETH` is a normal contract token, so
+receiving it needs no association.
+
+## Faucet
+
+`POST /api/faucet` delivers 10,000 `iUSDC` and 10 `tWETH` to the requesting
+address, once per address per 10 minutes.
+
+On Hedera Testnet the handler:
+
+1. Resolves the EVM address to a Hedera account through the mirror node. An
+   address with no account gets `faucet_account_missing`: send it HBAR first.
+2. Mints `tWETH` to the address. It is a contract token, so it needs no
+   association.
+3. Transfers `iUSDC` from the HTS treasury and waits for the receipt. The
+   receipt is the source of truth for association: if Hedera answers
+   `TOKEN_NOT_ASSOCIATED_TO_ACCOUNT`, the API returns `needs_association` with
+   the token id and address, and the console offers an `Associate iUSDC` button
+   that calls `associateToken` on the HTS system contract (`0x167`) from the
+   user's wallet.
+4. Records the claim, both transaction ids and the cooldown in PostgreSQL.
+
+`GET /api/balances/:address` returns native HBAR, `iUSDC`, `tWETH` and the
+association state, so the console can show the real numbers instead of guessing.
+
+Faucet keys (testnet only):
+
+| Variable | Purpose |
+|---|---|
+| `HTS_OPERATOR_ACCOUNT_ID` / `HTS_OPERATOR_PRIVATE_KEY` | Treasury that sends `iUSDC` |
+| `FAUCET_PRIVATE_KEY` | EVM key that mints `tWETH`; falls back to `HEDERA_DEPLOYER_PRIVATE_KEY` |
+| `HEDERA_MIRROR_URL` | Mirror node used for account and association lookups |
+
+Without these the endpoint fails closed with `faucet_not_configured` and never
+returns a fabricated transaction id.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `contracts/` | Foundry contracts: marketplace, loans, registry, oracle adapter, mocks |
+| `packages/protocol` | Shared schemas, finance math and canonical JSON |
+| `packages/chain` | Manifest loading, viem clients, reads and signing helpers |
+| `apps/api` | Fastify API, PostgreSQL store, migrations, HCS mirror, MCP surface |
+| `apps/web` | React console: marketplace, loans, lender dashboard, onboarding, diagnostics |
+| `apps/agent` | Optional reference runtime CLI; lenders may bring their own harness |
+| `scripts/` | Compile, deploy, asset creation, funding and migration entrypoints |
+| `deployments/` | Committed evidence for the current testnet deployment |
+
+## Run locally
+
+```sh
+docker run -d --name instifi-pg -p 5434:5432 \
+  -e POSTGRES_USER=instifi \
+  -e POSTGRES_PASSWORD="$PG_PASSWORD" \
+  -e POSTGRES_DB=instifi \
+  postgres:16
+
+export DATABASE_URL="postgres://instifi:$PG_PASSWORD@127.0.0.1:5434/instifi"
+
+pnpm install
+pnpm db:migrate
+pnpm db:check
+pnpm compile
+pnpm deploy            # anvil or testnet, see scripts/deploy.ts
+pnpm api               # http://127.0.0.1:4100
+pnpm web               # http://127.0.0.1:5180
+```
+
+Set `PG_PASSWORD` yourself, then copy `.env.example` to `.env` and fill in the
+network you target. Anvil runs need no keys beyond a funded local account.
+
+## Verify
+
+```sh
+pnpm typecheck
+pnpm test              # API, data, agent and protocol tests
+pnpm build
+cd contracts && forge test
+```
+
+## Current deployment
+
+| Contract | Address |
+|---|---|
+| `CreditMarketplace` | `0xd872069af8ba279b10B432391aFF26f4205Fab47` |
+| `InstallmentLoan` | `0xEE10155e55bD83a5736995aa04133EB5c27AD44e` |
+| `LenderAgentRegistry` | `0x96F6ebC54072B3Ad206114beF7fE3A100b945E4C` |
+| `MetadataRegistry` | `0xb5959f47C6AF4960eb12670F368A487FD7a347EE` |
+| Chainlink `ETH / USD` | `0xb9d461e0b962aF219866aDfA7DD19C52bB9871b9` (8 decimals) |
+
+HCS topics: market `0.0.11721844`, decisions `0.0.11721847`, economics
+`0.0.11721848`. Full manifest in `deployments/hedera-testnet.json`.
+
+## Notes
+
+- ENS, x402 and hosted model inference are backlog items. None of them gate agent
+  activation, which works with plain wallet signatures and on-chain consent.
+- API keys and private keys live in `.env`, which is never committed.
+- Testnet funds have no value.
