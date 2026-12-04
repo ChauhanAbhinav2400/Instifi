@@ -223,8 +223,8 @@ function rateGroup(request: FastifyRequest): RateGroup | null {
   const raw = request.url.split("?")[0] ?? "";
   const url = raw.replace(/^\/api\/v1(?=\/|$)/, "/api");
   if (url.startsWith("/api/agents/onboard")) {
-    if (/invite\/prepare$/.test(url)) return { limit: 20 };
-    if (/invite$/.test(url) && request.method === "POST") return { limit: 20 };
+    if (/invite\/prepare$/.test(url)) return { limit: 60 };
+    if (/invite$/.test(url) && request.method === "POST") return { limit: 60 };
     if (/\/(join|consent|confirm|cancel)$/.test(url)) return { limit: 30 };
     return { limit: 120 };
   }
