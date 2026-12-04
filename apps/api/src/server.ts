@@ -1,5 +1,10 @@
 import { randomBytes } from "node:crypto";
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { ZodError } from "zod";
 import { AppError, type ErrorCode } from "./errors.ts";
@@ -55,6 +60,23 @@ export interface BuiltApi {
   close(): Promise<void>;
 }
 
+/**
+ * X-Forwarded-For is client controlled unless a proxy really is in front of the
+ * API. Trusting it unconditionally let any caller rotate the header and dodge
+ * the per-IP rate limit, so trust is opt-in: `TRUST_PROXY` names the hops or
+ * addresses that may set it.
+ */
+function trustProxySetting(env: NodeJS.ProcessEnv): FastifyServerOptions["trustProxy"] {
+  const raw = (env.TRUST_PROXY ?? "").trim();
+  if (!raw || raw.toLowerCase() === "false") return false;
+  const hops = Number(raw);
+  // Fastify forwards a hop count to proxy-addr at runtime, but its type omits
+  // the numeric form.
+  if (Number.isInteger(hops) && hops > 0) return hops as unknown as FastifyServerOptions["trustProxy"];
+  const hopsOrAddresses = raw.split(",").map((value) => value.trim()).filter(Boolean);
+  return hopsOrAddresses.length > 0 ? hopsOrAddresses : false;
+}
+
 const JSON_TYPES = new Set([
   "application/json",
   "application/json; charset=utf-8",
@@ -101,7 +123,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
   const app = Fastify({
     logger: false,
     bodyLimit: MAX_BODY,
-    trustProxy: true,
+    trustProxy: trustProxySetting(env),
     genReqId: () => `req_${randomBytes(6).toString("hex")}`,
   });
 
