@@ -93,8 +93,16 @@ export async function syncFromChain(
   for (const agentId of agentIds) {
     const raw = await ctx.chain.getAgent(agentId);
     if (!raw) continue;
-    const next = agentFromChain(ctx, agentId, raw);
     const existing = await ctx.store.getAgent(agentId);
+    const hashes = await ctx.chain.metadataHashes(agentId).catch(() => null);
+    const next = agentFromChain(ctx, agentId, raw);
+    // The registry is the source of truth for the pinned hashes. A read that
+    // cannot supply them must not overwrite the ones already stored with 0x0.
+    next.metadataHash = hashes?.metadataHash ?? existing?.metadataHash ?? null;
+    next.policyHash = hashes?.policyHash ?? existing?.policyHash ?? null;
+    next.name = next.name ?? existing?.name ?? null;
+    next.description = next.description ?? existing?.description ?? null;
+    next.metadataURI = next.metadataURI ?? existing?.metadataURI ?? null;
     // Convergence, not just first fill: a status change or a rotated runtime on
     // chain must reach the row. A retired agent left as ACTIVE in the database
     // would still pass the offer preflight.
@@ -105,6 +113,8 @@ export async function syncFromChain(
       existing.runtime === next.runtime &&
       existing.vault === next.vault &&
       existing.metadataURI === next.metadataURI &&
+      existing.metadataHash === next.metadataHash &&
+      existing.policyHash === next.policyHash &&
       existing.registeredAt === next.registeredAt
     ) {
       continue;

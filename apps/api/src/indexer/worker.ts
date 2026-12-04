@@ -10,6 +10,7 @@ import {
 import { chainEventDedupeKey } from "../db/outbox.ts";
 import type { Store } from "../db/store.ts";
 import type { ServiceContext } from "../service.ts";
+import { projectEvent } from "../db/projections.ts";
 
 /**
  * Contract event indexer.
@@ -28,6 +29,19 @@ import type { ServiceContext } from "../service.ts";
  * by `(txHash, logIndex)` and the outbox by the same key.
  */
 
+/**
+ * Registry events carry every field their projection needs. The marketplace and
+ * loan logs are leaner than the projection rows (an OfferSubmitted log has no
+ * APR or collateral), so those rows still come from state sync; projecting them
+ * here would either fail validation or write half a row.
+ */
+const PROJECTED_EVENTS = new Set([
+  "AgentRegistered",
+  "AgentStatusChanged",
+  "RuntimeRotated",
+  "HashesSet",
+]);
+
 export async function ingestEventBatch(
   store: Store,
   input: {
@@ -44,6 +58,11 @@ export async function ingestEventBatch(
     for (const event of input.events) {
       const fresh = await tx.insertChainEvent(toChainEventRow(event));
       if (fresh) inserted += 1;
+      if (PROJECTED_EVENTS.has(event.eventName)) {
+        // A failure aborts the batch so the cursor stays put and the error
+        // reaches /api/health instead of being swallowed.
+        await projectEvent(tx, event);
+      }
       const queued = await tx.enqueueOutbox({
         chainId: input.chainId,
         kind: "HCS_MARKET",

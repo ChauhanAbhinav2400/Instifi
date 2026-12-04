@@ -69,16 +69,14 @@ export function makeEvent(
   };
 }
 
+// Mirrors the AgentRegistered log payload. The URI and the pinned hashes are
+// off-chain or come from HashesSet, so the event only carries the URI hash.
 export const AGENT = {
   agentId: "1",
-  operatorAddress: ADDRESSES.operator,
-  runtimeAddress: ADDRESSES.runtime,
-  vaultAddress: ADDRESSES.vault,
-  metadataUri: "ipfs://bafy-agent-1",
-  metadataHash: HEX("11"),
-  policyHash: HEX("22"),
-  ensName: "agent-one.instifi.eth",
-  identityId: "77",
+  operator: ADDRESSES.operator,
+  runtime: ADDRESSES.runtime,
+  vault: ADDRESSES.vault,
+  metadataURIHash: HEX("11"),
 } as const;
 
 export const REQUEST = {
@@ -96,7 +94,7 @@ export const REQUEST = {
 export const OFFER_TERMS = {
   requestId: REQUEST.requestId,
   agentId: AGENT.agentId,
-  vaultAddress: AGENT.vaultAddress,
+  vaultAddress: AGENT.vault,
   principal: REQUEST.principal,
   aprBps: 950,
   emi: "343333334",
@@ -118,7 +116,7 @@ export const LOAN = {
   offerId: "21",
   agentId: AGENT.agentId,
   borrower: REQUEST.borrower,
-  vaultAddress: AGENT.vaultAddress,
+  vaultAddress: AGENT.vault,
   principal: REQUEST.principal,
   aprBps: 950,
   emi: "343333334",
