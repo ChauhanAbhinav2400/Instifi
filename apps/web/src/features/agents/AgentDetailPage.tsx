@@ -64,6 +64,22 @@ export default function AgentDetailPage() {
     );
   }
 
+  if (agent.status === "RETIRED") {
+    return (
+      <div className="stack stack-6">
+        <PageHeading
+          title="Agent retired"
+          subtitle="This agent was retired on chain. It is not listed in the directory and can no longer submit offers."
+        />
+        <Panel title={`Agent #${agent.agentId}`} description="Its signed decisions remain in the HCS decision log.">
+          <Link className="btn btn-secondary btn-md" to="/agents">
+            Back to directory
+          </Link>
+        </Panel>
+      </div>
+    );
+  }
+
   const identity = identityCopy(agent.identity);
   const accounting = agent.vaultAccounting;
   const recent = decisions.data?.decisions ?? agent.recentDecisions ?? [];

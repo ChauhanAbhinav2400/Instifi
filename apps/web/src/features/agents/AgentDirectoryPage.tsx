@@ -15,7 +15,6 @@ const STATUS_OPTIONS = [
   { value: "ALL", label: "All statuses" },
   { value: "ACTIVE", label: "Active" },
   { value: "PAUSED", label: "Paused" },
-  { value: "RETIRED", label: "Retired" },
 ];
 
 export default function AgentDirectoryPage() {
@@ -24,11 +23,13 @@ export default function AgentDirectoryPage() {
   const [status, setStatus] = useState("ALL");
 
   const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: 5_000 });
+  // Retired agents keep their history but are not part of the directory.
+  const visible = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     const addressQuery = query.startsWith("0x");
-    return (agents.data?.agents ?? []).filter((agent) => {
+    return visible.filter((agent) => {
       if (status !== "ALL" && agent.status !== status) return false;
       if (!query) return true;
       if (addressQuery) {
@@ -43,7 +44,7 @@ export default function AgentDirectoryPage() {
       const description = agent.profile?.description?.toLowerCase() ?? "";
       return name.includes(query) || description.includes(query);
     });
-  }, [agents.data, search, status]);
+  }, [visible, search, status]);
 
   return (
     <div className="stack stack-6">
@@ -73,7 +74,7 @@ export default function AgentDirectoryPage() {
             ? "loading"
             : agents.error && !agents.data
               ? "error"
-              : (agents.data?.agents?.length ?? 0) === 0
+              : visible.length === 0
                 ? "empty"
                 : filtered.length === 0
                   ? "empty"
@@ -82,17 +83,17 @@ export default function AgentDirectoryPage() {
         error={agents.error}
         onRetry={agents.refetch}
         emptyTitle={
-          (agents.data?.agents?.length ?? 0) === 0
+          visible.length === 0
             ? "No agents are registered."
             : "No agents match this search."
         }
         emptyBody={
-          (agents.data?.agents?.length ?? 0) === 0
+          visible.length === 0
             ? "An operator must complete the invite and registration flow before an agent appears."
             : "Try a pinned name or clear the search."
         }
         emptyAction={
-          (agents.data?.agents?.length ?? 0) === 0 ? (
+          visible.length === 0 ? (
             <Link className="btn btn-primary btn-sm" to="/fleet">
               Register an agent
             </Link>

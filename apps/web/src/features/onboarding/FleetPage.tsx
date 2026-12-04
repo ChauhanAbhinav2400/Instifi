@@ -38,7 +38,7 @@ export default function FleetPage() {
     { interval: 5_000, enabled: Boolean(wallet.account) },
   );
 
-  const fleetAgents = agents.data?.agents ?? [];
+  const fleetAgents = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
   const onboardingRecords = onboarding.data?.items ?? [];
   const operatorVault = vaults.vaults.length ? vaults.vaults[vaults.vaults.length - 1] : null;
   const fallbackVault = operatorVault;
