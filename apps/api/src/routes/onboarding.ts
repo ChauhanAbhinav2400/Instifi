@@ -4,6 +4,7 @@ import { AppError, parseWith } from "../errors.ts";
 import { byteLength, hashCanonicalJson, hashText } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
+import { assertValidPolicy } from "../policy.ts";
 import {
   AgentListQuery,
   CancelBody,
@@ -129,6 +130,7 @@ export async function registerOnboardingRoutes(
         maxBytes: POLICY_MAX_BYTES,
       });
     }
+    assertValidPolicy(body.policy);
     const chainId = config.chainId;
     const registryAddress = registry();
     const metadataHash = hashCanonicalJson(body.profile);
@@ -175,6 +177,7 @@ export async function registerOnboardingRoutes(
           maxBytes: POLICY_MAX_BYTES,
         });
       }
+      assertValidPolicy(body.policy);
       const chainId = config.chainId;
       const registryAddress = registry();
       const metadataHash = hashCanonicalJson(body.profile);
