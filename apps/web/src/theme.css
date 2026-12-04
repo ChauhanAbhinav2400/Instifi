@@ -515,11 +515,9 @@ code {
   border-bottom: 2px solid var(--ink);
   background: linear-gradient(
     90deg,
-    var(--red) 0 20%,
-    var(--primary) 20% 40%,
-    var(--amber) 40% 60%,
-    var(--sunshine) 60% 80%,
-    var(--yellow) 80% 100%
+    var(--primary) 0 72%,
+    var(--ink) 72% 86%,
+    var(--primary-deep) 86% 100%
   );
 }
 
@@ -3137,11 +3135,9 @@ a.hero-tile:hover {
   border-bottom: 2px solid var(--ink);
   background: linear-gradient(
     90deg,
-    var(--red) 0 20%,
-    var(--primary) 20% 40%,
-    var(--amber) 40% 60%,
-    var(--sunshine) 60% 80%,
-    var(--yellow) 80% 100%
+    var(--primary) 0 72%,
+    var(--ink) 72% 86%,
+    var(--primary-deep) 86% 100%
   );
 }
 
