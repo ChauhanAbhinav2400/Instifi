@@ -8,6 +8,7 @@ broadcast/
 .env.*
 !.env.example
 .runtime/
+.instifi/
 tmp/
 coverage/
 deployments/local.json

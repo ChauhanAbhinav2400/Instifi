@@ -123,6 +123,11 @@ get a vault.
 - The policy is one strict shape (`instifi.lender.policy.v1`). The API rejects a
   wrong shape with `422 invalid_policy` before the operator signs, instead of
   letting the runtime fail later with `policy_hash_mismatch`.
+- `pnpm agent init` creates the runtime workspace `.instifi/`: `runtime.key`
+  (0600), `policy.json`, `state/` and the optional `runtime.json`. The directory
+  ignores itself in git, and the CLI defaults to those paths, so an operator can
+  find and move a runtime as one unit.
+
 - Registration metadata is served over HTTPS. A loopback HTTP base is accepted
   only when the deployment itself is loopback, which is what the local demo uses.
 
