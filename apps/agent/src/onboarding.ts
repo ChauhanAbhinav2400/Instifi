@@ -156,12 +156,16 @@ export async function postJoin(input: {
   signer: Signer; now: () => number; fetchImpl?: FetchLike; httpTimeoutMs?: number;
 }): Promise<JoinResponse> {
   const { invite, runtime, style } = input;
+  // The API verifies the signature against the deadline carried in the body,
+  // so signing the invite's own deadline produced a signature that never
+  // recovered to the runtime.
+  const signatureDeadline = Math.floor(input.now() / 1000) + 300;
   const body: Record<string, unknown> = style === "v1"
     ? {
         runtime,
-        signatureDeadline: Math.floor(input.now() / 1000) + 300,
+        signatureDeadline,
         signature: await input.signer.signMessage(
-          joinMessage({ chainId: invite.chainId, id: invite.id, runtime, deadline: invite.deadline }),
+          joinMessage({ chainId: invite.chainId, id: invite.id, runtime, deadline: signatureDeadline }),
         ),
       }
     : { runtime };
