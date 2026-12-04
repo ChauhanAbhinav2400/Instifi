@@ -1,4 +1,5 @@
-import type { AgentDetail, Decision } from "../../api/types.ts";
+import { useMemo } from "react";
+import type { AgentDetail, Decision, Offer } from "../../api/types.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { Link, useRouter } from "../../router.tsx";
 import { useApiQuery } from "../../api/query.ts";
@@ -7,6 +8,7 @@ import { Badge, StatusBadge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
+import { Alert } from "../../ui/Feedback.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { agentDescription, agentName, identityCopy } from "../shared/agentPresentation.ts";
 import { POLL } from "../../api/intervals.ts";
@@ -22,6 +24,10 @@ export default function AgentDetailPage() {
   );
   const decisions = useApiQuery<{ decisions: Decision[] }>(
     agentId ? `/api/decisions?agentId=${agentId}&limit=10` : null,
+    { interval: POLL.live, enabled: Boolean(agentId) },
+  );
+  const offers = useApiQuery<{ offers: Offer[] }>(
+    agentId ? `/api/agents/${agentId}/offers` : null,
     { interval: POLL.live, enabled: Boolean(agentId) },
   );
 
@@ -84,6 +90,21 @@ export default function AgentDetailPage() {
   const identity = identityCopy(agent.identity);
   const accounting = agent.vaultAccounting;
   const recent = decisions.data?.decisions ?? agent.recentDecisions ?? [];
+
+  // The platform can see an offer on chain even when the runtime never
+  // published the decision behind it. Surface that gap instead of guessing.
+  const undecidedOffers = useMemo(() => {
+    const covered = new Set(
+      recent
+        .filter((decision) => decision.action === "BID" || decision.action === "REPRICE")
+        .map((decision) => decision.requestId),
+    );
+    return (offers.data?.offers ?? []).filter(
+      (offer) =>
+        (offer.status === "RESERVED" || offer.status === "ACCEPTED") &&
+        !covered.has(offer.requestId),
+    );
+  }, [offers.data, recent]);
 
   return (
     <div className="stack stack-6">
@@ -156,6 +177,14 @@ export default function AgentDetailPage() {
         description="At most ten recent decisions from the decision feed."
         actions={<Button size="sm" variant="secondary" onClick={decisions.refetch}>Refresh</Button>}
       >
+        {undecidedOffers.length > 0 ? (
+          <Alert tone="warning" title="On-chain offer without a signed decision">
+            {undecidedOffers
+              .map((offer) => `offer #${offer.offerId} on request #${offer.requestId}`)
+              .join(", ")}
+            . The runtime writes decisions; the platform can see the offer but cannot sign for it.
+          </Alert>
+        ) : null}
         <DataState
           state={
             decisions.loading && !decisions.data
