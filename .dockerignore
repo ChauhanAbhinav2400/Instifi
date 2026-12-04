@@ -1,0 +1,36 @@
+.git
+.gitignore
+.github
+node_modules
+**/node_modules
+
+# Build output and local tooling caches
+apps/web/dist
+dist
+coverage
+artifacts
+cache
+out
+broadcast
+contracts/lib
+contracts/out
+contracts/cache
+.instifi
+.runtime
+tmp
+
+# Local config and secrets (compose interpolates .env on the host)
+.env
+.env.*
+!.env.example
+deployments/local.json
+deployments/local.progress.json
+
+*.log
+.DS_Store
+
+# Docs and editor noise
+*.md
+!README.md
+.vscode
+.idea

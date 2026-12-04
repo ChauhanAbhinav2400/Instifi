@@ -102,6 +102,50 @@ pnpm web               # http://127.0.0.1:5180
 Set `PG_PASSWORD` yourself, then copy `.env.example` to `.env` and fill in the
 network you target. Anvil runs need no keys beyond a funded local account.
 
+## Run with Docker
+
+The compose stack runs PostgreSQL 16, applies migrations, starts the API and
+serves the console through nginx on port 8080. The nginx container proxies
+`/api`, `/api/stream`, `/mcp` and `/agent-skill.md` to the API, so the browser
+only talks to one origin.
+
+```sh
+cp .env.example .env
+# edit .env: set POSTGRES_PASSWORD and the Hedera testnet keys you need
+
+docker compose up -d --build
+curl -fsS http://localhost:8080/api/health
+# open http://localhost:8080
+```
+
+The API is also published directly on `http://localhost:4100` for debugging.
+`docker compose down` stops the stack and keeps the database volume;
+`docker compose down -v` deletes it.
+
+Compose reads `.env` from the repository root. It is gitignored, so every clone
+must create it; no key or password is committed. Without the faucet/HTS/HCS
+keys the affected endpoints fail closed rather than inventing transactions.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `instifi` / `instifi` / `instifi` | Database credentials; compose builds `DATABASE_URL` from them |
+| `DATABASE_URL` | built by compose | Override only when using an external PostgreSQL |
+| `DEPLOYMENT_MANIFEST` | `deployments/hedera-testnet.json` | Committed deployment evidence the API reads |
+| `PUBLIC_API_BASE_URL` | `http://localhost:8080` | Origin used in registration metadata |
+| `PUBLIC_WEB_URL` | `http://localhost:8080` | Console origin used in links and invites |
+| `CORS_ORIGINS` | `http://localhost:8080` | Comma-separated allowed browser origins |
+| `HTS_OPERATOR_ACCOUNT_ID` / `HTS_OPERATOR_PRIVATE_KEY` | empty | Treasury that sends `iUSDC` from the faucet |
+| `FAUCET_PRIVATE_KEY` | empty | EVM key that mints `tWETH` |
+| `HCS_OPERATOR_ACCOUNT_ID` / `HCS_OPERATOR_PRIVATE_KEY` | empty | Pays and submits HCS topic messages |
+| `HCS_RELAY_SIGNER_ADDRESS` / `HCS_RELAY_SIGNER_PRIVATE_KEY` | empty | Relay signer identity |
+| `HEDERA_DEPLOYER_ACCOUNT_ID` / `HEDERA_DEPLOYER_PRIVATE_KEY` | empty | Fallback signer and faucet key |
+| `INSTIFI_API_IMAGE` / `INSTIFI_WEB_IMAGE` | local build tags | Set to the GHCR tags to run prebuilt images |
+
+Prebuilt images are published by `.github/workflows/images.yml` to
+`ghcr.io/<owner>/instifi-api` and `ghcr.io/<owner>/instifi-web`. On a server,
+point `INSTIFI_API_IMAGE` / `INSTIFI_WEB_IMAGE` at those tags and run
+`docker compose pull && docker compose up -d`.
+
 ### Running the reference CLI from outside this repo
 
 The runtime is a public agent, so its workspace should not live in this
