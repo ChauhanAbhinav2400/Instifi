@@ -13,12 +13,13 @@ issue, so testnet uses two test assets:
 
 | Asset | What it is | Where it lives | Decimals |
 |---|---|---|---|
-| `iUSDC` | Test USDC equivalent | Native Hedera token (HTS), token `0.0.11721843`, EVM address `0x0000000000000000000000000000000000B2dc73` | 6 |
+| `iUSDC` | Test USDC equivalent | Native Hedera token (HTS), token `0.0.11723098`, EVM address `0x0000000000000000000000000000000000b2e15a`, infinite supply | 6 |
 | `tWETH` | Mock WETH used as collateral | `MockToken` ERC-20 on Hedera EVM | 18 |
 
 `iUSDC` is a real HTS token, not an ERC-20 mock, because the app has to be able
-to issue test dollars on demand: the HTS treasury can transfer it to any
-associated account without a dollar reserve behind it. It exposes the standard
+to issue test dollars on demand. Its supply type is `INFINITE` and the treasury
+holds the supply key, so the faucet mints more whenever its balance drops below
+one million iUSDC. No dollar reserve sits behind it. It exposes the standard
 ERC-20 surface (`balanceOf`, `transfer`, `approve`), so the contracts treat it
 exactly like USDC. A production deployment would point the same code at a real
 USDC or a bridged USDC.
@@ -39,15 +40,17 @@ On Hedera Testnet the handler:
 
 1. Resolves the EVM address to a Hedera account through the mirror node. An
    address with no account gets `faucet_account_missing`: send it HBAR first.
-2. Mints `tWETH` to the address. It is a contract token, so it needs no
+2. Tops the treasury up to one million iUSDC when it has fallen below that
+   floor, using the HTS supply key.
+3. Mints `tWETH` to the address. It is a contract token, so it needs no
    association.
-3. Transfers `iUSDC` from the HTS treasury and waits for the receipt. The
+4. Transfers `iUSDC` from the HTS treasury and waits for the receipt. The
    receipt is the source of truth for association: if Hedera answers
    `TOKEN_NOT_ASSOCIATED_TO_ACCOUNT`, the API returns `needs_association` with
    the token id and address, and the console offers an `Associate iUSDC` button
    that calls `associateToken` on the HTS system contract (`0x167`) from the
    user's wallet.
-4. Records the claim, both transaction ids and the cooldown in PostgreSQL.
+5. Records the claim, both transaction ids and the cooldown in PostgreSQL.
 
 `GET /api/balances/:address` returns native HBAR, `iUSDC`, `tWETH` and the
 association state, so the console can show the real numbers instead of guessing.
@@ -112,10 +115,10 @@ cd contracts && forge test
 
 | Contract | Address |
 |---|---|
-| `CreditMarketplace` | `0xd872069af8ba279b10B432391aFF26f4205Fab47` |
-| `InstallmentLoan` | `0xEE10155e55bD83a5736995aa04133EB5c27AD44e` |
-| `LenderAgentRegistry` | `0x96F6ebC54072B3Ad206114beF7fE3A100b945E4C` |
-| `MetadataRegistry` | `0xb5959f47C6AF4960eb12670F368A487FD7a347EE` |
+| `CreditMarketplace` | `0x2adE00e62Adb27bc27B897cb9cA216ed5237eBb5` |
+| `InstallmentLoan` | `0x55774782b1038b187C8daB4cE740092615Ac8Ee6` |
+| `LenderAgentRegistry` | `0x31a3cD6996c0496bC82291857375c4AB4A98F251` |
+| `MetadataRegistry` | `0x2fBae3Ad84E65ad4178B616c852B6Ed0F2F9bc2D` |
 | Chainlink `ETH / USD` | `0xb9d461e0b962aF219866aDfA7DD19C52bB9871b9` (8 decimals) |
 
 HCS topics: market `0.0.11721844`, decisions `0.0.11721847`, economics

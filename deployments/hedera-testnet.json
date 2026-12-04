@@ -4,35 +4,35 @@
   "network": "hedera-testnet",
   "chainId": 296,
   "rpcUrl": "https://testnet.hashio.io/api",
-  "deploymentBlock": "43901591",
+  "deploymentBlock": "43905693",
   "contracts": {
-    "LoanToken": "0x0000000000000000000000000000000000B2dc73",
-    "CollateralToken": "0x46714b89B4F3d48A43638EcB4020029ef365cBe0",
-    "PriceOracle": "0x8199d25Fd3f543BDB3CA0c1Bb172f22D26ba6DE7",
-    "InstallmentLoan": "0xEE10155e55bD83a5736995aa04133EB5c27AD44e",
-    "CollateralEscrow": "0xE49D4973162DC4EA4Fb942B02F53AE5BA0e6F849",
-    "LiquidationPool": "0x285Ecbd78d35668470Addc826A61De67Ea6bDb38",
-    "LenderAgentRegistry": "0x96F6ebC54072B3Ad206114beF7fE3A100b945E4C",
-    "CreditMarketplace": "0xd872069af8ba279b10B432391aFF26f4205Fab47",
-    "LenderVaultFactory": "0x6e53Ed4552FeF63caf013e9a0e08777f999c8920",
-    "MetadataRegistry": "0xb5959f47C6AF4960eb12670F368A487FD7a347EE"
+    "LoanToken": "0x0000000000000000000000000000000000B2e15a",
+    "CollateralToken": "0x6507D8025Ce7ee5F28b83090Cc61ce83fe7C9665",
+    "PriceOracle": "0xd231d6327873d012dd683c9AA0E81206DdAc0241",
+    "InstallmentLoan": "0x55774782b1038b187C8daB4cE740092615Ac8Ee6",
+    "CollateralEscrow": "0xbe4D21f38075030a60Ff57Bd959a8165e790768b",
+    "LiquidationPool": "0xFe1b76EFbE034f54BbE56AAB40c044Bfa05F6353",
+    "LenderAgentRegistry": "0x31a3cD6996c0496bC82291857375c4AB4A98F251",
+    "CreditMarketplace": "0x2adE00e62Adb27bc27B897cb9cA216ed5237eBb5",
+    "LenderVaultFactory": "0x3020260cAcb5F509bf3072b5854f405560241dfA",
+    "MetadataRegistry": "0x2fBae3Ad84E65ad4178B616c852B6Ed0F2F9bc2D"
   },
   "transactions": {
-    "CollateralToken": "0x4f5e71e645873391bc695b8f804fc3fa680d120ba043c7a7195de452460b0261",
-    "PriceOracle": "0x8171078ba691ffb099e0695c63e27626412b6a89844e522234b5a65eb9858ada",
-    "InstallmentLoan": "0x2ff4f9821188e48aa59b6135be5b43e41091c92e989b5c1783b1dbdaf16cf47c",
-    "CollateralEscrow": "0x2ff4f9821188e48aa59b6135be5b43e41091c92e989b5c1783b1dbdaf16cf47c",
-    "LiquidationPool": "0x2ff4f9821188e48aa59b6135be5b43e41091c92e989b5c1783b1dbdaf16cf47c",
-    "LenderAgentRegistry": "0xa9455844868b86c2d5f4914f4361d96e7cb34fdeb3abe2e911ca84d64becf446",
-    "CreditMarketplace": "0x763cd2eccdc50a2b1f1e62d560759a8f5075917961afcc03d2eb2152a670142a",
-    "LenderVaultFactory": "0x6e425cb24f4b8179d05a4380530c068d036aaf4df901704a4adb15ca3e395fcf",
-    "MetadataRegistry": "0x3eb61badf6c5399c9cd127ff517dea7952fc81d5d1ee762d56b5c9b0a3840053"
+    "CollateralToken": "0xb475357b6b179058fd2daaae8e1d2b192cc8bfb8fcb192334438f13d07110a98",
+    "PriceOracle": "0x00161bcef68e63459e04a7e9df7c3f5041ec9bbc650c6be0a56aefad08982a96",
+    "InstallmentLoan": "0x392e08525ee6cd86594b04feceee028812d2fb5ee497862810bbcaf50210c033",
+    "CollateralEscrow": "0x392e08525ee6cd86594b04feceee028812d2fb5ee497862810bbcaf50210c033",
+    "LiquidationPool": "0x392e08525ee6cd86594b04feceee028812d2fb5ee497862810bbcaf50210c033",
+    "LenderAgentRegistry": "0x40a8d3e3bac934e4e67c5bae9f9add5c403b99c0de8ef10d6988a6b7f9a9d338",
+    "CreditMarketplace": "0x58626e161731e81707dee73cbcdefa7535467c871e035dc2d08fb745da6837de",
+    "LenderVaultFactory": "0xc3eb02b7d60635705273f927b6c9d0b04f29440e6dbf292e2df8df606cbc7f61",
+    "MetadataRegistry": "0x8c3fdb4bfb3d081685593255d40013baee73b1be6534245d956d600a8025f3bd"
   },
   "loanAsset": {
     "symbol": "iUSDC",
     "decimals": 6,
     "kind": "hts",
-    "tokenId": "0.0.11721843"
+    "tokenId": "0.0.11723098"
   },
   "oracle": {
     "kind": "chainlink",
