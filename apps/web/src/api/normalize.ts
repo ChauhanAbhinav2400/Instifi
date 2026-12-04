@@ -382,7 +382,12 @@ export function adaptLoan(input: unknown): unknown {
     nextDueAt: raw.nextDueAt ?? raw.nextDue ?? null,
     graceSeconds: grace,
     amountDue: big(raw.amountDue),
-    nextInstallmentIndex: raw.nextInstallmentIndex !== undefined ? num(raw.nextInstallmentIndex) : num(raw.paidCount) + 1,
+    nextInstallmentIndex:
+      raw.nextInstallmentIndex === null
+        ? null
+        : raw.nextInstallmentIndex !== undefined
+          ? num(raw.nextInstallmentIndex)
+          : num(raw.paidCount) + 1,
     paymentWindowClosesAt: raw.paymentWindowClosesAt ?? nextMs + grace,
     paymentWindowClosed: bool(raw.paymentWindowClosed),
     schedule: list(raw.schedule).map((entry) => {

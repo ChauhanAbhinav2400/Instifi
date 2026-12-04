@@ -2354,3 +2354,318 @@ textarea {
     opacity: 0.8;
   }
 }
+/* --------------------------------------------------------------------------
+   Evidence-repo visual language
+   The InstiFi console uses the same register as the original product:
+   DM Sans body, Manrope display, dark sidebar, lavender accent, quiet cards.
+   -------------------------------------------------------------------------- */
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap");
+
+:root {
+  --color-bg: #f7f8fb;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f3f8;
+  --color-surface-raised: #ffffff;
+  --color-fg: #242636;
+  --color-fg-muted: #858694;
+  --color-fg-subtle: #a3a4b3;
+  --color-border: #e9eaf0;
+  --color-border-strong: #dcd9e8;
+  --color-accent: #7961df;
+  --color-accent-hover: #6c55ce;
+  --color-accent-fg: #ffffff;
+  --color-accent-soft: #f1edfd;
+  --color-success: #4d8f6f;
+  --color-success-soft: #eef7f1;
+  --color-warning: #a9782f;
+  --color-warning-soft: #fdf6ea;
+  --color-danger: #b4534f;
+  --color-danger-soft: #fbefee;
+  --color-info: #5b7fa8;
+  --color-info-soft: #eef4fa;
+  --focus-ring: #7961df;
+  --shadow-sm: 0 1px 2px rgb(36 38 54 / 0.04);
+  --shadow-md: 0 6px 16px rgb(36 38 54 / 0.07);
+  --shadow-lg: 0 20px 44px rgb(36 38 54 / 0.14);
+  --radius-control: 7px;
+  --radius-card: 9px;
+  --radius-dialog: 11px;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: "DM Sans", system-ui, sans-serif;
+  color: #242636;
+  background: #f7f8fb;
+}
+
+body {
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 16px;
+  color: #242636;
+  background: #f7f8fb;
+}
+
+h1,
+h2,
+h3 {
+  font-family: "Manrope", "DM Sans", system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Dark navigation rail */
+.app-shell {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+
+.sidebar {
+  background: #191b29;
+  border-right: 0;
+  color: #a9aabc;
+  padding: 31px 20px 20px;
+  gap: 0;
+}
+
+.sidebar-brand {
+  padding: 0 9px;
+}
+
+.brand-link {
+  color: #ffffff;
+}
+
+.brand-mark {
+  font: 800 31px/1.1 "Manrope", sans-serif;
+  letter-spacing: -1.5px;
+  color: #ffffff;
+}
+
+.brand-mark::after {
+  content: ".";
+  color: #a796ff;
+}
+
+.brand-sub {
+  margin-top: 8px;
+  color: #6e7188;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  font-weight: 650;
+}
+
+.nav {
+  margin-top: 34px;
+}
+
+.nav-list {
+  gap: 4px;
+}
+
+.nav-link {
+  min-height: 40px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  color: #9d9fb3;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.nav-link:hover {
+  background: #2a2c3e;
+  color: #e5e5ed;
+}
+
+.nav-link[aria-current="page"] {
+  background: #303044;
+  color: #d2c6ff;
+  box-shadow: inset 3px 0 #a18bf7;
+}
+
+.nav-link[aria-current="page"]::before {
+  display: none;
+}
+
+.nav-badge {
+  background: #3a354f;
+  color: #c9bdfc;
+}
+
+.sidebar-foot {
+  border-top: 1px solid #2c2e3c;
+  color: #6e7188;
+  padding: 16px 8px 0;
+}
+
+.sidebar-foot .mono {
+  color: #888b9f;
+}
+
+/* Topbar and page register */
+.topbar {
+  background: #ffffff;
+  border-bottom: 1px solid #e9eaf0;
+}
+
+.topbar-title {
+  font-family: "Manrope", "DM Sans", sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.main {
+  background: #f7f8fb;
+}
+
+/* Cards */
+.panel {
+  border: 1px solid #f0eef5;
+  border-radius: 9px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgb(36 38 54 / 0.035);
+}
+
+/* Buttons */
+.btn {
+  min-height: 0;
+  padding: 12px 17px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 9px;
+}
+
+.btn-primary {
+  background: #7c65df;
+  color: #ffffff;
+  box-shadow: 0 3px 4px #6b50c719;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #6c55ce;
+  box-shadow: 0 4px 10px #6b50c733;
+}
+
+.btn-secondary {
+  background: #ffffff;
+  border: 1px solid #dedbe8;
+  color: #67588b;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #f7f5fe;
+}
+
+.btn-ghost {
+  color: #8e78bb;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: #f7f5fe;
+  color: #67588b;
+}
+
+.btn-danger {
+  background: #b4534f;
+}
+
+/* Badges */
+.badge {
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+}
+
+.badge-accent {
+  background: #f1edfd;
+  color: #7961df;
+}
+
+.badge-success {
+  background: #eef7f1;
+  color: #4d8f6f;
+}
+
+.badge-warning {
+  background: #fdf6ea;
+  color: #a9782f;
+}
+
+.badge-danger {
+  background: #fbefee;
+  color: #b4534f;
+}
+
+.badge-neutral {
+  background: #f4f3f8;
+  color: #858694;
+}
+
+/* Dialogs */
+.dialog-surface {
+  border-radius: 11px;
+  box-shadow: 0 24px 60px rgb(36 38 54 / 0.18);
+}
+
+.dialog-header h2 {
+  font-family: "Manrope", "DM Sans", sans-serif;
+}
+
+/* Fields */
+.field-label {
+  color: #67588b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.field-input,
+.field-select,
+.field-textarea {
+  border: 1px solid #e6dced;
+  border-radius: 7px;
+  color: #725c80;
+  background: #ffffff;
+}
+
+.field-input:focus-visible,
+.field-select:focus-visible,
+.field-textarea:focus-visible {
+  border-color: #b8a8e8;
+  outline: 2px solid #7961df;
+  outline-offset: 1px;
+}
+
+/* Hero and stat tiles keep the lavender register */
+.hero {
+  background: #ece9fb;
+  border: 1px solid #e2dcf5;
+  border-radius: 11px;
+}
+
+.stat-tile {
+  border: 1px solid #f0eef5;
+  border-radius: 9px;
+  background: #ffffff;
+}
+
+/* Tables */
+.table thead th {
+  color: #a3a4b3;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.table tbody tr:hover {
+  background: #faf9fd;
+}
+
+/* Empty and alert states */
+.data-state,
+.empty-hint {
+  border-radius: 9px;
+}
+
+.alert {
+  border-radius: 8px;
+}
