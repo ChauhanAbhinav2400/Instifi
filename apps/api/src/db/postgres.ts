@@ -1076,6 +1076,39 @@ export class PostgresStore implements Store {
     return result.rowCount > 0;
   }
 
+  async listHcsMessages(input: {
+    chainId: number;
+    topicKind?: string;
+    afterSequence?: string;
+    limit: number;
+  }): Promise<HcsMessageRow[]> {
+    const values: unknown[] = [input.chainId, input.afterSequence ?? "0", input.limit];
+    const kind = input.topicKind ? " AND topic_kind = $4" : "";
+    if (input.topicKind) values.push(input.topicKind);
+    const rows = await this.query(
+      `SELECT * FROM hcs_messages
+        WHERE chain_id = $1 AND sequence_number > $2${kind}
+        ORDER BY sequence_number ASC
+        LIMIT $3`,
+      values,
+    );
+    return rows.map((row) => ({
+      chainId: num(row.chain_id),
+      topicId: str(row.topic_id),
+      sequenceNumber: str(row.sequence_number),
+      topicKind: str(row.topic_kind),
+      consensusTimestamp: str(row.consensus_timestamp),
+      messageType: nullableStr(row.message_type),
+      messageHash: str(row.message_hash),
+      payer: nullableStr(row.payer),
+      payload:
+        row.payload !== null && typeof row.payload === "object" && !Array.isArray(row.payload)
+          ? (row.payload as Record<string, unknown>)
+          : {},
+      isChunked: Boolean(row.is_chunked),
+    }));
+  }
+
   async setHcsCursorStatus(input: {
     chainId: number;
     topicId: string;

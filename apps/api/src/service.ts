@@ -1,6 +1,8 @@
 import { terms as financeTerms } from "../../../packages/protocol/src/index.ts";
 import { AppError } from "./errors.ts";
 import type { Faucet } from "./faucet.ts";
+import type { Store } from "./db/index.ts";
+import type { HcsWorkers } from "./hcs/worker.ts";
 import type { ApiConfig } from "./config.ts";
 import type { ChainReads, OracleReading } from "./chain.ts";
 import type { IdempotencyStore } from "./idempotency.ts";
@@ -30,6 +32,9 @@ export interface ServiceContext {
   store: ApiStore;
   chain: ChainReads;
   faucet: Faucet;
+  /** Null when no DATABASE_URL is configured; HCS and projections stay off. */
+  dataStore: Store | null;
+  hcs: HcsWorkers | null;
   events: SseHub;
   idempotency: IdempotencyStore;
   now: () => number;

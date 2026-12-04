@@ -395,6 +395,12 @@ export interface Store {
     status: HcsCursorRow["status"];
     lastError: string | null;
   }): Promise<void>;
+  listHcsMessages(input: {
+    chainId: number;
+    topicKind?: string;
+    afterSequence?: string;
+    limit: number;
+  }): Promise<HcsMessageRow[]>;
 
   // audit and test helpers
   putAudit(
@@ -1040,6 +1046,23 @@ export class MemoryStore implements Store {
       lastError: null,
     });
     return true;
+  }
+
+
+  async listHcsMessages(input: {
+    chainId: number;
+    topicKind?: string;
+    afterSequence?: string;
+    limit: number;
+  }): Promise<HcsMessageRow[]> {
+    const after = input.afterSequence ? BigInt(input.afterSequence) : 0n;
+    return [...this.hcsMessages.values()]
+      .filter((row) => row.chainId === input.chainId)
+      .filter((row) => (input.topicKind ? row.topicKind === input.topicKind : true))
+      .filter((row) => BigInt(row.sequenceNumber) > after)
+      .sort((left, right) => Number(BigInt(left.sequenceNumber) - BigInt(right.sequenceNumber)))
+      .slice(0, input.limit)
+      .map((row) => clone(row));
   }
 
   async setHcsCursorStatus(input: {

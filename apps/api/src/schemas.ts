@@ -485,6 +485,14 @@ export const DecisionsQuery = PageQuery.extend({
 
 export const FaucetBody = z.object({ address: Address }).strict();
 
+export const HcsMessagesQuery = z
+  .object({
+    topic: z.enum(["market", "decisions", "economics"]).optional(),
+    after: z.string().regex(/^\d{1,20}$/).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .strict();
+
 /* ------------------------------------------------------------------ */
 /* MCP input schemas (`20d-api-mcp-ops.md` §7)                         */
 /* ------------------------------------------------------------------ */

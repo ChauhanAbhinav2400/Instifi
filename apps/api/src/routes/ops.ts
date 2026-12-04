@@ -5,13 +5,17 @@ import { AppError, parseWith } from "../errors.ts";
 import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
-import { Address, DecisionBody, DecisionsQuery, FaucetBody, type DecisionView } from "../schemas.ts";
+import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, type DecisionView } from "../schemas.ts";
 import { decisionView, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
+import { configuredTopics, decisionEnvelope, fitEnvelope } from "../hcs/envelope.ts";
+import { hcsMessageView } from "../hcs/view.ts";
+import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
+import { mirrorHealth } from "../db/hcs-mirror.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
 
 export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContext): Promise<void> {
-  const { config, store, chain, faucet, events, idempotency, now } = ctx;
+  const { config, store, chain, faucet, dataStore, hcs, events, idempotency, now } = ctx;
 
   /* ---------------------------------------------------------------- */
   /* GET /api/config                                                  */
@@ -81,6 +85,10 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     const rpcLatency = Date.now() - started;
     const oracle = await chain.oracle().catch(() => null);
     const ageSeconds = oracle?.updatedAt != null ? Math.max(0, now() - oracle.updatedAt) : null;
+    const hcsState = hcs?.status() ?? null;
+    const outboxState = dataStore
+      ? await outboxDiagnostics(dataStore).catch(() => null)
+      : null;
 
     const rpcStatus = !chain.available
       ? "not_configured"
@@ -118,12 +126,18 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
           latencyMs: rpcLatency,
         },
         indexer: { status: "ok", cursor: rpcBlock ?? "0", lagBlocks: 0, lastError: null },
-        outbox: { pending: 0, oldestAgeSeconds: null },
+        outbox: { pending: outboxState?.ready ?? 0, oldestAgeSeconds: null },
         hcs: {
           configured: config.capabilities.hcs,
-          status: config.capabilities.hcs ? "connected" : "not_configured",
-          cursor: null,
-          error: null,
+          status: !config.capabilities.hcs
+            ? "not_configured"
+            : hcsState?.lastError
+              ? "degraded"
+              : hcsState?.lastIngestAt
+                ? "ok"
+                : "configured",
+          cursor: hcsState?.lastSequence ?? null,
+          error: hcsState?.lastError ?? null,
         },
         oracle: {
           status: oracle?.fresh ? "ok" : "stale",
@@ -428,11 +442,48 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         observedAt: record.observedAt,
       });
 
+      // Anchor the decision on HCS. The row is committed first: a relay failure
+      // must not reject a decision the platform already accepted.
+      let hcsState: "PENDING" | "NOT_CONFIGURED" = "NOT_CONFIGURED";
+      if (dataStore && config.topics?.decisions) {
+        try {
+          const { message } = fitEnvelope(
+            decisionEnvelope({
+              chainId: config.chainId,
+              decisionId: record.decisionId,
+              decisionHash: record.decisionHash,
+              agentId: record.agentId,
+              runtime: record.runtime,
+              requestId: record.requestId ?? "",
+              action: record.action,
+              policyHash: record.policyHash ?? undefined,
+              observedAt: record.observedAt,
+              signature: record.signature,
+              terms: record.terms ?? undefined,
+              at: now(),
+            }),
+          );
+          await enqueueDecisionOutbox(dataStore, {
+            chainId: config.chainId,
+            decisionId: record.decisionId,
+            topicId: config.topics.decisions,
+            payload: JSON.parse(message) as Record<string, unknown>,
+          });
+          hcsState = "PENDING";
+        } catch (error) {
+          await store
+            .putAudit("hcs", "enqueue_failed", record.decisionId, {
+              message: (error as Error).message.slice(0, 280),
+            })
+            .catch(() => undefined);
+        }
+      }
+
       const response = {
         decisionId: record.decisionId,
         decisionHash: record.decisionHash,
         status: "RECORDED" as const,
-        hcs: config.capabilities.hcs ? ("PENDING" as const) : ("NOT_CONFIGURED" as const),
+        hcs: hcsState,
         receivedAt: record.receivedAt,
       };
       idempotency.complete("decisions", body.runtime, key, requestHash, 201, response);
@@ -483,21 +534,104 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   /* ---------------------------------------------------------------- */
   mount(app, API_BASES, "/hcs/activity", async (_request, reply) => {
     reply.header("cache-control", "no-store");
+    const topics = config.topics;
+    if (!topics) {
+      return {
+        network: config.network,
+        configured: false,
+        status: "not_configured" as const,
+        error: null,
+        lastSuccessAt: null,
+        topics: null,
+        cursors: [],
+        relay: { status: "not_configured" as const, pending: 0, lastPublishedAt: null, lastSequence: 0 },
+        messages: [],
+        nextCursor: null,
+      };
+    }
+    if (!dataStore) {
+      return {
+        network: config.network,
+        configured: true,
+        status: "degraded" as const,
+        error: { code: "not_configured", message: "The HCS mirror needs DATABASE_URL." },
+        lastSuccessAt: null,
+        topics,
+        cursors: [],
+        relay: { status: "not_configured" as const, pending: 0, lastPublishedAt: null, lastSequence: 0 },
+        messages: [],
+        nextCursor: null,
+      };
+    }
+
+    const bindings = configuredTopics(config);
+    const [health, outbox, rows] = await Promise.all([
+      mirrorHealth(
+        dataStore,
+        bindings.map((binding) => ({ chainId: config.chainId, topicId: binding.topicId })),
+      ),
+      outboxDiagnostics(dataStore).catch(() => null),
+      dataStore.listHcsMessages({ chainId: config.chainId, limit: 50 }),
+    ]);
+    const cursors = await Promise.all(
+      bindings.map(async (binding) => {
+        const cursor = await dataStore.getHcsCursor(config.chainId, binding.topicId);
+        return {
+          topic: binding.kind,
+          topicId: binding.topicId,
+          sequence: cursor?.sequenceNumber ?? "0",
+          status: cursor?.status ?? "GAP",
+          lastError: cursor?.lastError ?? null,
+        };
+      }),
+    );
+    const worker = hcs?.status() ?? null;
+    const degraded = !health.ok || worker?.lastError !== null;
+
     return {
       network: config.network,
-      configured: config.capabilities.hcs,
-      status: config.capabilities.hcs ? ("connected" as const) : ("not_configured" as const),
-      error: null,
-      lastSuccessAt: null,
-      topics: config.topics,
-      cursors: [],
+      configured: true,
+      status: degraded ? ("degraded" as const) : ("ok" as const),
+      error: worker?.lastError
+        ? { code: "hcs_degraded", message: worker.lastError }
+        : health.ok
+          ? null
+          : {
+              code: "hcs_degraded",
+              message: health.topics.find((topic) => topic.status !== "OK")?.lastError ?? "Mirror gap.",
+            },
+      lastSuccessAt: worker?.lastIngestAt ?? null,
+      topics,
+      cursors,
       relay: {
-        status: config.capabilities.hcs ? ("idle" as const) : ("not_configured" as const),
-        pending: 0,
-        lastPublishedAt: null,
+        status: worker?.relay ?? "idle",
+        pending: outbox?.ready ?? 0,
+        lastPublishedAt: worker?.lastPublishedAt ?? null,
+        lastSequence: Number(worker?.lastSequence ?? 0),
       },
-      messages: [],
+      messages: rows.slice(-20).reverse().map(hcsMessageView),
       nextCursor: null,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/hcs/messages                                            */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/hcs/messages", async (request, reply) => {
+    const query = parseWith(HcsMessagesQuery, request.query);
+    reply.header("cache-control", "no-store");
+    if (!dataStore) {
+      throw new AppError("not_configured", "HCS messages need DATABASE_URL.");
+    }
+    const rows = await dataStore.listHcsMessages({
+      chainId: config.chainId,
+      ...(query.topic ? { topicKind: query.topic } : {}),
+      ...(query.after ? { afterSequence: query.after } : {}),
+      limit: query.limit,
+    });
+    return {
+      items: rows.map(hcsMessageView),
+      nextCursor: rows.at(-1)?.sequenceNumber ?? query.after ?? null,
     };
   });
 

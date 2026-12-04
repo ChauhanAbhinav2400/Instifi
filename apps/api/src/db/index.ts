@@ -121,6 +121,7 @@ export class DisabledStore implements Store {
   async insertHcsMessage(): Promise<never> { this.fail(); }
   async advanceHcsCursor(): Promise<never> { this.fail(); }
   async setHcsCursorStatus(): Promise<never> { this.fail(); }
+  async listHcsMessages(): Promise<never> { this.fail(); }
 
   async putAudit(): Promise<never> { this.fail(); }
   async countRows(): Promise<never> { this.fail(); }

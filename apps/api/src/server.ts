@@ -6,6 +6,8 @@ import { createStore, type ApiStore } from "./store.ts";
 import { configWithStoreCapability, loadConfig, type ApiConfig } from "./config.ts";
 import { createChain, type ChainReads } from "./chain.ts";
 import { createFaucet, type Faucet } from "./faucet.ts";
+import { openStore, type Store } from "./db/index.ts";
+import { startHcsWorkers, type HcsWorkers } from "./hcs/worker.ts";
 import { IdempotencyStore } from "./idempotency.ts";
 import { SseHub } from "./events.ts";
 import type { ServiceContext } from "./service.ts";
@@ -32,6 +34,10 @@ export interface BuildOptions {
   chain?: ChainReads;
   faucet?: Faucet;
   config?: ApiConfig;
+  /** Data-layer store for HCS, outbox and projections. Defaults to DATABASE_URL. */
+  dataStore?: Store | null;
+  /** Start the HCS relay and mirror loops. Defaults to on outside tests. */
+  hcsWorkers?: boolean;
 }
 
 export interface BuiltApi {
@@ -57,6 +63,15 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
   const config = options.config ?? configWithStoreCapability(baseConfig, store.durable);
   const chain = options.chain ?? createChain(config);
   const faucet = options.faucet ?? createFaucet(config, env);
+  const ownsDataStore =
+    options.dataStore === undefined && Boolean((env.DATABASE_URL ?? "").trim());
+  const dataStore =
+    options.dataStore ??
+    (ownsDataStore ? openStore({ databaseUrl: env.DATABASE_URL, env }) : null);
+  const hcsWorkers =
+    dataStore && config.topics && (options.hcsWorkers ?? !isTest)
+      ? startHcsWorkers({ store: dataStore, config, env })
+      : null;
   const events = new SseHub(config.chainId, now);
   const idempotency = new IdempotencyStore(now);
 
@@ -65,6 +80,8 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     store,
     chain,
     faucet,
+    dataStore,
+    hcs: hcsWorkers,
     events,
     idempotency,
     now,
@@ -212,8 +229,10 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
       return `http://${host}:${port}`;
     },
     async close(): Promise<void> {
+      await hcsWorkers?.stop();
       await app.close();
       await store.close();
+      if (ownsDataStore && dataStore) await dataStore.close();
       void startedAt;
     },
   };

@@ -111,6 +111,79 @@ pnpm build
 cd contracts && forge test
 ```
 
+## HCS event log
+
+Hedera Consensus Service is part of the runtime, not a side channel. Every
+signed decision is committed to a topic before the console or any agent sees it:
+
+```
+agent ──POST /api/decisions──▶ API (verify signature, dedupe)
+                                 │
+                                 ├─▶ PostgreSQL  decisions
+                                 └─▶ outbox (transactional)
+                                        │
+                                   relay worker ──▶ HCS decisions topic
+                                        │                 │
+                                   receipt confirmed      │ consensus order
+                                                          ▼
+                             mirror worker ──▶ hcs_messages + cursor
+                                        │
+                          ┌─────────────┴─────────────┐
+                     /api/hcs/activity          /api/hcs/messages
+                     (console feed)             (agents, polling by sequence)
+```
+
+- The relay is crash safe: the transaction id is stored before submission, so a
+  restart confirms the existing message instead of publishing a second one.
+- The mirror advances only on contiguous sequence numbers; a gap marks the
+  cursor `GAP` and turns the HCS check in `/api/health` to `degraded`.
+- A decision is still recorded if the relay is down. It is stored first and
+  queued second, and `hcs` in the response reports `PENDING` only after the
+  outbox row is committed.
+
+### Message format
+
+One JSON object per message, at most 1024 bytes so no consumer has to reassemble
+chunks:
+
+```json
+{
+  "v": "instifi.hcs.v1",
+  "type": "decision.recorded",
+  "chainId": 296,
+  "at": "2026-12-04T06:06:12.000Z",
+  "decisionId": "…",
+  "decisionHash": "0x…",
+  "agentId": "7",
+  "runtime": "0x…",
+  "requestId": "42",
+  "action": "SUBMIT",
+  "policyHash": "0x…",
+  "observedAt": 1796364372,
+  "signature": "0x…",
+  "terms": { "aprBps": 950, "collateral": "2200000000000000000", "expiresAt": 1796367972 }
+}
+```
+
+`terms` and `policyHash` are dropped when a message would exceed the cap; the
+decision hash and signature are never dropped.
+
+### Reading the log without this API
+
+A lender agent may subscribe to HCS directly. The topics are public:
+
+```sh
+curl "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11721847/messages?sequencenumber=gt:0&order=asc&limit=100"
+```
+
+The SDK equivalent is `TopicMessageQuery` over gRPC. Keep the last sequence
+number you processed and pass it as `sequencenumber=gt:<cursor>`.
+
+HCS is a trigger and a commitment, not the source of truth. Before acting on a
+message, an agent re-reads the request from the market contract (or this API):
+consensus order says *when* something was published, the contracts say *what is
+true*.
+
 ## Current deployment
 
 | Contract | Address |
