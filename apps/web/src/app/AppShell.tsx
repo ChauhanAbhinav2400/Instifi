@@ -14,21 +14,36 @@ import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { CopyValue } from "../ui/CopyValue.tsx";
+import { ThemeToggle } from "../ui/ThemeToggle.tsx";
 import { useToast } from "../ui/Toast.tsx";
 import { useTx } from "../tx/useTx.ts";
 import { HTS_SYSTEM_CONTRACT, htsAbi } from "../tx/abis.ts";
 
-const NAV_ITEMS = [
-  { to: "/", label: "Overview" },
-  { to: "/marketplace", label: "Marketplace" },
-  { to: "/loans", label: "My loans" },
-  { to: "/lender", label: "Lender dashboard" },
-  { to: "/agents", label: "Agent directory" },
-  { to: "/activity", label: "Live agent activity" },
-  { to: "/economics", label: "Economics" },
-  { to: "/fleet", label: "Fleet / onboarding", badge: true },
-  { to: "/diagnostics", label: "Diagnostics" },
+type NavItemDef = {
+  to: string;
+  /** Full label, used in the mobile menu. */
+  label: string;
+  /** Short label for the top bar. */
+  short: string;
+  /** Shown in the top bar; the rest live under "More". */
+  primary?: boolean;
+  badge?: boolean;
+};
+
+const NAV_ITEMS: NavItemDef[] = [
+  { to: "/", label: "Overview", short: "Overview", primary: true },
+  { to: "/marketplace", label: "Marketplace", short: "Marketplace", primary: true },
+  { to: "/loans", label: "My loans", short: "Loans", primary: true },
+  { to: "/lender", label: "Lender dashboard", short: "Lender", primary: true },
+  { to: "/agents", label: "Agent directory", short: "Agents", primary: true },
+  { to: "/activity", label: "Live agent activity", short: "Activity" },
+  { to: "/economics", label: "Economics", short: "Economics" },
+  { to: "/fleet", label: "Fleet / onboarding", short: "Fleet", primary: true, badge: true },
+  { to: "/diagnostics", label: "Diagnostics", short: "Diagnostics" },
 ];
+
+const PRIMARY_ITEMS = NAV_ITEMS.filter((item) => item.primary);
+const MORE_ITEMS = NAV_ITEMS.filter((item) => !item.primary);
 
 export function AppShell({ children }: { children: ReactNode }) {
   const config = useAppConfig();
@@ -57,35 +72,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a className="skip-link" href="#main">
         Skip to main content
       </a>
-      <aside className="sidebar">
-        <div className="sidebar-brand">
-          <Link to="/" className="brand-link" aria-label="InstiFi overview">
-            <span className="brand-mark">InstiFi</span>
-            <span className="brand-sub">Lender console</span>
-          </Link>
-        </div>
-        <nav aria-label="Primary" className="nav">
-          <ul className="nav-list">
-            {NAV_ITEMS.map((item) => (
-              <SidebarItem
-                key={item.to}
-                to={item.to}
-                label={item.label}
-                badge={item.badge ? pendingCount : 0}
-              />
-            ))}
-          </ul>
-        </nav>
-        <div className="sidebar-foot">
-          <span className="sidebar-network">{config.networkLabel}</span>
-          <span className="sidebar-chain mono">Chain {config.chainId}</span>
-        </div>
-      </aside>
 
       <div className="main-shell">
         <Topbar
           title={routeTitle(router.pathname)}
           config={config}
+          pendingCount={pendingCount}
           walletButtonRef={walletButtonRef}
           onOpenWallet={() => setWalletOpen(true)}
           onOpenNav={() => setNavOpen(true)}
@@ -111,13 +103,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav aria-label="Primary mobile" className="nav">
           <ul className="nav-list">
             {NAV_ITEMS.map((item) => (
-              <SidebarItem
-                key={item.to}
-                to={item.to}
-                label={item.label}
-                badge={item.badge ? pendingCount : 0}
-                onNavigate={() => setNavOpen(false)}
-              />
+              <li key={item.to}>
+                <NavAnchor
+                  to={item.to}
+                  label={item.label}
+                  badge={item.badge ? pendingCount : 0}
+                  onNavigate={() => setNavOpen(false)}
+                />
+              </li>
             ))}
           </ul>
         </nav>
@@ -128,7 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function SidebarItem({
+function NavAnchor({
   to,
   label,
   badge,
@@ -141,16 +134,68 @@ function SidebarItem({
 }) {
   const active = useIsActive(to);
   return (
-    <li>
-      <Link
-        to={to}
-        className="nav-link"
-        aria-current={active ? "page" : undefined}
-        onClick={onNavigate}
+    <Link
+      to={to}
+      className="nav-link"
+      aria-current={active ? "page" : undefined}
+      onClick={onNavigate}
+    >
+      <span className="nav-label">{label}</span>
+      {badge && badge > 0 ? <span className="nav-badge">{badge}</span> : null}
+    </Link>
+  );
+}
+
+function MoreMenu({ items }: { items: NavItemDef[] }) {
+  const { pathname } = useRouter();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLLIElement>(null);
+  const active = items.some((item) => pathname === item.to || pathname.startsWith(`${item.to}/`));
+
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <li className="nav-more" ref={ref}>
+      <button
+        type="button"
+        className="nav-link nav-more-trigger"
+        aria-haspopup="true"
+        aria-expanded={open}
+        data-active={active ? "true" : undefined}
+        onClick={() => setOpen((value) => !value)}
       >
-        <span className="nav-label">{label}</span>
-        {badge && badge > 0 ? <span className="nav-badge">{badge}</span> : null}
-      </Link>
+        <span className="nav-label">More</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open ? (
+        <ul className="nav-menu">
+          {items.map((item) => (
+            <li key={item.to}>
+              <NavAnchor to={item.to} label={item.label} onNavigate={() => setOpen(false)} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -158,12 +203,14 @@ function SidebarItem({
 function Topbar({
   title,
   config,
+  pendingCount,
   walletButtonRef,
   onOpenWallet,
   onOpenNav,
 }: {
   title: string;
   config: ReturnType<typeof useAppConfig>;
+  pendingCount: number;
   walletButtonRef: RefObject<HTMLButtonElement>;
   onOpenWallet: () => void;
   onOpenNav: () => void;
@@ -175,14 +222,30 @@ function Topbar({
         <button type="button" className="icon-text-button" onClick={onOpenNav} aria-label="Open navigation">
           Menu
         </button>
+        <Link to="/" className="brand-link" aria-label="InstiFi overview">
+          <span className="brand-mark">InstiFi</span>
+        </Link>
         <span className="topbar-title">{title}</span>
       </div>
+
+      <nav aria-label="Primary" className="nav top-nav">
+        <ul className="nav-list">
+          {PRIMARY_ITEMS.map((item) => (
+            <li key={item.to}>
+              <NavAnchor to={item.to} label={item.short} badge={item.badge ? pendingCount : 0} />
+            </li>
+          ))}
+          <MoreMenu items={MORE_ITEMS} />
+        </ul>
+      </nav>
+
       <div className="topbar-actions">
         <span className="network-badge" data-testid="network-badge">
           <span className="network-dot" aria-hidden="true" />
           {config.networkLabel}
           {wallet.status === "wrong-network" ? <Badge tone="danger">Wrong network</Badge> : null}
         </span>
+        <ThemeToggle />
         <button
           type="button"
           className="wallet-button"
