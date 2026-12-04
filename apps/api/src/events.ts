@@ -84,6 +84,10 @@ export class SseHub {
 
   private send(client: Client, frame: StreamFrame): void {
     if (client.closed) return;
+    // Count the frame before the check: incrementing after it let a wedged
+    // socket hold MAX_QUEUE + 1 frames, which is the slow client this limit
+    // exists for.
+    client.queued += 1;
     if (client.queued > MAX_QUEUE) {
       this.droppedFrames += 1;
       this.disconnect(client);
@@ -92,7 +96,6 @@ export class SseHub {
     writeFrame(client.res, frame, () => {
       client.queued = Math.max(0, client.queued - 1);
     });
-    client.queued += 1;
   }
 
   private disconnect(client: Client): void {

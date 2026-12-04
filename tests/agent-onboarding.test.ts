@@ -229,6 +229,20 @@ test("invite_happy_path_and_consent_recovers_to_runtime", async () => {
   assert.deepEqual(Object.keys(body).sort(), ["runtime", "signature", "signatureDeadline"]);
   assert.equal(body.runtime, runtime);
 
+  // The API verifies the signature against the deadline in the body, so the CLI
+  // must sign that same deadline. Signing the invite's deadline instead made the
+  // signature unrecoverable and blocked every join.
+  const joinRecovered = await recoverMessageAddress({
+    message: joinMessage({
+      chainId: invite(runtime).chainId,
+      id: INVITE_ID,
+      runtime,
+      deadline: Number(body.signatureDeadline),
+    }),
+    signature: body.signature as Hex,
+  });
+  assert.equal(joinRecovered.toLowerCase(), runtime);
+
   assert.ok(state.consentSignature);
   const recovered = await recoverMessageAddress({
     message: { raw: DIGEST },

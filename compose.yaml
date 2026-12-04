@@ -46,6 +46,8 @@ services:
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:8080}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-10000}
+      # nginx overwrites X-Forwarded-For, so exactly one trusted hop is right.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       SIGNER_PROVIDER: ${SIGNER_PROVIDER:-env}
       ALLOW_RAW_KEYS: ${ALLOW_RAW_KEYS:-1}
       HEDERA_RPC_URL: ${HEDERA_RPC_URL:-}

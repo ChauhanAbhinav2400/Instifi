@@ -195,31 +195,42 @@ contract CreditMarketplace is ReentrancyGuard {
         private
         returns (uint64 offerId)
     {
+        return _submitOfferAs(requestId, _eligibleAgent(), aprBps, collateralAmount, expiresAt);
+    }
+
+    /// @dev The operator may act on behalf of its agent, so the submitting agent
+    /// is passed in rather than re-derived from msg.sender. Deriving it made an
+    /// operator-initiated replaceOffer revert with AgentNotEligible(0).
+    function _submitOfferAs(
+        uint64 requestId,
+        uint64 agentId,
+        uint16 aprBps,
+        uint256 collateralAmount,
+        uint64 expiresAt
+    ) private returns (uint64 offerId) {
         OfferDraft memory draft = OfferDraft({
             requestId: requestId,
             aprBps: aprBps,
             collateralAmount: collateralAmount,
             expiresAt: expiresAt,
-            agentId: 0,
+            agentId: agentId,
             vault: address(0),
             emi: 0,
             total: 0
         });
         Request storage request = _requests[requestId];
         _validateRequest(requestId, request);
-        draft.agentId = _eligibleAgent();
-        if (activeOffer[requestId][draft.agentId] != 0) {
-            revert Marketplace__DuplicateActiveOffer(
-                requestId, draft.agentId, activeOffer[requestId][draft.agentId]
-            );
+        if (!registry.isEligible(agentId)) revert Marketplace__AgentNotEligible(agentId);
+        if (activeOffer[requestId][agentId] != 0) {
+            revert Marketplace__DuplicateActiveOffer(requestId, agentId, activeOffer[requestId][agentId]);
         }
         _priceOffer(request, draft);
         _validateCollateral(request, draft);
-        Agent memory agent = registry.getAgent(draft.agentId);
+        Agent memory agent = registry.getAgent(agentId);
         draft.vault = agent.vault;
         offerId = _recordOffer(draft);
         ILenderVault(draft.vault).reserve(offerId, request.principal);
-        emit OfferSubmitted(offerId, requestId, draft.agentId, offerTermsHash[offerId]);
+        emit OfferSubmitted(offerId, requestId, agentId, offerTermsHash[offerId]);
     }
 
     function _validateRequest(uint64 requestId, Request storage request) private view {
@@ -314,7 +325,7 @@ contract CreditMarketplace is ReentrancyGuard {
         emit OfferStatusChanged(previousOfferId, requestId, OfferStatus.REPLACED);
         ILenderVault(vault).releaseReservation(previousOfferId);
 
-        offerId = _submitOffer(requestId, aprBps, collateralAmount, expiresAt);
+        offerId = _submitOfferAs(requestId, previous.agentId, aprBps, collateralAmount, expiresAt);
         emit OfferReplaced(previousOfferId, offerId, requestId);
     }
 

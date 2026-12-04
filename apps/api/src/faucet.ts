@@ -387,6 +387,17 @@ export function createFaucet(
 ): Faucet {
   if (env.NODE_ENV === "test") return new TestFaucet();
 
+  // Raw keys are convenient locally but are exactly what leaks into a
+  // deployment. The documented flag now decides: in production the faucet
+  // refuses to sign unless the operator opted in.
+  const allowsRawKeys =
+    env.NODE_ENV !== "production" || env.ALLOW_RAW_KEYS === "1" || env.ALLOW_RAW_KEYS === "true";
+  if (!allowsRawKeys) {
+    return new UnavailableFaucet(
+      "Raw private keys are disabled in production. Set ALLOW_RAW_KEYS=1 to allow the faucet to sign with them.",
+    );
+  }
+
   if (config.network === "hedera-testnet") {
     if (!config.rpcUrl) return new UnavailableFaucet("The faucet needs HEDERA_RPC_URL.");
     if (config.loanAsset.kind !== "hts" || !config.loanAsset.tokenId) {

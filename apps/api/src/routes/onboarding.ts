@@ -570,6 +570,24 @@ export async function registerOnboardingRoutes(
             "hashTxHash is required when MetadataRegistry is deployed.",
           );
         }
+        // The transaction hash is operator supplied, so it proves nothing on its
+        // own. Require the receipt to contain the HashesSet event for this agent.
+        const pinned = await chain.metadataHashesFromTx(body.hashTxHash as `0x${string}`, body.agentId);
+        if (!pinned) {
+          throw new AppError(
+            "metadata_hash_mismatch",
+            "The provided transaction did not pin metadata hashes for this agent.",
+          );
+        }
+        if (
+          pinned.metadataHash.toLowerCase() !== record.metadataHash.toLowerCase() ||
+          pinned.policyHash.toLowerCase() !== record.policyHash.toLowerCase()
+        ) {
+          throw new AppError(
+            "metadata_hash_mismatch",
+            "The transaction pinned different metadata hashes than the invite.",
+          );
+        }
         const hashes = await chain.metadataHashes(body.agentId);
         if (!hashes) {
           throw new AppError(
@@ -594,7 +612,7 @@ export async function registerOnboardingRoutes(
         agentId: body.agentId,
         vault: body.vault,
         txHash: body.txHash,
-        hashTxHash: body.hashTxHash ?? null,
+        hashTxHash: hasMetadataRegistry ? (body.hashTxHash ?? null) : null,
         registeredAt,
         updatedAt: registeredAt,
       });

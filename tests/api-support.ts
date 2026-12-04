@@ -99,6 +99,7 @@ export class FakeChain implements ChainReads {
   offers = new Map<string, Record<string, unknown>>();
   loans = new Map<string, Record<string, unknown>>();
   schedules = new Map<string, Array<Record<string, unknown>>>();
+  metadataTx = new Map<string, OnchainMetadata>();
   poolLiquidityValue = "100000000000";
   poolHaircut = 1_000;
 
@@ -192,6 +193,9 @@ export class FakeChain implements ChainReads {
   async metadataHashes(agentId: string): Promise<OnchainMetadata | null> {
     return this.metadata.get(agentId) ?? null;
   }
+  async metadataHashesFromTx(txHash: string, agentId: string): Promise<OnchainMetadata | null> {
+    return this.metadataTx.get(`${txHash.toLowerCase()}:${agentId}`) ?? null;
+  }
   async vaultAccounting(vault: string): Promise<{
     available: string;
     reserved: string;
@@ -254,6 +258,10 @@ export class FakeChain implements ChainReads {
   }
   async allowance(): Promise<string | null> {
     return "0";
+  }
+
+  registerMetadataTx(txHash: string, agentId: string, hashes: OnchainMetadata): void {
+    this.metadataTx.set(`${txHash.toLowerCase()}:${agentId}`, hashes);
   }
 
   registerAgent(input: {
