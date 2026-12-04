@@ -15,7 +15,7 @@ import {Finance} from "../../src/libraries/Finance.sol";
 
 contract Group10LifecycleTest is BaseTest {
     function test_Group10_DeploymentWiring() public {
-        assertEq(address(market.loanToken()), address(bUSDC));
+        assertEq(address(market.loanToken()), address(iUSDC));
         assertEq(address(market.collateralToken()), address(tWETH));
         assertEq(address(market.oracle()), address(oracle));
         assertEq(address(market.registry()), address(registry));
@@ -25,7 +25,7 @@ contract Group10LifecycleTest is BaseTest {
         assertEq(address(loans.escrow()), address(market.escrow()));
         assertEq(address(loans.pool()), address(market.escrow()) == address(0) ? address(0) : address(loans.pool()));
         assertEq(address(market.escrow().collateralToken()), address(tWETH));
-        assertEq(bUSDC.decimals(), 6);
+        assertEq(iUSDC.decimals(), 6);
         assertEq(tWETH.decimals(), 18);
         assertEq(loans.interval(), INTERVAL);
         assertEq(loans.grace(), GRACE);
@@ -37,7 +37,7 @@ contract Group10LifecycleTest is BaseTest {
         assertEq(uint8(market.getRequest(requestId).status), uint8(RequestStatus.FUNDED));
         assertEq(market.getRequest(requestId).loanId, loanId);
         assertEq(loans.escrow().lockedOf(loanId), 1e18);
-        assertEq(bUSDC.balanceOf(borrower), 100_000e6 + 450e6);
+        assertEq(iUSDC.balanceOf(borrower), 100_000e6 + 450e6);
 
         Loan memory loan = loans.getLoan(loanId);
         assertEq(loan.installmentCount, 6);
@@ -78,16 +78,16 @@ contract Group10LifecycleTest is BaseTest {
         assertEq(uint8(loans.getLoan(loanId).status), uint8(LoanStatus.DEFAULTED));
 
         _fundPool(100_000e6);
-        uint256 poolBefore = bUSDC.balanceOf(address(loans.pool()));
-        uint256 vaultBefore = bUSDC.balanceOf(loans.getLoan(loanId).vault);
+        uint256 poolBefore = iUSDC.balanceOf(address(loans.pool()));
+        uint256 vaultBefore = iUSDC.balanceOf(loans.getLoan(loanId).vault);
         (uint256 recovery, uint256 badDebt) = loans.liquidate(loanId);
         Loan memory loan = loans.getLoan(loanId);
         assertEq(uint8(loan.status), uint8(LoanStatus.LIQUIDATED));
         assertEq(recovery, loan.recovery);
         assertEq(badDebt, loan.badDebt);
         assertEq(recovery + badDebt, loan.totalRepayment - loan.paid);
-        assertEq(bUSDC.balanceOf(address(loans.pool())), poolBefore - recovery);
-        assertEq(bUSDC.balanceOf(loan.vault), vaultBefore + recovery);
+        assertEq(iUSDC.balanceOf(address(loans.pool())), poolBefore - recovery);
+        assertEq(iUSDC.balanceOf(loan.vault), vaultBefore + recovery);
         assertEq(loans.escrow().lockedOf(loanId), 0);
     }
 
@@ -110,14 +110,14 @@ contract Group10LifecycleTest is BaseTest {
 
     function test_Group10_NoFundsStuck() public {
         (uint64 loanId,) = _fullStack();
-        assertEq(bUSDC.balanceOf(address(market)), 0);
-        assertEq(bUSDC.balanceOf(address(loans)), 0);
+        assertEq(iUSDC.balanceOf(address(market)), 0);
+        assertEq(iUSDC.balanceOf(address(loans)), 0);
         assertEq(tWETH.balanceOf(address(market)), 0);
         assertEq(tWETH.balanceOf(address(loans)), 0);
         for (uint256 i = 0; i < 6; i++) {
             _pay(loanId);
-            assertEq(bUSDC.balanceOf(address(market)), 0);
-            assertEq(bUSDC.balanceOf(address(loans)), 0);
+            assertEq(iUSDC.balanceOf(address(market)), 0);
+            assertEq(iUSDC.balanceOf(address(loans)), 0);
         }
     }
 

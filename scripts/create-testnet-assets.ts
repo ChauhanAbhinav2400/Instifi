@@ -26,7 +26,7 @@ const BUSDC_SUPPLY = 10_000_000n * 10n ** BigInt(BUSDC_DECIMALS);
 type HtsSidecar = {
   schemaVersion: "instifi.hts";
   chainId: 296;
-  symbol: "bUSDC";
+  symbol: "iUSDC";
   name: string;
   decimals: number;
   tokenId: string;
@@ -81,7 +81,7 @@ async function createBusdc(only: boolean): Promise<void> {
   if (exists(HTS_FILE)) {
     const existing = readJson<HtsSidecar>(HTS_FILE);
     throw new Error(
-      `existing_evidence: ${HTS_FILE} already records bUSDC ${existing.tokenId} (${existing.evmAddress}); ` +
+      `existing_evidence: ${HTS_FILE} already records iUSDC ${existing.tokenId} (${existing.evmAddress}); ` +
         "reconcile it instead of creating a duplicate",
     );
   }
@@ -91,8 +91,8 @@ async function createBusdc(only: boolean): Promise<void> {
 
   try {
     const response = await new TokenCreateTransaction()
-      .setTokenName("Bridged USDC (InstiFi testnet)")
-      .setTokenSymbol("bUSDC")
+      .setTokenName("InstiFi Test USDC")
+      .setTokenSymbol("iUSDC")
       .setDecimals(BUSDC_DECIMALS)
       .setTokenType(TokenType.FungibleCommon)
       .setSupplyType(TokenSupplyType.Finite)
@@ -110,8 +110,8 @@ async function createBusdc(only: boolean): Promise<void> {
     const sidecar: HtsSidecar = {
       schemaVersion: "instifi.hts",
       chainId: 296,
-      symbol: "bUSDC",
-      name: "Bridged USDC (InstiFi testnet)",
+      symbol: "iUSDC",
+      name: "InstiFi Test USDC",
       decimals: BUSDC_DECIMALS,
       tokenId,
       evmAddress,
@@ -123,7 +123,7 @@ async function createBusdc(only: boolean): Promise<void> {
 
     writeJson(HTS_FILE, sidecar);
     console.log(
-      `bUSDC created: tokenId=${tokenId} evmAddress=${evmAddress} tx=${response.transactionId.toString()}`,
+      `iUSDC created: tokenId=${tokenId} evmAddress=${evmAddress} tx=${response.transactionId.toString()}`,
     );
     console.log(`wrote ${HTS_FILE.replace(`${process.cwd()}/`, "")}`);
   } finally {

@@ -112,7 +112,7 @@ test("faucet is idempotent, cooldown-bound, and network-labelled", async () => {
   assert.equal(first.statusCode, 200);
   const body = first.json();
   assert.equal(body.network, "anvil-test");
-  assert.equal(body.loanAsset.symbol, "bUSDC");
+  assert.equal(body.loanAsset.symbol, "iUSDC");
   assert.equal(body.loanAsset.amount, "10000000000");
   assert.equal(body.collateralAsset.amount, "10000000000000000000");
   assert.equal(body.cooldownEndsAt, clock.t + 600);

@@ -16,7 +16,7 @@ import {MetadataRegistry} from "../src/registry/MetadataRegistry.sol";
 import {AgentStatus} from "../src/types/ProtocolTypes.sol";
 
 abstract contract BaseTest is Test {
-    MockToken internal bUSDC;
+    MockToken internal iUSDC;
     MockToken internal tWETH;
     FixedPriceOracle internal oracle;
     InstallmentLoan internal loans;
@@ -43,16 +43,16 @@ abstract contract BaseTest is Test {
         vm.warp(1_700_000_000);
         runtime = vm.addr(RUNTIME_KEY);
 
-        bUSDC = new MockToken("bUSDC", 6);
+        iUSDC = new MockToken("iUSDC", 6);
         tWETH = new MockToken("tWETH", 18);
         oracle = new FixedPriceOracle(PRICE_6, 3600);
 
         loans = new InstallmentLoan(
-            address(bUSDC), address(tWETH), address(oracle), governor, INTERVAL, GRACE
+            address(iUSDC), address(tWETH), address(oracle), governor, INTERVAL, GRACE
         );
-        registry = new LenderAgentRegistry(address(bUSDC));
+        registry = new LenderAgentRegistry(address(iUSDC));
         market = new CreditMarketplace(
-            address(bUSDC),
+            address(iUSDC),
             address(tWETH),
             address(oracle),
             address(registry),
@@ -64,18 +64,18 @@ abstract contract BaseTest is Test {
 
         pool = LiquidationPool(address(loans.pool()));
         escrow = CollateralEscrow(address(loans.escrow()));
-        factory = new LenderVaultFactory(address(bUSDC), address(market), address(loans));
+        factory = new LenderVaultFactory(address(iUSDC), address(market), address(loans));
         metadata = new MetadataRegistry(address(registry));
 
-        bUSDC.mint(operator, 1_000_000e6);
-        bUSDC.mint(borrower, 100_000e6);
+        iUSDC.mint(operator, 1_000_000e6);
+        iUSDC.mint(borrower, 100_000e6);
         tWETH.mint(borrower, 100e18);
-        bUSDC.mint(governor, 1_000_000e6);
+        iUSDC.mint(governor, 1_000_000e6);
 
         vm.prank(operator);
-        bUSDC.approve(address(pool), type(uint256).max);
+        iUSDC.approve(address(pool), type(uint256).max);
         vm.prank(borrower);
-        bUSDC.approve(address(loans), type(uint256).max);
+        iUSDC.approve(address(loans), type(uint256).max);
         vm.prank(borrower);
         tWETH.approve(address(escrow), type(uint256).max);
     }
@@ -84,7 +84,7 @@ abstract contract BaseTest is Test {
         vm.prank(operator);
         vault = LenderVault(factory.createVault());
         vm.prank(operator);
-        bUSDC.approve(address(vault), type(uint256).max);
+        iUSDC.approve(address(vault), type(uint256).max);
         vm.prank(operator);
         vault.deposit(500_000e6);
     }
@@ -115,7 +115,7 @@ abstract contract BaseTest is Test {
 
     function _fundPool(uint256 amount) internal {
         vm.prank(governor);
-        bUSDC.approve(address(pool), type(uint256).max);
+        iUSDC.approve(address(pool), type(uint256).max);
         vm.prank(governor);
         pool.fund(amount);
     }

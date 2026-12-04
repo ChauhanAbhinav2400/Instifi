@@ -12,7 +12,7 @@ interface IAggregatorV3 {
         returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound);
 }
 
-/// @notice Converts a Chainlink ETH/USD round into six-decimal bUSDC units per 1e18 tWETH.
+/// @notice Converts a Chainlink ETH/USD round into six-decimal iUSDC units per 1e18 tWETH.
 contract ChainlinkOracleAdapter is IInstiFiOracle {
     uint8 public constant PRICE_DECIMALS = 6;
 

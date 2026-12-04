@@ -288,8 +288,8 @@ function readHtsSidecar(): HtsSidecar & { evmAddress: Address } {
   }
   const sidecar = readJson<HtsSidecar>(file);
   if (sidecar.chainId !== 296) throw new Error(`token_mismatch: ${file} chainId is not 296`);
-  if (sidecar.symbol !== "bUSDC") throw new Error(`token_mismatch: ${file} symbol is not bUSDC`);
-  if (sidecar.decimals !== 6) throw new Error(`decimals_mismatch: ${file} bUSDC is not 6 decimals`);
+  if (sidecar.symbol !== "iUSDC") throw new Error(`token_mismatch: ${file} symbol is not iUSDC`);
+  if (sidecar.decimals !== 6) throw new Error(`decimals_mismatch: ${file} iUSDC is not 6 decimals`);
   if (!/^0\.0\.\d+$/.test(sidecar.tokenId ?? "")) {
     throw new Error(`token_mismatch: ${file} has no valid tokenId`);
   }
@@ -447,7 +447,7 @@ function baseManifest(cfg: NetworkConfig, deploymentBlock: string): Manifest {
     deploymentBlock,
     contracts: {},
     transactions: {},
-    loanAsset: { symbol: "bUSDC", decimals: 6, kind: cfg.key === "local" ? "local-mock" : "hts" },
+    loanAsset: { symbol: "iUSDC", decimals: 6, kind: cfg.key === "local" ? "local-mock" : "hts" },
     oracle: {
       kind: cfg.key === "local" ? "simulation" : "chainlink",
       maxAge: cfg.key === "local" ? LOCAL_ORACLE_MAX_AGE : 0,
@@ -478,7 +478,7 @@ async function preflight(ctx: Ctx): Promise<Preflight> {
   const feedSource = requireEnv("CHAINLINK_FEED_SOURCE_URL");
   const { maxAge, description } = await preflightFeed(ctx, feed);
 
-  await assertToken(ctx, sidecar.evmAddress, "bUSDC", 6);
+  await assertToken(ctx, sidecar.evmAddress, "iUSDC", 6);
   console.log(`oracle preflight: ${description} feed=${feed} maxAge=${maxAge}s`);
 
   return { testnet: { sidecar, publisher, topics, feed, feedSource, maxAge } };
@@ -491,23 +491,23 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
   const manifest = ctx.manifest;
 
   if (ctx.cfg.key === "local") {
-    const bUSDC = await deployOne(ctx, "LoanToken", "MockToken", ["bUSDC", 6]);
+    const iUSDC = await deployOne(ctx, "LoanToken", "MockToken", ["iUSDC", 6]);
     const tWETH = await deployOne(ctx, "CollateralToken", "MockToken", ["tWETH", 18]);
     const oracle = await deployOne(ctx, "PriceOracle", "FixedPriceOracle", [
       LOCAL_PRICE_6,
       LOCAL_ORACLE_MAX_AGE,
     ]);
     const loans = await deployOne(ctx, "InstallmentLoan", "InstallmentLoan", [
-      bUSDC.address,
+      iUSDC.address,
       tWETH.address,
       oracle.address,
       governor,
       LOCAL_INTERVAL,
       LOCAL_GRACE,
     ]);
-    const registry = await deployOne(ctx, "LenderAgentRegistry", "LenderAgentRegistry", [bUSDC.address]);
+    const registry = await deployOne(ctx, "LenderAgentRegistry", "LenderAgentRegistry", [iUSDC.address]);
     const marketplace = await deployOne(ctx, "CreditMarketplace", "CreditMarketplace", [
-      bUSDC.address,
+      iUSDC.address,
       tWETH.address,
       oracle.address,
       registry.address,
@@ -515,7 +515,7 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
       MAX_LTV_BPS,
     ]);
     const factory = await deployOne(ctx, "LenderVaultFactory", "LenderVaultFactory", [
-      bUSDC.address,
+      iUSDC.address,
       marketplace.address,
       loans.address,
     ]);
@@ -527,7 +527,7 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     const pool = getAddress(await read(manifest, "InstallmentLoan", loans.address, "pool"));
 
     manifest.contracts = {
-      LoanToken: bUSDC.address,
+      LoanToken: iUSDC.address,
       CollateralToken: tWETH.address,
       PriceOracle: oracle.address,
       InstallmentLoan: loans.address,
@@ -539,7 +539,7 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
       MetadataRegistry: metadata.address,
     };
     manifest.transactions = {
-      LoanToken: bUSDC.hash,
+      LoanToken: iUSDC.hash,
       CollateralToken: tWETH.hash,
       PriceOracle: oracle.hash,
       InstallmentLoan: loans.hash,
@@ -557,10 +557,10 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     };
 
     const borrower = localAccount(3).address as Address;
-    await send(ctx, "MockToken", bUSDC.address, "mint", [borrower, 100_000n * 10n ** 6n]);
+    await send(ctx, "MockToken", iUSDC.address, "mint", [borrower, 100_000n * 10n ** 6n]);
     await send(ctx, "MockToken", tWETH.address, "mint", [borrower, 100n * 10n ** 18n]);
     manifest.borrower = borrower;
-    console.log(`seeded borrower ${borrower} with 100000 bUSDC and 100 tWETH`);
+    console.log(`seeded borrower ${borrower} with 100000 iUSDC and 100 tWETH`);
   } else {
     const pre = preflightResult.testnet;
     if (!pre) throw new Error("internal: testnet preflight missing");
@@ -599,7 +599,7 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     const escrow = getAddress(await read(manifest, "InstallmentLoan", loans.address, "escrow"));
     const pool = getAddress(await read(manifest, "InstallmentLoan", loans.address, "pool"));
 
-    // A contract that can receive bUSDC exposes associate(); on chain 296 this
+    // A contract that can receive iUSDC exposes associate(); on chain 296 this
     // calls the HTS system contract, on 31337 it returns early.
     await send(ctx, "LiquidationPool", pool, "associate");
 
@@ -627,7 +627,7 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
       MetadataRegistry: metadata.hash,
     };
     manifest.loanAsset = {
-      symbol: "bUSDC",
+      symbol: "iUSDC",
       decimals: 6,
       kind: "hts",
       tokenId: sidecar.tokenId,

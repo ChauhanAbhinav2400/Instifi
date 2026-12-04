@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { buildApi } from "./server.ts";
 
 const api = await buildApi();

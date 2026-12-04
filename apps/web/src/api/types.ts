@@ -44,7 +44,7 @@ export type AppConfig = {
   rpcUrl: string;
   explorerUrl?: string;
   nativeCurrency: { name: string; symbol: string; decimals: 18 };
-  loanAsset: { symbol: "bUSDC"; decimals: 6; kind: "hts" | "local-mock"; tokenId?: string };
+  loanAsset: { symbol: "iUSDC"; decimals: 6; kind: "hts" | "local-mock"; tokenId?: string };
   collateralAsset: { symbol: "tWETH"; decimals: 18; address: Address };
   contracts: {
     CreditMarketplace: Address;

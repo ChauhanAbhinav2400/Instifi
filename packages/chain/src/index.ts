@@ -18,7 +18,7 @@ export type Manifest = {
   deploymentBlock: string;
   contracts: Record<string, Address>;
   transactions: Record<string, Hex>;
-  loanAsset: { symbol: "bUSDC"; decimals: 6; kind: "hts" | "local-mock"; tokenId?: string };
+  loanAsset: { symbol: "iUSDC"; decimals: 6; kind: "hts" | "local-mock"; tokenId?: string };
   oracle: { kind: "chainlink" | "simulation"; feed?: Address; maxAge: number; source: string };
   topics?: { publisher: Address; market: string; decisions: string; economics: string };
   borrower?: Address;

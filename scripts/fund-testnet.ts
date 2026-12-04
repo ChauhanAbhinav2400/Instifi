@@ -183,12 +183,12 @@ async function main(): Promise<void> {
   const manifest = readJson<Manifest>(MANIFEST_FILE);
 
   if (manifest.chainId !== 296) throw new Error("chain_mismatch: manifest is not chain 296");
-  if (sidecar.decimals !== 6) throw new Error("decimals_mismatch: bUSDC sidecar is not 6 decimals");
+  if (sidecar.decimals !== 6) throw new Error("decimals_mismatch: iUSDC sidecar is not 6 decimals");
 
   if (!twethOnly) {
     const smallest = parseUnits(amount, 6);
     console.log(
-      `funding ${addresses.length} address(es) with ${amount} bUSDC (token ${sidecar.tokenId})`,
+      `funding ${addresses.length} address(es) with ${amount} iUSDC (token ${sidecar.tokenId})`,
     );
 
     const client = operatorClient();
@@ -214,7 +214,7 @@ async function main(): Promise<void> {
         try {
           const accountId = await resolveAccount(address);
           if (dryRun) {
-            console.log(`dry-run: ${address} is ${accountId}, would transfer ${amount} bUSDC`);
+            console.log(`dry-run: ${address} is ${accountId}, would transfer ${amount} iUSDC`);
             continue;
           }
 
@@ -233,7 +233,7 @@ async function main(): Promise<void> {
           }
 
           const tx = await transfer(client, sidecar.tokenId, accountId, smallest);
-          console.log(`seed capital, not revenue: ${amount} bUSDC -> ${address} tx=${tx}`);
+          console.log(`seed capital, not revenue: ${amount} iUSDC -> ${address} tx=${tx}`);
         } catch (error) {
           failures.push(address);
           console.error(`fund_failed: ${address}: ${(error as Error).message}`);

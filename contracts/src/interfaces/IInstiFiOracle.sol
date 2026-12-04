@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 interface IInstiFiOracle {
-    /// @return price Six-decimal bUSDC units per 1e18 tWETH.
+    /// @return price Six-decimal iUSDC units per 1e18 tWETH.
     function price() external view returns (uint256 price);
 
     /// @return timestamp The feed round timestamp.
@@ -14,6 +14,6 @@ interface IInstiFiOracle {
     /// @notice Reverts when the latest round is stale or invalid.
     function freshPrice() external view returns (uint256 price);
 
-    /// @notice Nominal six-decimal bUSDC value of `collateralAmount` tWETH.
+    /// @notice Nominal six-decimal iUSDC value of `collateralAmount` tWETH.
     function value(uint256 collateralAmount) external view returns (uint256 value6);
 }

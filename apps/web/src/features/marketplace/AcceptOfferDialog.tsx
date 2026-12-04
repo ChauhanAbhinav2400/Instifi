@@ -120,7 +120,7 @@ export function AcceptOfferDialog({
       const outcome = await tx.run({
         steps,
         refresh: ["/api/offers", "/api/market", "/api/loans", "/api/agents", "/api/balances"],
-        successMessage: "Loan created. Collateral locked and bUSDC sent to your wallet.",
+        successMessage: "Loan created. Collateral locked and iUSDC sent to your wallet.",
         onConfirmed: ({ receipts }) => {
           let loanId: string | null = null;
           for (const receipt of receipts) {
@@ -153,7 +153,7 @@ export function AcceptOfferDialog({
         onClose();
       }}
       title="Review offer"
-      description="Accepting locks collateral and moves bUSDC from the lender vault to your wallet."
+      description="Accepting locks collateral and moves iUSDC from the lender vault to your wallet."
       size="md"
       dismissible={!tx.busy}
       footer={

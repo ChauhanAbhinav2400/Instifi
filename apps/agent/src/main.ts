@@ -286,7 +286,7 @@ async function runSetup(args: Args, env: Record<string, string | undefined>): Pr
 
   let policy: Policy;
   let name = args.name ?? "InstiFi Lender";
-  let description = args.description ?? "Deterministic fixed-term bUSDC lender.";
+  let description = args.description ?? "Deterministic fixed-term iUSDC lender.";
   if (existsSync(config.policyPath)) {
     policy = readPolicy(config.policyPath);
   } else {
@@ -545,12 +545,12 @@ async function runInterview(path: string): Promise<{
     const description = await ask(
       rl,
       "Description (1-280 chars, factual only)",
-      "Deterministic fixed-term bUSDC lender.",
+      "Deterministic fixed-term iUSDC lender.",
     );
     const objective = await ask(rl, "Objective (preservation|competitive|yield)", "preservation");
     const minAprBps = await askNumber(rl, "Minimum APR in bps (0-10000)", 480);
     const maxAprBps = await askNumber(rl, "Maximum APR in bps", 1450);
-    const maxPrincipal = await ask(rl, "Maximum principal in bUSDC base units", "250000000000");
+    const maxPrincipal = await ask(rl, "Maximum principal in iUSDC base units", "250000000000");
     const minMonths = await askNumber(rl, "Minimum term in months (1-36)", 3);
     const maxMonths = await askNumber(rl, "Maximum term in months (1-36)", 12);
     const maxLtvBps = await askNumber(rl, "Maximum LTV in bps (1000-7500)", 6500);

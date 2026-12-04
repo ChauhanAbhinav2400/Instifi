@@ -32,7 +32,7 @@ contract Handlers is Test {
     uint64 internal constant MAX_REQUEST_DURATION = 7 days;
     uint64 internal constant OFFER_DURATION = 1 hours;
 
-    MockToken internal immutable bUSDC;
+    MockToken internal immutable iUSDC;
     MockToken internal immutable tWETH;
     FixedPriceOracle internal immutable oracle;
     LenderVault internal immutable vault;
@@ -65,7 +65,7 @@ contract Handlers is Test {
     uint64[] internal _activeLoans;
 
     constructor(
-        address bUSDC_,
+        address iUSDC_,
         address tWETH_,
         address oracle_,
         address vault_,
@@ -77,7 +77,7 @@ contract Handlers is Test {
         address borrower_,
         uint64 agentId_
     ) {
-        bUSDC = MockToken(bUSDC_);
+        iUSDC = MockToken(iUSDC_);
         tWETH = MockToken(tWETH_);
         oracle = FixedPriceOracle(oracle_);
         vault = LenderVault(vault_);
@@ -111,7 +111,7 @@ contract Handlers is Test {
     // ---------------------------------------------------------------------
 
     function deposit(uint256 amountSeed) external {
-        uint256 balance = bUSDC.balanceOf(operator);
+        uint256 balance = iUSDC.balanceOf(operator);
         if (balance == 0) return;
         uint256 amount = bound(amountSeed, 1, balance);
 
@@ -289,7 +289,7 @@ contract Handlers is Test {
 
         Installment memory installment = loans.getInstallment(loanId, loan.paidCount);
         uint256 amount = installment.principal + installment.interest;
-        if (bUSDC.balanceOf(borrower) < amount) return;
+        if (iUSDC.balanceOf(borrower) < amount) return;
 
         vm.prank(borrower);
         loans.payInstallment(loanId);

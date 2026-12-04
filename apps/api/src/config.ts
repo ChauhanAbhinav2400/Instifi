@@ -38,7 +38,7 @@ export interface ApiConfig {
   manifestError: string | null;
   contracts: Record<string, Address>;
   loanAsset: {
-    symbol: "bUSDC";
+    symbol: "iUSDC";
     decimals: 6;
     kind: "hts" | "local-mock";
     tokenId: string | null;
@@ -126,7 +126,7 @@ export function loadConfig(options: LoadConfigOptions = {}): ApiConfig {
 
   const loanAssetKind = manifest?.loanAsset?.kind === "hts" ? "hts" : "local-mock";
   const loanTokenAddress =
-    firstAddress(rawContracts.LoanToken, manifest?.loanAsset?.address, rawContracts.bUSDC) ?? ZERO_ADDRESS;
+    firstAddress(rawContracts.LoanToken, manifest?.loanAsset?.address, rawContracts.iUSDC) ?? ZERO_ADDRESS;
   const collateralTokenAddress =
     firstAddress(rawContracts.CollateralToken, rawContracts.tWETH) ?? ZERO_ADDRESS;
 
@@ -184,7 +184,7 @@ export function loadConfig(options: LoadConfigOptions = {}): ApiConfig {
     manifestError,
     contracts,
     loanAsset: {
-      symbol: "bUSDC",
+      symbol: "iUSDC",
       decimals: 6,
       kind: loanAssetKind,
       tokenId: manifest?.loanAsset?.tokenId ?? null,

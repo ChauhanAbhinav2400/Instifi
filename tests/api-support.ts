@@ -53,7 +53,7 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
     manifestPath: "test",
     manifestError: null,
     contracts,
-    loanAsset: { symbol: "bUSDC", decimals: 6, kind: "local-mock", tokenId: null, address: ADDR(7) },
+    loanAsset: { symbol: "iUSDC", decimals: 6, kind: "local-mock", tokenId: null, address: ADDR(7) },
     collateralAsset: { symbol: "tWETH", decimals: 18, address: ADDR(4) },
     oracle: {
       kind: "simulation",

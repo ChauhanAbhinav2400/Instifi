@@ -38,7 +38,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       missingCapabilities: config.missingCapabilities,
       contracts: config.contracts,
       loanAsset: {
-        symbol: "bUSDC" as const,
+        symbol: "iUSDC" as const,
         decimals: 6 as const,
         kind: config.loanAsset.kind,
         tokenId: config.loanAsset.tokenId,
@@ -213,7 +213,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       address: body.address,
       network: config.network,
       loanAsset: {
-        symbol: "bUSDC" as const,
+        symbol: "iUSDC" as const,
         amount: loanAmount,
         transactionId: claim.transactionId,
       },

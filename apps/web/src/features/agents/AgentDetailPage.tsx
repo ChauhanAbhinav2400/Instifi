@@ -123,8 +123,8 @@ export default function AgentDetailPage() {
         <Panel title="Vault accounting" description="Only the operator wallet can withdraw; loans are receivables.">
           <DefinitionList
             items={[
-              { term: "Free bUSDC", value: formatToken(accounting.availableLiquidity, config.loanAsset.decimals, config.loanAsset.symbol), mono: true },
-              { term: "Reserved bUSDC", value: formatToken(accounting.totalReserved, config.loanAsset.decimals, config.loanAsset.symbol), mono: true },
+              { term: "Free iUSDC", value: formatToken(accounting.availableLiquidity, config.loanAsset.decimals, config.loanAsset.symbol), mono: true },
+              { term: "Reserved iUSDC", value: formatToken(accounting.totalReserved, config.loanAsset.decimals, config.loanAsset.symbol), mono: true },
               { term: "Outstanding principal", value: formatToken(accounting.outstandingPrincipal, config.loanAsset.decimals, config.loanAsset.symbol), mono: true },
               { term: "Repaid principal", value: formatToken(accounting.principalRepaid, config.loanAsset.decimals, config.loanAsset.symbol), mono: true },
               { term: "Interest received", value: formatToken(accounting.interestReceived, config.loanAsset.decimals, config.loanAsset.symbol), mono: true },

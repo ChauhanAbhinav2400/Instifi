@@ -76,7 +76,7 @@ export const oracle = {
 
 export const profile = {
   name: "Northwind Conservative",
-  description: "Fixed-term bUSDC lender.",
+  description: "Fixed-term iUSDC lender.",
   services: [],
 };
 

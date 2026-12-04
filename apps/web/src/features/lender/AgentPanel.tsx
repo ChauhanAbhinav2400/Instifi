@@ -94,7 +94,7 @@ export function AgentPanel({
       }
       steps.push({
         kind: "contract" as const,
-        label: totalSteps === 2 ? "Step 2 of 2: Deposit bUSDC" : "Deposit bUSDC",
+        label: totalSteps === 2 ? "Step 2 of 2: Deposit iUSDC" : "Deposit iUSDC",
         address: agent.vault,
         abi: vaultAbi,
         functionName: "deposit",
@@ -263,8 +263,8 @@ export function AgentPanel({
           </p>
         </div>
         <div className="vault-grid">
-          <VaultStat label="Free bUSDC" value={accounting?.availableLiquidity ?? "0"} />
-          <VaultStat label="Reserved bUSDC" value={accounting?.totalReserved ?? "0"} />
+          <VaultStat label="Free iUSDC" value={accounting?.availableLiquidity ?? "0"} />
+          <VaultStat label="Reserved iUSDC" value={accounting?.totalReserved ?? "0"} />
           <VaultStat label="Outstanding principal" value={accounting?.outstandingPrincipal ?? "0"} />
           <VaultStat label="Repaid principal" value={accounting?.principalRepaid ?? "0"} />
           <VaultStat label="Interest received" value={accounting?.interestReceived ?? "0"} />
@@ -289,7 +289,7 @@ export function AgentPanel({
             }
           />
           <Button variant={depositVariant} onClick={() => void deposit()} loading={capitalTx.busy}>
-            Deposit bUSDC
+            Deposit iUSDC
           </Button>
           <Button variant="secondary" onClick={() => void withdraw()} loading={capitalTx.busy} disabled={overFree}>
             Withdraw free liquidity

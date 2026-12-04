@@ -59,7 +59,7 @@ export default function LenderPage() {
           input?.focus();
         }}
       >
-        Deposit bUSDC
+        Deposit iUSDC
       </Button>
     );
   })();

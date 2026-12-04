@@ -578,7 +578,7 @@ class ViemChain implements ChainReads {
 
   async oracle(): Promise<OracleReading> {
     const blockNumber = await this.blockNumber();
-    if (!this.address(this.oracleConfig.contractName)) {
+    if (!this.oracleConfig.address || this.oracleConfig.address === "0x0000000000000000000000000000000000000000") {
       return {
         price: null,
         updatedAt: null,
@@ -590,9 +590,9 @@ class ViemChain implements ChainReads {
     }
     try {
       const [price, updatedAt, maxAge] = await Promise.all([
-        this.readContract(this.oracleConfig.contractName, "price"),
-        this.readContract(this.oracleConfig.contractName, "updatedAt"),
-        this.readContract(this.oracleConfig.contractName, "maxAge"),
+        this.readContract(this.oracleConfig.contractName, "price", [], this.oracleConfig.address),
+        this.readContract(this.oracleConfig.contractName, "updatedAt", [], this.oracleConfig.address),
+        this.readContract(this.oracleConfig.contractName, "maxAge", [], this.oracleConfig.address),
       ]);
       const priceValue = String(price);
       const updated = Number(updatedAt);

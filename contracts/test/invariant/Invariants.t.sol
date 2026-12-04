@@ -31,11 +31,11 @@ contract InvariantsTest is BaseTest {
         agentId = _agent(vault);
 
         // Deep actor balances so long fuzz sequences can accept, collateralise and repay loans.
-        bUSDC.mint(borrower, 10_000_000e6);
+        iUSDC.mint(borrower, 10_000_000e6);
         tWETH.mint(borrower, 1_000_000e18);
 
         handler = new Handlers(
-            address(bUSDC),
+            address(iUSDC),
             address(tWETH),
             address(oracle),
             address(vault),
@@ -60,7 +60,7 @@ contract InvariantsTest is BaseTest {
         uint256 outflows = vault.totalWithdrawn() + vault.totalDisbursed();
         assertGe(inflows, outflows, "INV-F03: outflows exceed inflows");
         assertEq(
-            bUSDC.balanceOf(address(vault)),
+            iUSDC.balanceOf(address(vault)),
             inflows - outflows,
             "INV-F03: vault balance does not match accounting"
         );
@@ -84,9 +84,9 @@ contract InvariantsTest is BaseTest {
 
     /// @notice INV-F10: neither the marketplace nor the loan manager may custody tokens.
     function invariant_INV_F10_noFundsStuck() public view {
-        assertEq(bUSDC.balanceOf(address(market)), 0, "INV-F10: marketplace holds bUSDC");
+        assertEq(iUSDC.balanceOf(address(market)), 0, "INV-F10: marketplace holds iUSDC");
         assertEq(tWETH.balanceOf(address(market)), 0, "INV-F10: marketplace holds tWETH");
-        assertEq(bUSDC.balanceOf(address(loans)), 0, "INV-F10: loan manager holds bUSDC");
+        assertEq(iUSDC.balanceOf(address(loans)), 0, "INV-F10: loan manager holds iUSDC");
         assertEq(tWETH.balanceOf(address(loans)), 0, "INV-F10: loan manager holds tWETH");
     }
 

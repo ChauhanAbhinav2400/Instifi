@@ -545,7 +545,7 @@ export const ConfigResponse = z
     contracts: z.record(z.string(), Address),
     loanAsset: z
       .object({
-        symbol: z.literal("bUSDC"),
+        symbol: z.literal("iUSDC"),
         decimals: z.literal(6),
         kind: z.enum(["hts", "local-mock"]),
         tokenId: z.string().nullable(),
@@ -669,7 +669,7 @@ export const FaucetResponse = z
     network: z.enum(["hedera-testnet", "anvil-test"]),
     loanAsset: z
       .object({
-        symbol: z.literal("bUSDC"),
+        symbol: z.literal("iUSDC"),
         amount: Atomic,
         transactionId: z.string(),
       })

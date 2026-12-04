@@ -59,7 +59,7 @@ export default function OverviewPage() {
           <h2>Borrow against tWETH with terms you publish.</h2>
           <p>
             You set the principal, term, maximum APR, maximum installment, and collateral cap.
-            Lenders reserve bUSDC and compete; you accept exactly one offer, and the schedule is
+            Lenders reserve iUSDC and compete; you accept exactly one offer, and the schedule is
             written once on-chain.
           </p>
           <div className="cluster">
@@ -73,7 +73,7 @@ export default function OverviewPage() {
         </div>
         <Panel
           title="Available lending capital"
-          description="Free bUSDC across registered lender vaults."
+          description="Free iUSDC across registered lender vaults."
           tone="muted"
         >
           <p className="stat-value">
@@ -180,17 +180,17 @@ export default function OverviewPage() {
             <li className="how-step">
               <div>
                 <h3>Accept and repay</h3>
-                <p>Collateral locks, bUSDC arrives, and the installment schedule is fixed.</p>
+                <p>Collateral locks, iUSDC arrives, and the installment schedule is fixed.</p>
               </div>
             </li>
           </ol>
           <div className="stack stack-3">
             <p className="muted">
-              A request can accept one offer. The market never holds principal; bUSDC moves from
+              A request can accept one offer. The market never holds principal; iUSDC moves from
               the lender vault directly to your wallet.
             </p>
             <div className="cluster">
-              <Badge tone="accent">bUSDC</Badge>
+              <Badge tone="accent">iUSDC</Badge>
               <Badge tone="neutral">{config.collateralAsset.symbol}</Badge>
               <Badge tone="success">{config.networkLabel}</Badge>
             </div>
