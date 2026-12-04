@@ -107,8 +107,8 @@ export default function FleetPage() {
       </Panel>
 
       <Panel
-        title="Lender vault"
-        description="The vault is owned by the operator wallet. It must exist before an invite can be prepared."
+        title="Operator vault"
+        description="Holds the lender's iUSDC and belongs to the operator wallet, not the runtime. Create it once and fund it; every agent you onboard is registered against it."
       >
         {!wallet.account ? (
           <Alert tone="info" title="Connect the operator wallet">
@@ -128,7 +128,8 @@ export default function FleetPage() {
           <div className="stack stack-3">
             <p className="muted">
               This wallet does not own a lender vault yet. Create one here; the factory assigns
-              ownership to the calling wallet.
+              ownership to the calling wallet, and the onboarding dialog uses it as the invite
+              vault.
             </p>
             <div className="cluster">
               <Button variant="primary" onClick={() => void createVault()} loading={tx.busy}>
@@ -149,6 +150,10 @@ export default function FleetPage() {
                 {vault === operatorVault ? <span className="hint">used for the next invite</span> : null}
               </div>
             ))}
+            <p className="hint">
+              A new vault starts empty. Fund it from the Lender dashboard after the agent is
+              registered; the runtime can reserve capital but never withdraw it.
+            </p>
           </div>
         )}
       </Panel>
@@ -237,6 +242,9 @@ export default function FleetPage() {
         open={onboardOpen}
         onClose={() => setOnboardOpen(false)}
         fallbackVault={fallbackVault}
+        vaults={vaults}
+        creatingVault={tx.busy}
+        onCreateVault={() => void createVault()}
         pending={{
           items: pending.data?.items ?? [],
           loading: pending.loading && !pending.data,

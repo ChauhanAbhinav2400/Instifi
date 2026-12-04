@@ -109,6 +109,9 @@ export function adaptConfig(input: unknown): unknown {
       CreditMarketplace: addr(pick("CreditMarketplace", "Marketplace")),
       InstallmentLoan: addr(pick("InstallmentLoan", "Loans")),
       LenderAgentRegistry: addr(pick("LenderAgentRegistry", "AgentRegistry")),
+      LenderVaultFactory: pick("LenderVaultFactory", "VaultFactory")
+        ? addr(pick("LenderVaultFactory", "VaultFactory"))
+        : undefined,
       MetadataRegistry: pick("MetadataRegistry") ? addr(pick("MetadataRegistry")) : undefined,
       CollateralEscrow: addr(pick("CollateralEscrow", "Escrow")),
       LoanToken: addr(pick("LoanToken", "iUSDC"), addr(loanAsset.address)),
