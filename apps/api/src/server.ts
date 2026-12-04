@@ -16,6 +16,7 @@ import { registerMarketRoutes } from "./routes/market.ts";
 import { registerLoanRoutes } from "./routes/loans.ts";
 import { registerOpsRoutes } from "./routes/ops.ts";
 import { registerMcpRoutes } from "./routes/mcp.ts";
+import { AGENT_SKILL_MD } from "./content/agent-skill.ts";
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_BODY = 64 * 1024;
@@ -209,6 +210,13 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
   app.setNotFoundHandler((request, reply) => {
     const notFound = new AppError("not_found", `Route ${request.method} ${request.url} does not exist.`);
     reply.code(notFound.status).send(notFound.toBody(request.requestId));
+  });
+
+  /* 13. static integration guide linked from the console and invite responses */
+  app.get("/agent-skill.md", async (_request, reply) => {
+    reply.header("cache-control", "public, max-age=300");
+    reply.type("text/markdown; charset=utf-8");
+    return AGENT_SKILL_MD;
   });
 
   await registerOpsRoutes(app, ctx);
