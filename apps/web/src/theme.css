@@ -6,20 +6,28 @@
    ============================================================ */
 
 :root {
-  --brand: #fa520f;
-  --brand-ink: #ffffff;
-  --canvas: #fdfcfc;
-  --ink: #201d1d;
-  --ink-soft: #4a4545;
-  --cream: #fff8e0;
-  --red: #e5271a;
-  --primary: #fa520f;
-  --primary-deep: #cc3a05;
-  --amber: #ffa110;
-  --sunshine: #ffb83e;
-  --yellow: #ffd06a;
-  --on-primary: #ffffff;
-  --on-yellow: #201d1d;
+  /* Supabaze-inspired palette on the blockwork structure.
+     Emerald is the only chromatic event; everything else is a
+     white -> near-black grey ladder. */
+  --brand: #3ecf8e;
+  --brand-ink: #171717;
+  --canvas: #ffffff;
+  --ink: #171717;
+  --ink-soft: #707070;
+  --cream: #fafafa;
+  --red: #e2005a;
+  --primary: #3ecf8e;
+  --primary-deep: #24b47e;
+  --primary-soft: #4ade80;
+  --primary-tint: #e9f9f1;
+  --amber: #ffdb13;
+  --sunshine: #4ade80;
+  --yellow: #ffdb13;
+  --on-primary: #171717;
+  --on-yellow: #171717;
+  --hairline: #dfdfdf;
+  --hairline-strong: #c7c7c7;
+  --hairline-cool: #ededed;
 
   --display: "Jersey 25", "Silkscreen", "Press Start 2P", monospace;
   --mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
