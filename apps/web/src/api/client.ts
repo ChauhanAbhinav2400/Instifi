@@ -88,6 +88,8 @@ export type RequestOptions = {
   signal?: AbortSignal;
   /** Stable across retries when the caller wants replay protection. */
   idempotencyKey?: string;
+  /** Abort a stuck request instead of leaving the UI on a spinner. */
+  timeoutMs?: number;
 };
 
 /**
@@ -116,7 +118,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       method,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: options.signal,
+      signal: options.signal ?? AbortSignal.timeout(options.timeoutMs ?? 20_000),
     });
   } catch (cause) {
     throw new ApiError({

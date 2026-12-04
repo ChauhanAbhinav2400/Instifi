@@ -4,7 +4,8 @@ import { api, errorCopy } from "../../api/client.ts";
 import { invalidate } from "../../api/query.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
-import { chainFromConfig, walletClientFromProvider, walletErrorMessage } from "../../wallet/chain.ts";
+import { injectedProvider, walletErrorMessage } from "../../wallet/chain.ts";
+import { stringToHex, type Hex } from "viem";
 import { Alert } from "../../ui/Feedback.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
@@ -35,6 +36,49 @@ function inviteBody(draft: InviteDraft) {
     policy: draft.policy,
     deadline: draft.deadlineUnix,
   };
+}
+
+
+/**
+ * Sign the invite message straight through the injected provider.
+ *
+ * viem's wallet client adds chain assertions before `personal_sign`; a wallet
+ * that is slow or locked can leave that promise pending with no prompt at all.
+ * Calling `personal_sign` directly is one request, and the timeout guarantees
+ * the UI returns to a retry state instead of staying on "Working…".
+ */
+async function signInviteMessage(account: `0x${string}`, message: string): Promise<Hex> {
+  const provider = injectedProvider();
+  if (!provider) throw new Error("No browser wallet detected. Install or unlock an EVM wallet.");
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(
+      () =>
+        reject(
+          new Error(
+            "The wallet did not open a signature request. Unlock it, switch to Hedera Testnet, then retry.",
+          ),
+        ),
+      90_000,
+    );
+  });
+  try {
+    // Trace line for support: if this prints but the wallet shows nothing, the
+    // request reached the provider and the wallet is holding it (locked, another
+    // pending prompt, or a wallet-side RPC problem).
+    console.info("onboarding.sign.request", { account, bytes: message.length });
+    const signature = (await Promise.race([
+      provider.request({
+        method: "personal_sign",
+        params: [stringToHex(message), account],
+      }) as Promise<Hex>,
+      timeout,
+    ])) as Hex;
+    console.info("onboarding.sign.ok", { bytes: signature?.length ?? 0 });
+    return signature;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
 }
 
 function createInviteRecord(
@@ -168,12 +212,8 @@ export function OnboardDialog({
 
     setSigning(true);
     try {
-      setStage("Waiting for the wallet signature.");
-      const client = walletClientFromProvider(wallet.account, chainFromConfig(config));
-      const signature = await client.signMessage({
-        account: wallet.account,
-        message: prepared.message,
-      });
+      setStage("Approve the signature request in your wallet.");
+      const signature = await signInviteMessage(wallet.account, prepared.message);
       setStage("Creating the invite record.");
       const record = await createInviteRecord(
         { ...inviteBody(draft), deadline: prepared.deadline ?? draft.deadlineUnix },
