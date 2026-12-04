@@ -5,6 +5,7 @@ import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { HealthBanner, WalletDialog } from "./WalletDialog.tsx";
 import { useWallet } from "../wallet/WalletProvider.tsx";
 import { useApiQuery, invalidate } from "../api/query.ts";
+import { useBalances } from "../api/balances.ts";
 import { useProjectionStream } from "../api/stream.ts";
 import { api, errorCopy, isApiError } from "../api/client.ts";
 import type { Balances, Health, OnboardingRecord } from "../api/types.ts";
@@ -43,10 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     wallet.account ? `/api/agents/onboard?operator=${wallet.account}&status=CONSENTED` : null,
     { interval: 5_000, enabled: Boolean(wallet.account) },
   );
-  const balances = useApiQuery<Balances>(
-    wallet.account ? `/api/balances/${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
-  );
+  const balances = useBalances(wallet.account);
 
   const pendingCount = pending.data?.items?.length ?? 0;
 
@@ -222,7 +220,11 @@ function BalancesStrip({ balances }: { balances: ReturnType<typeof useApiQuery<B
   if (balances.error && !balances.data) {
     return (
       <div className="balance-strip">
-        <span className="muted">Balances unavailable. {errorCopy(balances.error)}</span>
+        <span className="muted">
+          {isApiError(balances.error, "not_found")
+            ? "Balances are not exposed by this deployment; the wallet still signs direct transactions."
+            : `Balances unavailable. ${errorCopy(balances.error)}`}
+        </span>
       </div>
     );
   }

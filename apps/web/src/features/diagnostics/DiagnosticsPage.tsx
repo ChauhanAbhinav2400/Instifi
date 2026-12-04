@@ -1,7 +1,8 @@
 import { useState } from "react";
-import type { Diagnostics } from "../../api/types.ts";
+import type { Diagnostics, Health } from "../../api/types.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useApiQuery, invalidate } from "../../api/query.ts";
+import { isApiError } from "../../api/client.ts";
 import { copyText, formatDateTime, formatRelative } from "../../api/format.ts";
 import { Badge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
@@ -12,6 +13,7 @@ import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 export default function DiagnosticsPage() {
   const config = useAppConfig();
   const diagnostics = useApiQuery<Diagnostics>("/api/diagnostics", { interval: 15_000 });
+  const health = useApiQuery<Health>("/api/health", { interval: 15_000 });
   const [copied, setCopied] = useState(false);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
 
@@ -53,8 +55,98 @@ export default function DiagnosticsPage() {
         {checkedAt ? ` Checks refreshed at ${formatDateTime(checkedAt)}.` : ""}
       </p>
 
+      {isApiError(diagnostics.error, "not_found") && !data ? (
+        <Panel
+          title="Partial deployment summary"
+          tone="warning"
+          description="The diagnostics projection is not exposed by this deployment. These values come from the deployment manifest and the health check."
+          actions={<Button variant="secondary" size="sm" onClick={diagnostics.refetch}>Retry</Button>}
+        >
+          <div className="diagnostic-grid">
+            <DiagnosticCard title="API">
+              <DefinitionList
+                items={[
+                  { term: "Status", value: health.data?.status ?? "Not exposed" },
+                  { term: "Version", value: "Not exposed", mono: true },
+                  { term: "Uptime", value: "Not exposed" },
+                ]}
+              />
+            </DiagnosticCard>
+            <DiagnosticCard title="Network">
+              <DefinitionList
+                items={[
+                  { term: "Name", value: config.networkLabel },
+                  { term: "Chain id", value: String(config.chainId), mono: true },
+                  { term: "RPC host", value: redactUrl(config.rpcUrl), mono: true },
+                  { term: "Explorer", value: config.explorerUrl ?? "Not configured" },
+                ]}
+              />
+            </DiagnosticCard>
+            <DiagnosticCard title="Capabilities">
+              <ul className="capability-list">
+                {Object.entries(config.capabilities).map(([name, configured]) => (
+                  <li key={name}>
+                    <span>{name.toUpperCase()}</span>
+                    <span>{configured ? "Configured" : "Not configured"}</span>
+                  </li>
+                ))}
+              </ul>
+            </DiagnosticCard>
+            <DiagnosticCard title="Contracts">
+              <div className="stack stack-3">
+                {Object.entries(config.contracts).map(([name, address]) =>
+                  address ? (
+                    <div key={name} className="cluster-between">
+                      <span className="strong">{name}</span>
+                      <CopyValue value={address} label={`Copy ${name} address`} />
+                    </div>
+                  ) : null,
+                )}
+              </div>
+            </DiagnosticCard>
+            <DiagnosticCard title="Oracle">
+              <DefinitionList
+                items={[
+                  { term: "Kind", value: config.oracle?.kind ?? "Not reported" },
+                  { term: "Source", value: config.oracle?.source ?? "Not reported" },
+                  { term: "Max age", value: config.oracle ? `${config.oracle.maxAgeSeconds} seconds` : "Not reported" },
+                  { term: "Live snapshot", value: "Not exposed by this deployment" },
+                ]}
+              />
+            </DiagnosticCard>
+            <DiagnosticCard title="Indexer">
+              <DefinitionList
+                items={[
+                  { term: "Cursor", value: config.indexer?.cursor ?? "Not exposed", mono: Boolean(config.indexer) },
+                  { term: "Lag", value: config.indexer ? `${config.indexer.lagBlocks} blocks` : "Not exposed" },
+                  { term: "Status", value: config.indexer ? (config.indexer.healthy ? "Reported healthy" : "Reported unhealthy") : "Not exposed" },
+                ]}
+              />
+            </DiagnosticCard>
+            <DiagnosticCard title="Database and MCP">
+              <DefinitionList
+                items={[
+                  { term: "Database", value: config.capabilities.postgres ? "Configured" : "Not configured" },
+                  { term: "MCP", value: "Not exposed by the manifest" },
+                  { term: "Manifest version", value: config.protocolVersion ?? "instifi.lender", mono: true },
+                ]}
+              />
+            </DiagnosticCard>
+            <DiagnosticCard title="HCS">
+              <DefinitionList
+                items={[
+                  { term: "Configured", value: config.capabilities.hcs ? "Configured" : "Not configured" },
+                  { term: "Market topic", value: config.topics?.market ?? "Not reported", mono: Boolean(config.topics?.market) },
+                  { term: "Decisions topic", value: config.topics?.decisions ?? "Not reported", mono: Boolean(config.topics?.decisions) },
+                ]}
+              />
+            </DiagnosticCard>
+          </div>
+        </Panel>
+      ) : null}
+
       <DataState
-        state={diagnostics.loading && !data ? "loading" : diagnostics.error && !data ? "error" : "success"}
+        state={diagnostics.loading && !data ? "loading" : diagnostics.error && !data && !isApiError(diagnostics.error, "not_found") ? "error" : "success"}
         error={diagnostics.error}
         onRetry={diagnostics.refetch}
         loadingLabel="Reading diagnostics."

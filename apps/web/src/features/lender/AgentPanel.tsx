@@ -12,7 +12,6 @@ import { agentName, identityCopy } from "../shared/agentPresentation.ts";
 import { Badge, StatusBadge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { TextField } from "../../ui/Field.tsx";
-import { DefinitionList } from "../../ui/Panel.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import { TxProgress } from "../../ui/TxProgress.tsx";

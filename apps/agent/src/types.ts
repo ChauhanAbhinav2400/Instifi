@@ -236,6 +236,7 @@ export type GuardReason =
   | "unsupported_asset"
   | "principal_limit"
   | "term_limit"
+  | "installment_limit"
   | "oracle_invalid"
   | "oracle_stale"
   | "ltv_exceeded"

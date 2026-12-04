@@ -2,7 +2,9 @@ import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { Link } from "../../router.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
 import { useApiQuery } from "../../api/query.ts";
-import type { AgentSummary, Balances, LiquidationSummary, OracleSnapshot } from "../../api/types.ts";
+import { isApiError } from "../../api/client.ts";
+import { useBalances } from "../../api/balances.ts";
+import type { AgentSummary, LiquidationSummary, OracleSnapshot } from "../../api/types.ts";
 import { formatDateTime, formatToken, shortAddress } from "../../api/format.ts";
 import { Badge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
@@ -20,10 +22,7 @@ export default function LenderPage() {
     wallet.account ? `/api/agents?operator=${wallet.account}` : null,
     { interval: 5_000, enabled: Boolean(wallet.account) },
   );
-  const balances = useApiQuery<Balances>(
-    wallet.account ? `/api/balances/${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
-  );
+  const balances = useBalances(wallet.account);
   const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: 15_000 });
   const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: 15_000 });
 
@@ -156,16 +155,24 @@ export default function LenderPage() {
           state={
             backstop.loading && !backstop.data
               ? "loading"
-              : backstop.error && !backstop.data
+              : backstop.error && !backstop.data && !isApiError(backstop.error, "not_found")
                 ? "error"
-                : !backstop.data || (!backstop.data.pool && backstop.data.liquidatedLoanCount === 0)
+                : !backstop.data
                   ? "empty"
-                  : "success"
+                  : !backstop.data.pool && backstop.data.liquidatedLoanCount === 0
+                    ? "empty"
+                    : "success"
           }
           error={backstop.error}
           onRetry={backstop.refetch}
-          emptyTitle="No liquidations recorded."
-          emptyBody="The backstop stays idle while every loan is current."
+          emptyTitle={isApiError(backstop.error, "not_found") ? "Backstop summary not exposed." : "No liquidations recorded."}
+          emptyBody={
+            isApiError(backstop.error, "not_found")
+              ? config.contracts.LiquidationPool
+                ? "The pool address is configured in the manifest. The summary projection is not available on this deployment."
+                : "The liquidation backstop is not configured on this deployment."
+              : "The backstop stays idle while every loan is current."
+          }
         >
           {backstop.data ? (
             <div className="stack stack-3">

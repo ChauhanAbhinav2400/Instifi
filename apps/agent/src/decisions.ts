@@ -276,7 +276,12 @@ export function buildEngineDecision(input: {
       {
         ...base,
         kind,
-        action: input.decision.fatal ? "EXPIRE" : "ABSTAIN",
+        action:
+          input.decision.reason === "policy_expired"
+            ? "EXPIRE"
+            : input.decision.fatal
+              ? "REJECT"
+              : "ABSTAIN",
         terms: null,
         reason: input.decision.detail
           ? `${input.decision.reason}:${input.decision.detail}`

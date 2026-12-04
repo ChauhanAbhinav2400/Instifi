@@ -6,6 +6,8 @@
   "description": "Outbound-only InstiFi lender runtime",
   "scripts": {
     "start": "tsx src/main.ts",
+    "cli": "tsx src/main.ts",
+    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test --test-concurrency=1 ../../tests/agent-*.test.ts"
   },

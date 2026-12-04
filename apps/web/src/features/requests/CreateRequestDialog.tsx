@@ -2,20 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useRouter } from "../../router.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
-import { useApiQuery, invalidate } from "../../api/query.ts";
-import type { AgentSummary, Balances, FinancingRequest, HcsActivity, Loan } from "../../api/types.ts";
-import { formatBps, formatToken, parseBaseUnits, formatDateTime, isoOrNull } from "../../api/format.ts";
+import { invalidate } from "../../api/query.ts";
+import { useBalances } from "../../api/balances.ts";
+
+import { formatBps, formatToken, parseBaseUnits } from "../../api/format.ts";
 import { publicClientFromConfig, walletErrorMessage } from "../../wallet/chain.ts";
 import { useTx } from "../../tx/useTx.ts";
 import { erc20Abi, marketplaceAbi } from "../../tx/abis.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
 import { TextField } from "../../ui/Field.tsx";
-import { CopyValue } from "../../ui/CopyValue.tsx";
 import { TxProgress } from "../../ui/TxProgress.tsx";
 import { Alert, ErrorNote } from "../../ui/Feedback.tsx";
 import { parseEventLogs } from "viem";
-import type { Address } from "../../api/types.ts";
 
 type FormState = {
   principal: string;
@@ -47,10 +46,7 @@ export function CreateRequestDialog({ open, onClose }: { open: boolean; onClose:
   const config = useAppConfig();
   const wallet = useWallet();
   const router = useRouter();
-  const balances = useApiQuery<Balances>(
-    wallet.account ? `/api/balances/${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
-  );
+  const balances = useBalances(wallet.account);
   const tx = useTx({ config });
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -283,7 +279,7 @@ export function CreateRequestDialog({ open, onClose }: { open: boolean; onClose:
             onChange={setField("principal")}
             inputMode="decimal"
             placeholder="450"
-            hint={`Between ${formatToken(config.requestLimits.minPrincipal, config.loanAsset.decimals)} and ${formatToken(config.requestLimits.maxPrincipal, config.loanAsset.decimals)}.`}
+            hint={`Between ${formatToken(config.requestLimits.minPrincipal, config.loanAsset.decimals, config.loanAsset.symbol)} and ${formatToken(config.requestLimits.maxPrincipal, config.loanAsset.decimals, config.loanAsset.symbol)}.`}
             error={errors.principal}
             required
           />

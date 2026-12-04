@@ -66,6 +66,9 @@ export type AppConfig = {
   };
   capabilities: Capabilities;
   topics?: { market: string; decisions: string; economics: string };
+  protocolVersion?: string;
+  oracle?: { kind: string; source: string; maxAgeSeconds: number };
+  indexer?: { cursor: string; lagBlocks: number; healthy: boolean };
 };
 
 export type Health = {

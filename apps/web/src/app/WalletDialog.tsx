@@ -5,8 +5,8 @@ import { Dialog } from "../ui/Dialog.tsx";
 import { CopyValue } from "../ui/CopyValue.tsx";
 import { useWallet } from "../wallet/WalletProvider.tsx";
 import { formatToken, shortAddress } from "../api/format.ts";
-import type { AppConfig, Balances, Health } from "../api/types.ts";
-import { useApiQuery } from "../api/query.ts";
+import type { AppConfig, Health } from "../api/types.ts";
+import { useBalances } from "../api/balances.ts";
 
 export function WalletDialog({
   open,
@@ -20,10 +20,7 @@ export function WalletDialog({
   const wallet = useWallet();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const balances = useApiQuery<Balances>(
-    wallet.account ? `/api/balances/${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
-  );
+  const balances = useBalances(wallet.account);
 
   const handleConnect = async () => {
     setError(null);
@@ -106,10 +103,44 @@ export function WalletDialog({
           <p className="muted">
             Association: {balances.data?.associated === true ? "Associated" : balances.data?.associated === false ? "Not associated" : "check unavailable"}
           </p>
-          <Button variant="danger" onClick={() => void wallet.disconnect()} disabled={busy}>
-            Disconnect
-          </Button>
-          <p className="hint">Disconnecting only affects this browser session. It does not revoke token approvals or on-chain roles.</p>
+          <div className="cluster">
+            {wallet.status === "wrong-network" ? (
+              <Button
+                variant="primary"
+                onClick={() =>
+                  void wallet.switchNetwork().catch((cause: unknown) =>
+                    setError(cause instanceof Error ? cause.message : "The switch did not complete."),
+                  )
+                }
+              >
+                Switch to {config.networkLabel}
+              </Button>
+            ) : null}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setError(null);
+                setBusy(true);
+                void wallet
+                  .reconnect()
+                  .catch((cause: unknown) =>
+                    setError(cause instanceof Error ? cause.message : "The wallet request did not complete."),
+                  )
+                  .finally(() => setBusy(false));
+              }}
+              disabled={busy}
+            >
+              Reconnect
+            </Button>
+            <Button variant="danger" onClick={() => void wallet.disconnect()} disabled={busy}>
+              Disconnect
+            </Button>
+          </div>
+          <p className="hint">
+            Reconnect clears the cached wallet permission first, then asks for approval again.
+            Disconnecting only affects this browser session; it does not revoke token approvals or
+            on-chain roles.
+          </p>
         </div>
       ) : (
         <div className="stack stack-4">

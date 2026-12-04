@@ -170,6 +170,7 @@ export type RunOnceOptions = {
 
 export type TickResult = {
   kind: "tick" | "stopped" | "degraded";
+  stopReason?: string;
   evaluated: number;
   acted: number;
   abstained: number;
@@ -180,16 +181,43 @@ export type TickResult = {
 export async function runOnce(options: RunOnceOptions): Promise<TickResult> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const save = options.save ?? (() => undefined);
-  if (options.state.stopped) return { kind: "stopped", evaluated: 0, acted: 0, abstained: 0, duplicates: 0, failures: 0 };
+  if (options.state.stopped) {
+    return {
+      kind: "stopped",
+      stopReason: "stopped",
+      evaluated: 0,
+      acted: 0,
+      abstained: 0,
+      duplicates: 0,
+      failures: 0,
+    };
+  }
 
   const stopped = stopCondition(options);
   if (stopped) {
-    if (stopped !== "pause_file") {
-      options.state.stopped = { at: now(), reason: stopped };
-      save(options.state);
+    if (stopped === "pause_file") {
+      await flushOutbox(options);
+      options.logger.warn("watch.stop", { reason: stopped });
+      return {
+        kind: "stopped",
+        stopReason: stopped,
+        evaluated: 0,
+        acted: 0,
+        abstained: 0,
+        duplicates: 0,
+        failures: 0,
+      };
     }
     options.logger.warn("watch.stop", { reason: stopped });
-    return { kind: "stopped", evaluated: 0, acted: 0, abstained: 0, duplicates: 0, failures: 0 };
+    return {
+      kind: "stopped",
+      stopReason: stopped,
+      evaluated: 0,
+      acted: 0,
+      abstained: 0,
+      duplicates: 0,
+      failures: 0,
+    };
   }
 
   await reconcilePending(options);
@@ -240,12 +268,8 @@ export async function runOnce(options: RunOnceOptions): Promise<TickResult> {
           txHash,
           now: now() * 1000,
         });
-        let body;
-        try {
-          body = await options.publisher.prepare(unsigned);
-        } catch {
-          return unsigned.decisionId;
-        }
+        const body = await options.publisher.prepare(unsigned).catch(() => null);
+        if (!body) return unsigned.decisionId;
         try {
           await options.publisher.publishSigned(body);
         } catch {
@@ -402,21 +426,23 @@ export function writePause(config: AgentConfig): void {
   writeFileSync(join(config.stateDir, "PAUSE"), new Date().toISOString(), { mode: 0o600 });
 }
 
-export async function runWatch(options: RunOnceOptions & { signal?: AbortSignal; sleep?: (ms: number) => Promise<void> }): Promise<void> {
+export async function runWatch(options: RunOnceOptions & { signal?: AbortSignal; sleep?: (ms: number) => Promise<void> }): Promise<string | null> {
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   for (;;) {
     const stopped = stopCondition(options);
     if (stopped) {
-      if (stopped !== "pause_file") {
-        options.state.stopped = { at: Math.floor(Date.now() / 1000), reason: stopped };
-        options.save?.(options.state);
-      }
       options.logger.warn("watch.stop", { reason: stopped });
-      if (stopped !== "pause_file") return;
-      await sleep(Math.max(1, options.config.pollIntervalSeconds) * 1000);
-      continue;
+      if (stopped === "pause_file") {
+        await runOnce(options);
+        await sleep(Math.max(1, options.config.pollIntervalSeconds) * 1000);
+        continue;
+      }
+      return stopped;
     }
-    await runOnce(options);
+    const result = await runOnce(options);
+    if (result.kind === "stopped" && result.stopReason && result.stopReason !== "pause_file") {
+      return result.stopReason;
+    }
     const interval = Math.max(1, options.config.pollIntervalSeconds) * 1000;
     const jitter = interval * (0.8 + Math.random() * 0.4);
     await sleep(Math.round(jitter));

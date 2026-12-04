@@ -3,6 +3,7 @@ import { useRouter } from "../../router.tsx";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
 import { useApiQuery, invalidate } from "../../api/query.ts";
+import { isApiError } from "../../api/client.ts";
 import type { Loan, LiquidationSummary, OracleSnapshot } from "../../api/types.ts";
 import {
   formatBps,
@@ -221,16 +222,24 @@ export default function LoansPage() {
             state={
               backstop.loading && !backstop.data
                 ? "loading"
-                : backstop.error && !backstop.data
+                : backstop.error && !backstop.data && !isApiError(backstop.error, "not_found")
                   ? "error"
-                  : !backstop.data || (backstop.data.liquidatedLoanCount === 0 && !backstop.data.pool)
+                  : !backstop.data
                     ? "empty"
-                    : "success"
+                    : backstop.data.liquidatedLoanCount === 0 && !backstop.data.pool
+                      ? "empty"
+                      : "success"
             }
             error={backstop.error}
             onRetry={backstop.refetch}
-            emptyTitle="No liquidations recorded."
-            emptyBody="The backstop stays idle while every loan is current."
+            emptyTitle={isApiError(backstop.error, "not_found") ? "Backstop summary not exposed." : "No liquidations recorded."}
+            emptyBody={
+              isApiError(backstop.error, "not_found")
+                ? config.contracts.LiquidationPool
+                  ? "The pool address is configured in the manifest. The summary projection is not available on this deployment."
+                  : "The liquidation backstop is not configured on this deployment."
+                : "The backstop stays idle while every loan is current."
+            }
           >
             {backstop.data ? (
               <div className="stack stack-3">
@@ -276,7 +285,7 @@ export default function LoansPage() {
             state={
               oracle.loading && !oracle.data
                 ? "loading"
-                : oracle.error && !oracle.data
+                : oracle.error && !oracle.data && !isApiError(oracle.error, "not_found")
                   ? "error"
                   : "success"
             }
@@ -294,6 +303,16 @@ export default function LoansPage() {
                     term: "Freshness",
                     value: oracle.data.stale ? "Stale — liquidation is blocked" : "Fresh",
                   },
+                ]}
+              />
+            ) : isApiError(oracle.error, "not_found") ? (
+              <DefinitionList
+                items={[
+                  { term: "Kind", value: config.oracle?.kind ?? "Not reported" },
+                  { term: "Source", value: config.oracle?.source ?? "Not reported" },
+                  { term: "Max age", value: config.oracle ? `${config.oracle.maxAgeSeconds} seconds` : "Not reported" },
+                  { term: "Live price", value: "The oracle snapshot projection is not exposed by this deployment." },
+                  { term: "LTV", value: "Omitted while freshness cannot be proven." },
                 ]}
               />
             ) : null}

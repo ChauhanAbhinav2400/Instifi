@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useRouter } from "../../router.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
-import { useApiQuery, invalidate } from "../../api/query.ts";
-import type { AgentSummary, Balances, FinancingRequest, Offer } from "../../api/types.ts";
+import { invalidate } from "../../api/query.ts";
+import { useBalances } from "../../api/balances.ts";
+import type { AgentSummary, FinancingRequest, Offer } from "../../api/types.ts";
 import { formatBps, formatRelative, formatToken, shortAddress } from "../../api/format.ts";
 import { publicClientFromConfig } from "../../wallet/chain.ts";
 import { useTx } from "../../tx/useTx.ts";
@@ -35,10 +36,7 @@ export function AcceptOfferDialog({
   const router = useRouter();
   const tx = useTx({ config });
   const [preflight, setPreflight] = useState<string | null>(null);
-  const balances = useApiQuery<Balances>(
-    wallet.account && open ? `/api/balances/${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account && open) },
-  );
+  const balances = useBalances(wallet.account);
 
   useEffect(() => {
     if (open) {

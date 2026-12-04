@@ -79,6 +79,20 @@ export function GasDialog({
     }
   };
 
+  useEffect(() => {
+    if (!open) return;
+    if (value === null || value <= 0n) {
+      setFee(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void estimate();
+    }, 450);
+    return () => window.clearTimeout(timer);
+    // Re-estimate only when the amount changes; the dialog is short-lived.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amount, open]);
+
   const send = async () => {
     if (value === null || value <= 0n) {
       setError("Enter a positive native amount.");

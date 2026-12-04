@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Address, FleetStatus, OnboardingRecord } from "../../api/types.ts";
+import type { Address, AgentSummary, OnboardingRecord } from "../../api/types.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { Link } from "../../router.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
 import { useApiQuery } from "../../api/query.ts";
 import { formatDateTime, shortAddress } from "../../api/format.ts";
-import { Badge, StatusBadge } from "../../ui/Badge.tsx";
+import { StatusBadge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
@@ -25,8 +25,12 @@ export default function FleetPage() {
   const [createdInvite, setCreatedInvite] = useState<OnboardingRecord | null>(null);
   const [draft, setDraft] = useState<InviteDraft | null>(null);
 
-  const fleet = useApiQuery<FleetStatus>(
-    wallet.account ? `/api/fleet?operator=${wallet.account}` : null,
+  const agents = useApiQuery<{ agents: AgentSummary[] }>(
+    wallet.account ? `/api/agents?operator=${wallet.account}` : null,
+    { interval: 5_000, enabled: Boolean(wallet.account) },
+  );
+  const onboarding = useApiQuery<{ items: OnboardingRecord[] }>(
+    wallet.account ? `/api/agents/onboard?operator=${wallet.account}` : null,
     { interval: 5_000, enabled: Boolean(wallet.account) },
   );
   const pending = useApiQuery<{ items: OnboardingRecord[] }>(
@@ -41,7 +45,9 @@ export default function FleetPage() {
     setDraft(null);
   }, [wallet.account]);
 
-  const fallbackVault = (fleet.data?.agents?.[0]?.vault ?? null) as Address | null;
+  const fleetAgents = agents.data?.agents ?? [];
+  const onboardingRecords = onboarding.data?.items ?? [];
+  const fallbackVault = (fleetAgents[0]?.vault ?? null) as Address | null;
 
   const focusForm = () => {
     if (!wallet.account) {
@@ -105,14 +111,10 @@ export default function FleetPage() {
       <Panel title="Managed runner" tone="muted">
         <div className="cluster-between">
           <div>
-            <p className="strong">
-              {fleet.data?.managedRunner?.available === false
-                ? "Managed runner unavailable in this build"
-                : "Managed runner unavailable in this build"}
-            </p>
+            <p className="strong">Managed runner unavailable in this build</p>
             <p className="muted">
-              {fleet.data?.managedRunner?.reason ??
-                "This deployment does not host a runtime for you. Bring your own runtime and use the setup prompt."}
+              This deployment does not host a runtime for you. Bring your own runtime and use the
+              setup prompt.
             </p>
           </div>
           <Button variant="secondary" disabled>
@@ -128,7 +130,7 @@ export default function FleetPage() {
         description="The review dialog shows the pinned profile, policy, deadline, operator, and runtime before signing."
         id="invite-form"
       >
-        <InviteForm operator={wallet.account} onReview={(next) => setDraft(next)} />
+        <InviteForm operator={wallet.account} vault={fallbackVault} onReview={(next) => setDraft(next)} />
       </Panel>
 
       <PendingApprovals
@@ -141,23 +143,23 @@ export default function FleetPage() {
 
       <Panel
         title="Fleet agents"
-        description="Pinned directory labels, registry status, and the vault address. No runtime health fields."
+        description="Pinned directory labels, registry status, and the vault address. No liveness fields are shown."
         actions={<Link to="/agents">Open directory</Link>}
       >
         <DataState
           state={
             !wallet.account
               ? "empty"
-              : fleet.loading && !fleet.data
+              : agents.loading && !agents.data
                 ? "loading"
-                : fleet.error && !fleet.data
+                : agents.error && !agents.data
                   ? "error"
-                  : (fleet.data?.agents?.length ?? 0) === 0
+                  : fleetAgents.length === 0
                     ? "empty"
                     : "success"
           }
-          error={fleet.error}
-          onRetry={fleet.refetch}
+          error={agents.error}
+          onRetry={agents.refetch}
           emptyTitle={wallet.account ? "No agents yet." : "Connect an operator wallet to see its fleet."}
           emptyBody={
             wallet.account
@@ -166,7 +168,7 @@ export default function FleetPage() {
           }
         >
           <div className="stack stack-3">
-            {(fleet.data?.agents ?? []).map((agent) => (
+            {fleetAgents.map((agent) => (
               <div className="lender-row" key={agent.agentId}>
                 <div>
                   <p className="lender-name">{agentName(agent)}</p>
@@ -185,15 +187,15 @@ export default function FleetPage() {
         </DataState>
       </Panel>
 
-      {fleet.data ? (
+      {wallet.account ? (
         <Panel title="Onboarding records" description="Operator-scoped invites and their current status.">
           <DataState
-            state={fleet.data.onboarding.length === 0 ? "empty" : "success"}
+            state={onboarding.loading && !onboarding.data ? "loading" : onboardingRecords.length === 0 ? "empty" : "success"}
             emptyTitle="No onboarding records yet."
             emptyBody="Create an invite to start the runtime handshake."
           >
             <div className="stack stack-3">
-              {fleet.data.onboarding.map((record) => (
+              {onboardingRecords.map((record) => (
                 <div className="consent-card" key={record.inviteId}>
                   <div className="cluster-between">
                     <div>

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { loadConfig, ConfigError, ensureKeySeparation } from "../apps/agent/src/config.ts";
 import { Logger, redact } from "../apps/agent/src/log.ts";
@@ -141,7 +142,7 @@ test("runtime_is_outbound_only", () => {
     "types.ts",
   ];
   for (const file of files) {
-    const source = readFileSync(join("apps/agent/src", file), "utf8");
+    const source = readFileSync(fileURLToPath(new URL(`../apps/agent/src/${file}`, import.meta.url)), "utf8");
     for (const pattern of forbidden) {
       assert.doesNotMatch(source, pattern, `${file} contains ${pattern}`);
     }

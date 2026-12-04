@@ -123,7 +123,7 @@ export function adaptConfig(input: unknown): unknown {
       ? raw.requestLimits
       : {
           minPrincipal: "1000000",
-          maxPrincipal: "1000000000000000",
+          maxPrincipal: "1000000000000",
           minMonths: 1,
           maxMonths: 36,
           maxAprBps: 10000,
@@ -144,6 +144,21 @@ export function adaptConfig(input: unknown): unknown {
           economics: str(topics.economics),
         }
       : undefined,
+    protocolVersion: str(raw.protocolVersion, "instifi.lender"),
+    oracle: raw.oracle
+      ? {
+          kind: str(asRaw(raw.oracle).kind, "simulation"),
+          source: str(asRaw(raw.oracle).source),
+          maxAgeSeconds: num(asRaw(raw.oracle).maxAgeSeconds, num(asRaw(raw.oracle).maxAge, 3600)),
+        }
+      : undefined,
+    indexer: raw.indexer
+      ? {
+          cursor: str(asRaw(raw.indexer).cursor, "0"),
+          lagBlocks: num(asRaw(raw.indexer).lagBlocks),
+          healthy: bool(asRaw(raw.indexer).healthy, true),
+        }
+      : undefined,
   };
 }
 
@@ -160,16 +175,30 @@ export function adaptHealth(input: unknown): unknown {
   }
   if (reasons.length === 0) {
     const checks = asRaw(raw.checks);
+    const seen = new Set<string>();
     const note = (code: string, value: unknown) => {
       const check = asRaw(value);
       const state = str(check.status);
       if (!state || state === "ok") return;
-      const detail =
-        str(check.error) ||
-        (code === "oracle" && check.fresh === false
-          ? "The price oracle is stale."
-          : `${code} is ${state}.`);
-      reasons.push({ code, message: detail });
+      const message =
+        code === "rpc"
+          ? "The chain RPC is unavailable."
+          : code === "oracle"
+            ? "The price oracle is stale or unavailable."
+            : code === "database"
+              ? "The database is unavailable."
+              : code === "indexer"
+                ? "The event indexer is not advancing."
+                : code === "hcs"
+                  ? state === "not_configured"
+                    ? "HCS is not configured on this deployment."
+                    : "The HCS relay is degraded."
+                  : code === "mcp"
+                    ? "The MCP surface is unavailable."
+                    : str(check.error) || `The ${code} check is ${state}.`;
+      if (seen.has(code)) return;
+      seen.add(code);
+      reasons.push({ code, message });
     };
     note("manifest", checks.manifest);
     note("database", checks.database);
@@ -180,7 +209,13 @@ export function adaptHealth(input: unknown): unknown {
     note("mcp", checks.mcp);
     if (Array.isArray(raw.missingCapabilities)) {
       for (const item of raw.missingCapabilities) {
-        reasons.push({ code: str(item, "capability"), message: `${str(item)} is not configured.` });
+        const code = str(item, "capability");
+        if (seen.has(code)) continue;
+        seen.add(code);
+        reasons.push({
+          code,
+          message: `${code.toUpperCase()} is not configured on this deployment.`,
+        });
       }
     }
   }

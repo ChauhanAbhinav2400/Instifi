@@ -115,18 +115,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (typeof body === "object" && body !== null && "error" in body) {
     const envelope = (body as { error?: Record<string, unknown> }).error;
     if (envelope && typeof envelope.message === "string") {
-      return Promise.reject(
-        new ApiError({
-          status: response.status,
-          code: (typeof envelope.code === "string" ? envelope.code : "internal") as ApiErrorCode,
-          message: envelope.message,
-          details:
-            envelope.details && typeof envelope.details === "object"
-              ? (envelope.details as Record<string, unknown>)
-              : undefined,
-          requestId: typeof envelope.requestId === "string" ? envelope.requestId : undefined,
-        }),
-      ) as never;
+      throw new ApiError({
+        status: response.status,
+        code: (typeof envelope.code === "string" ? envelope.code : "internal") as ApiErrorCode,
+        message: envelope.message,
+        details:
+          envelope.details && typeof envelope.details === "object"
+            ? (envelope.details as Record<string, unknown>)
+            : undefined,
+        requestId: typeof envelope.requestId === "string" ? envelope.requestId : undefined,
+      });
     }
   }
 

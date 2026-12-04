@@ -38,6 +38,20 @@ export function useProjectionStream(): { paused: boolean; reconnectAt: number | 
         hadOpen.current = true;
       });
 
+      const typed: Array<[string, ProjectionKind[]]> = [
+        ["agent.registered", ["agents", "onboarding"]],
+        ["decision.recorded", ["decisions", "loans"]],
+        ["onboarding.status", ["onboarding", "agents"]],
+      ];
+      for (const [eventName, kinds] of typed) {
+        eventSource.addEventListener(eventName, () => {
+          for (const kind of kinds) {
+            const prefixes = FAMILIES[kind];
+            if (prefixes) invalidate(prefixes);
+          }
+        });
+      }
+
       eventSource.addEventListener("projection", (event) => {
         try {
           const parsed = JSON.parse((event as MessageEvent<string>).data) as ProjectionEvent;

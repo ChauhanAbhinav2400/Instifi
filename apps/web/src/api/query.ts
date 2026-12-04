@@ -73,18 +73,15 @@ export function useApiQuery<T>(
   const stateRef = useRef(state);
   stateRef.current = state;
   const mounted = useRef(true);
-  const inFlight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(
     async (force: boolean) => {
       if (!path || !active) return;
-      if (inFlight.current) return;
       const cached = cache.get(key);
       if (!force && cached && cached.data !== undefined && Date.now() - cached.at < staleTime) {
         return;
       }
-      inFlight.current = true;
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -100,7 +97,6 @@ export function useApiQuery<T>(
           const data = await api.get<T>(path, controller.signal);
           const entry = { data, error: null, at: Date.now() } satisfies CacheEntry;
           cache.set(key, entry);
-          inFlight.current = false;
           if (mounted.current && !controller.signal.aborted) {
             setState({
               data,
@@ -114,8 +110,7 @@ export function useApiQuery<T>(
           return;
         } catch (error) {
           if (controller.signal.aborted) {
-            inFlight.current = false;
-            return;
+              return;
           }
           const retryable = !isApiError(error, "not_found") && !isApiError(error, "validation_failed");
           if (retryable && attempt < retry) {
@@ -130,7 +125,6 @@ export function useApiQuery<T>(
             at: previous?.at ?? 0,
           } satisfies CacheEntry;
           cache.set(key, entry);
-          inFlight.current = false;
           if (mounted.current && !controller.signal.aborted) {
             setState({
               data: entry.data as T | undefined,
