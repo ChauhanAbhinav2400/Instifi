@@ -195,6 +195,7 @@ export function startEventIndexer(
   const status: EventIndexerStatus = { lastRunAt: null, lastError: null, cursor: null, events: 0 };
   let stopped = false;
   let running = false;
+  let cooldownUntil = 0;
 
   const client =
     store && ctx.config.rpcUrl
@@ -211,6 +212,8 @@ export function startEventIndexer(
 
   const runOnce = async (): Promise<IndexResult> => {
     if (running || stopped) return { ...EMPTY, skipped: true };
+    // Back off after the RPC says 429 instead of walking into it every tick.
+    if (Date.now() < cooldownUntil) return { ...EMPTY, skipped: true };
     running = true;
     try {
       if (!store || !client || !ctx.config.deploymentBlock) {
@@ -283,6 +286,9 @@ export function startEventIndexer(
     } catch (error) {
       status.lastRunAt = now();
       status.lastError = (error as Error).message.slice(0, 280);
+      if (/429|too many requests|rate limit/i.test(status.lastError)) {
+        cooldownUntil = Date.now() + 120_000;
+      }
       return { ...EMPTY, error: status.lastError };
     } finally {
       running = false;
