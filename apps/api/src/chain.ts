@@ -1,7 +1,10 @@
 import {
   createPublicClient,
+  decodeAbiParameters,
   defineChain,
   http,
+  keccak256,
+  toHex,
   type Address,
   type Hex,
   type PublicClient,
@@ -47,6 +50,11 @@ export interface ChainReads {
   }): Promise<Hex | null>;
   consentNonce(wallet: Address): Promise<string>;
   metadataHashes(agentId: string): Promise<{ metadataHash: Hex; policyHash: Hex } | null>;
+  /** The hashes pinned by this transaction, or null when it pinned none. */
+  metadataHashesFromTx(
+    txHash: Hex,
+    agentId: string,
+  ): Promise<{ metadataHash: Hex; policyHash: Hex } | null>;
   vaultAccounting(vault: Address): Promise<{
     available: string;
     reserved: string;
@@ -353,6 +361,7 @@ class UnavailableChain implements ChainReads {
   async runtimeDigest(): Promise<Hex | null> { return null; }
   async consentNonce(): Promise<string> { return "0"; }
   async metadataHashes(): Promise<{ metadataHash: Hex; policyHash: Hex } | null> { return null; }
+  async metadataHashesFromTx(): Promise<{ metadataHash: Hex; policyHash: Hex } | null> { return null; }
   async vaultAccounting(): Promise<{ available: string; reserved: string; disbursed: string; principalRepaid: string; interestReceived: string } | null> { return null; }
   async poolLiquidity(): Promise<string | null> { return null; }
   async poolHaircutBps(): Promise<number | null> { return null; }
@@ -434,7 +443,7 @@ class ViemChain implements ChainReads {
     const value = (await this.readContract("CreditMarketplace", "getRequest", [BigInt(requestId)])) as
       | Record<string, unknown>
       | null;
-    if (!value) return null;
+    if (!value || isEmptyStruct(value, "borrower", "createdAt")) return null;
     return normalizeTuple(value);
   }
 
@@ -442,7 +451,7 @@ class ViemChain implements ChainReads {
     const value = (await this.readContract("CreditMarketplace", "getOffer", [BigInt(offerId)])) as
       | Record<string, unknown>
       | null;
-    if (!value) return null;
+    if (!value || isEmptyStruct(value, "vault", "createdAt")) return null;
     return normalizeTuple(value);
   }
 
@@ -467,7 +476,7 @@ class ViemChain implements ChainReads {
     const value = (await this.readContract("InstallmentLoan", "getLoan", [BigInt(loanId)])) as
       | Record<string, unknown>
       | null;
-    if (!value) return null;
+    if (!value || isEmptyStruct(value, "borrower", "startedAt")) return null;
     return normalizeTuple(value);
   }
 
@@ -509,7 +518,7 @@ class ViemChain implements ChainReads {
     const value = (await this.readContract("LenderAgentRegistry", "getAgent", [BigInt(agentId)])) as
       | Record<string, unknown>
       | null;
-    if (!value) return null;
+    if (!value || isEmptyStruct(value, "operator", "registeredAt")) return null;
     return normalizeTuple(value);
   }
 
@@ -544,6 +553,21 @@ class ViemChain implements ChainReads {
 
   async consentNonce(wallet: Address): Promise<string> {
     return String(await this.readContract("LenderAgentRegistry", "consentNonce", [wallet]));
+  }
+
+  async metadataHashesFromTx(
+    txHash: Hex,
+    agentId: string,
+  ): Promise<{ metadataHash: Hex; policyHash: Hex } | null> {
+    const registry = this.address("MetadataRegistry");
+    if (!registry) return null;
+    try {
+      const receipt = await this.client.getTransactionReceipt({ hash: txHash });
+      if (receipt.status !== "success") return null;
+      return metadataHashesFromLogs(receipt.logs as never, registry, agentId);
+    } catch {
+      return null;
+    }
   }
 
   async metadataHashes(agentId: string): Promise<{ metadataHash: Hex; policyHash: Hex } | null> {
@@ -753,6 +777,52 @@ const STATIC_READS = new Set<string>([
   "chainId", "maxLtvBps", "minPrincipal", "maxPrincipal", "loanInterval",
   "loanGrace", "liquidationThresholdBps", "counts",
 ]);
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+const HASHES_SET_TOPIC = keccak256(
+  toHex("HashesSet(uint64,bytes32,bytes32,uint64)"),
+) as Hex;
+
+/**
+ * Read the pinned hashes out of a receipt's logs. A registration transaction
+ * hash alone proves nothing: the operator can pass any successful hash, so the
+ * confirm step must see the MetadataRegistry event for this agent and these
+ * hashes before it records the hash.
+ */
+export function metadataHashesFromLogs(
+  logs: Array<{ address: string; topics: readonly string[]; data: string }>,
+  registry: string,
+  agentId: string,
+): { metadataHash: Hex; policyHash: Hex } | null {
+  for (const log of logs) {
+    if (log.address.toLowerCase() !== registry.toLowerCase()) continue;
+    if ((log.topics[0] ?? "").toLowerCase() !== HASHES_SET_TOPIC.toLowerCase()) continue;
+    const topicAgent = log.topics[1];
+    if (!topicAgent) continue;
+    try {
+      if (BigInt(topicAgent) !== BigInt(agentId)) continue;
+      const [metadataHash, policyHash] = decodeAbiParameters(
+        [{ type: "bytes32" }, { type: "bytes32" }, { type: "uint64" }],
+        log.data as Hex,
+      ) as [Hex, Hex, bigint];
+      return { metadataHash, policyHash };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+/**
+ * The contract returns a zero-filled struct for an id it never saw instead of
+ * reverting. Treating that as "found" hands the console a fabricated record
+ * with a zero borrower, zero principal and status NONE.
+ */
+export function isEmptyStruct(raw: Record<string, unknown>, addressField: string, stampField: string): boolean {
+  const address = String(raw[addressField] ?? "").toLowerCase();
+  return address === ZERO_ADDRESS || address === "" || Number(raw[stampField] ?? 0) === 0;
+}
 
 function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
   const cache = new Map<string, { value: Promise<unknown>; at: number }>();

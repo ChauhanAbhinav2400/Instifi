@@ -50,6 +50,9 @@ export interface ServiceContext {
 const BPS = 10_000n;
 const PRICE_SCALE = 10n ** 18n;
 
+const zeroHash = (): `0x${string}` => "0x".padEnd(66, "0") as `0x${string}`;
+const zeroAddress = (): `0x${string}` => "0x".padEnd(42, "0") as `0x${string}`;
+
 export const bpsOf = (value: bigint): number => Number(value);
 
 export const toBig = (value: string | bigint | number): bigint => BigInt(value);
@@ -284,7 +287,7 @@ export async function loadRequestRecord(
   if (record) return record;
   if (ctx.chain.available) {
     const onchain = await ctx.chain.getRequest(requestId);
-    if (onchain) return requestFromChain(ctx, requestId, onchain);
+    if (onchain) return await requestFromChain(ctx, requestId, onchain);
   }
   throw new AppError("request_not_found", `Request ${requestId} was not found.`, { requestId });
 }
@@ -307,11 +310,16 @@ export const offerStatus = (index: number) => OFFER_STATUSES[index] ?? "NONE";
 export const loanStatus = (index: number) => LOAN_STATUSES[index] ?? "NONE";
 export const agentStatus = (index: number) => AGENT_STATUSES[index] ?? "NONE";
 
-export function requestFromChain(
+export async function requestFromChain(
   ctx: ServiceContext,
   requestId: string,
   raw: Record<string, unknown>,
-): RequestRecord {
+): Promise<RequestRecord> {
+  // The struct carries no terms hash, but the contract exposes the committed
+  // one. A zeroed hash would let an accept flow compare two different terms and
+  // still match.
+  const termsHash =
+    (await ctx.chain.requestTermsHash(requestId).catch(() => null)) ?? zeroHash();
   return {
     requestId,
     chainId: ctx.config.chainId,
@@ -326,7 +334,7 @@ export function requestFromChain(
     maxCollateral: String(raw.maxCollateralAmount),
     createdAt: Number(raw.createdAt),
     expiresAt: Number(raw.expiresAt),
-    termsHash: "0x".padEnd(66, "0") as `0x${string}`,
+    termsHash,
     status: requestStatus(Number(raw.status)),
     loanId: Number(raw.loanId) === 0 ? null : String(raw.loanId),
     createdTxHash: null,
@@ -344,7 +352,7 @@ export async function offerViewsFor(
     for (const id of ids) {
       if (records.some((offer) => offer.offerId === id)) continue;
       const raw = await ctx.chain.getOffer(id).catch(() => null);
-      if (raw) records.push(offerFromChain(ctx, request, id, raw));
+      if (raw) records.push(await offerFromChain(ctx, request, id, raw));
     }
   }
   const now = ctx.now();
@@ -385,21 +393,27 @@ export async function offerViewsFor(
   });
 }
 
-export function offerFromChain(
+export async function offerFromChain(
   ctx: ServiceContext,
   request: RequestRecord,
   offerId: string,
   raw: Record<string, unknown>,
-): OfferRecord {
+): Promise<OfferRecord> {
   const agentId = String(raw.agentId);
   const aprBps = Number(raw.aprBps);
   const months = Number(raw.installmentCount);
   const quoted = quoteTerms(request.principal, aprBps, months);
+  const onchainAgent = await ctx.chain.getAgent(agentId).catch(() => null);
+  const storedAgent = await ctx.store.getAgent(agentId).catch(() => null);
+  const termsHash = (await ctx.chain.offerTermsHash(offerId).catch(() => null)) ?? zeroHash();
   return {
     offerId,
     requestId: String(raw.requestId ?? request.requestId),
     agentId,
-    agentAddress: ctx.config.contracts.LenderAgentRegistry ?? "0x0000000000000000000000000000000000000000",
+    agentAddress:
+      (onchainAgent?.operator as `0x${string}` | undefined) ??
+      storedAgent?.operator ??
+      zeroAddress(),
     vault: String(raw.vault) as `0x${string}`,
     aprBps,
     installmentCount: months,
@@ -410,7 +424,7 @@ export function offerFromChain(
     reservedAmount: request.principal,
     expiresAt: Number(raw.expiresAt),
     status: offerStatus(Number(raw.status)),
-    termsHash: "0x".padEnd(66, "0") as `0x${string}`,
+    termsHash,
     createdAt: Number(raw.createdAt),
     txHash: null,
   };
@@ -435,7 +449,7 @@ export async function loadOfferRecord(ctx: ServiceContext, offerId: string): Pro
     const raw = await ctx.chain.getOffer(offerId);
     if (raw) {
       const request = await loadRequestRecord(ctx, String(raw.requestId));
-      return offerFromChain(ctx, request, offerId, raw);
+      return await offerFromChain(ctx, request, offerId, raw);
     }
   }
   throw new AppError("offer_not_found", `Offer ${offerId} was not found.`, { offerId });
@@ -576,11 +590,27 @@ export async function loanFromChain(
       : scheduleFor(principal, Number(raw.aprBps), months, Number(raw.startedAt), interval, grace);
   const paid = String(raw.paid);
   const total = String(raw.totalRepayment ?? quoted.totalRepayment);
+  // The loan struct references the request, not the offer. The accepted offer for
+  // that request is the only on-chain link to the agent, so resolve it here
+  // instead of reporting "0".
+  let offerId = "0";
+  let agentId = "0";
+  if (ctx.chain.available) {
+    const offerIds = await ctx.chain.getRequestOfferIds(String(raw.requestId)).catch(() => []);
+    for (const id of offerIds) {
+      const offer = await ctx.chain.getOffer(id).catch(() => null);
+      if (offer && Number(offer.status) === 2) {
+        offerId = id;
+        agentId = String(offer.agentId);
+        break;
+      }
+    }
+  }
   return {
     loanId,
     requestId: String(raw.requestId),
-    offerId: "0",
-    agentId: "0",
+    offerId,
+    agentId,
     chainId: ctx.config.chainId,
     borrower: String(raw.borrower) as `0x${string}`,
     vault: String(raw.vault) as `0x${string}`,

@@ -118,7 +118,7 @@ export async function syncFromChain(
     const existingRequest = await ctx.store.getRequest(requestId);
     const rawRequest = await ctx.chain.getRequest(requestId);
     if (!rawRequest) continue;
-    const request = requestFromChain(ctx, requestId, rawRequest);
+    const request = await requestFromChain(ctx, requestId, rawRequest);
     if (
       !existingRequest ||
       existingRequest.status !== request.status ||
@@ -134,7 +134,7 @@ export async function syncFromChain(
     for (const offerId of offerIds.slice(0, limit)) {
       const raw = await ctx.chain.getOffer(offerId);
       if (!raw) continue;
-      const next = offerFromChain(ctx, request, offerId, raw);
+      const next = await offerFromChain(ctx, request, offerId, raw);
       const existing = await ctx.store.getOffer(offerId);
       if (
         existing &&
