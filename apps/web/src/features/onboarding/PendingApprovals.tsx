@@ -15,7 +15,6 @@ import { Badge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
-import { Panel } from "../../ui/Panel.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 
 type ConfirmFailure = { agentId: string; vault: Address; txHash: Hex; hashTxHash?: Hex; message: string };
@@ -34,11 +33,18 @@ export function PendingApprovals({
   fallbackVault: Address | null;
 }) {
   return (
-    <Panel
-      title="Pending approvals"
-      description="Runtime consent is waiting. Registration is signed by the operator wallet."
-      actions={<Badge tone={items.length > 0 ? "warning" : "neutral"}>{items.length} waiting</Badge>}
-    >
+    <section className="onboard-approvals" aria-labelledby="pending-approvals-title">
+      <div className="cluster-between">
+        <div>
+          <h3 className="panel-title" id="pending-approvals-title">
+            Pending operator approvals
+          </h3>
+          <p className="hint">
+            Runtime consent is waiting. Registration is signed by the operator wallet.
+          </p>
+        </div>
+        <Badge tone={items.length > 0 ? "warning" : "neutral"}>{items.length} waiting</Badge>
+      </div>
       <DataState
         state={loading ? "loading" : error ? "error" : items.length === 0 ? "empty" : "success"}
         error={error}
@@ -52,7 +58,7 @@ export function PendingApprovals({
           ))}
         </div>
       </DataState>
-    </Panel>
+    </section>
   );
 }
 
@@ -246,6 +252,16 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
 
       <dl className="definition-list">
         <div className="definition-row">
+          <dt>Runtime</dt>
+          <dd>
+            <CopyValue
+              value={record.runtime}
+              display={record.runtime}
+              label="Copy runtime address"
+            />
+          </dd>
+        </div>
+        <div className="definition-row">
           <dt>Deadline</dt>
           <dd>{formatDateTime(record.deadline)}</dd>
         </div>
@@ -276,6 +292,16 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
         <div className="definition-row">
           <dt>Metadata URI</dt>
           <dd className="mono">{record.metadataURI}</dd>
+        </div>
+        <div className="definition-row">
+          <dt>Metadata hash</dt>
+          <dd>
+            <CopyValue
+              value={record.metadataHash}
+              display={shortHash(record.metadataHash)}
+              label="Copy metadata hash"
+            />
+          </dd>
         </div>
         <div className="definition-row">
           <dt>Policy hash</dt>
@@ -319,7 +345,7 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
           disabled={Boolean(blockedReason) || tx.busy || registering || Boolean(failure)}
           loading={tx.busy || registering}
         >
-          Register agent on-chain
+          Approve and register
         </Button>
         <span className="hint">The operator wallet signs the registration and hash pinning.</span>
       </div>

@@ -32,13 +32,13 @@ export function SetupPromptCard({ prompt }: { prompt: string }) {
   };
 
   return (
-    <div className="stack stack-3">
+    <div className="onboard-prompt">
       <div className="cluster-between">
         <div>
-          <h3 className="panel-title">Setup prompt</h3>
+          <h3 className="panel-title">1. Prepare the harness</h3>
           <p className="hint">
-            Send this to the runtime. It interviews the operator, restates the policy, asks for
-            confirmation, and only then asks about the watcher.
+            Copy this prompt to your agent. It interviews the operator, restates the policy, asks
+            for confirmation, and replies with the values for the form below.
           </p>
         </div>
         <div className="cluster">
@@ -47,7 +47,7 @@ export function SetupPromptCard({ prompt }: { prompt: string }) {
           </Button>
           <Button
             size="sm"
-            variant="secondary"
+            variant="primary"
             onClick={() => {
               void copyText(prompt).then((ok) => {
                 setCopied(ok);
@@ -59,9 +59,19 @@ export function SetupPromptCard({ prompt }: { prompt: string }) {
           </Button>
         </div>
       </div>
-      <pre className="setup-prompt" data-testid="setup-prompt" tabIndex={0} aria-label="InstiFi runtime setup prompt">
-        {prompt}
-      </pre>
+
+      <details className="prompt-preview">
+        <summary>Preview setup prompt</summary>
+        <pre
+          className="command-block"
+          data-testid="setup-prompt"
+          tabIndex={0}
+          aria-label="InstiFi runtime setup prompt"
+        >
+          {prompt}
+        </pre>
+      </details>
+
       <div className="resource-links">
         <a href="/agent-skill.md" target="_blank" rel="noreferrer">
           Integration guide
@@ -73,6 +83,7 @@ export function SetupPromptCard({ prompt }: { prompt: string }) {
           Platform MCP
         </a>
       </div>
+
       <p className="hint" role="status" aria-live="polite">
         {copied ? "Setup prompt copied." : ""}
       </p>
