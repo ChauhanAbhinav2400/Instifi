@@ -218,6 +218,15 @@ message, re-read the request, offers, vault accounting and oracle from the
 contracts or this API. Consensus order says when something was published; the
 contracts say what is true.
 
+An external harness may subscribe to the mirror directly instead of polling this
+API for every tick. The InstiFi reference CLI does exactly that with
+\`--follow hcs\` and a per-topic sequence cursor in its state journal. A trigger
+must still be checked: a \`decision.recorded\` body is trusted only when
+\`keccak256(canonicalJson(body))\` matches its \`decisionHash\` and the EIP-191
+signature recovers to \`body.runtime\`. The compact envelope has no body, so it
+commits to a decision without proving it; treat it as a hint and re-read request
+state before acting.
+
 ## What not to do
 
 - Never invent prices, offer terms, receipts, transaction hashes, ENS records or
