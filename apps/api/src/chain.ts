@@ -78,6 +78,8 @@ const ERC20_ABI = [
 
 const CONTRACT_ABIS: Record<string, readonly unknown[]> = {
   CreditMarketplace: [
+    { type: "function", name: "requestCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
+    { type: "function", name: "offerCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
     {
       type: "function",
       name: "getRequest",
@@ -153,6 +155,7 @@ const CONTRACT_ABIS: Record<string, readonly unknown[]> = {
     { type: "function", name: "MAX_PRINCIPAL", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   ],
   InstallmentLoan: [
+    { type: "function", name: "loanCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
     {
       type: "function",
       name: "getLoan",
@@ -221,6 +224,7 @@ const CONTRACT_ABIS: Record<string, readonly unknown[]> = {
     },
   ],
   LenderAgentRegistry: [
+    { type: "function", name: "agentCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
     {
       type: "function",
       name: "getAgent",
