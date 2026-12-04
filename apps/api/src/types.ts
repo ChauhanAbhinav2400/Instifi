@@ -251,7 +251,8 @@ export interface OnchainAgent {
   operator: Address;
   runtime: Address;
   vault: Address;
-  status: string;
+  /** `getAgent` returns the status enum index as a uint8, not its name. */
+  status: string | number;
   metadataURI: string;
   registeredAt: number;
   updatedAt: number;

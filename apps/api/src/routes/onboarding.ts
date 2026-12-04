@@ -17,6 +17,7 @@ import {
   PositiveId,
 } from "../schemas.ts";
 import {
+  agentStatus,
   agentSummaries,
   agentSummaryOf,
   expireIfNeeded,
@@ -603,7 +604,11 @@ export async function registerOnboardingRoutes(
         updatedAt: registeredAt,
       });
 
-      const onchainStatus = String(onchain.status ?? "").toUpperCase();
+      // The registry returns the status enum as a uint8, so map the index.
+      const onchainStatus =
+        typeof onchain.status === "number"
+          ? agentStatus(onchain.status)
+          : String(onchain.status ?? "").toUpperCase();
       const status =
         onchainStatus === "ACTIVE" || onchainStatus === "PAUSED" || onchainStatus === "RETIRED"
           ? (onchainStatus as AgentRecord["status"])
