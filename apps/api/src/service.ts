@@ -287,7 +287,14 @@ export async function loadRequestRecord(
   if (record) return record;
   if (ctx.chain.available) {
     const onchain = await ctx.chain.getRequest(requestId);
-    if (onchain) return await requestFromChain(ctx, requestId, onchain);
+    if (onchain) {
+      const record = await requestFromChain(ctx, requestId, onchain);
+      // The detail view reads the chain, the list reads the projection. Persist
+      // the fallback so a request created since the last sync is not visible at
+      // /marketplace/1 but missing from "Open requests".
+      await ctx.store.upsertRequest(record).catch(() => undefined);
+      return record;
+    }
   }
   throw new AppError("request_not_found", `Request ${requestId} was not found.`, { requestId });
 }
@@ -449,7 +456,9 @@ export async function loadOfferRecord(ctx: ServiceContext, offerId: string): Pro
     const raw = await ctx.chain.getOffer(offerId);
     if (raw) {
       const request = await loadRequestRecord(ctx, String(raw.requestId));
-      return await offerFromChain(ctx, request, offerId, raw);
+      const record = await offerFromChain(ctx, request, offerId, raw);
+      await ctx.store.upsertOffer(record).catch(() => undefined);
+      return record;
     }
   }
   throw new AppError("offer_not_found", `Offer ${offerId} was not found.`, { offerId });
@@ -558,7 +567,11 @@ export async function loadLoanRecord(ctx: ServiceContext, loanId: string): Promi
   if (record) return record;
   if (ctx.chain.available) {
     const raw = await ctx.chain.getLoan(loanId);
-    if (raw) return loanFromChain(ctx, loanId, raw);
+    if (raw) {
+      const record = await loanFromChain(ctx, loanId, raw);
+      await ctx.store.upsertLoan(record).catch(() => undefined);
+      return record;
+    }
   }
   throw new AppError("loan_not_found", `Loan ${loanId} was not found.`, { loanId });
 }
