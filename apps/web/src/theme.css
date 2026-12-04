@@ -786,7 +786,7 @@ code {
 }
 
 .overview-hero .panel-title::before {
-  color: var(--yellow);
+  color: var(--primary-soft);
 }
 
 .overview-hero .panel-description,
@@ -795,7 +795,7 @@ code {
 }
 
 .overview-hero .stat-number {
-  color: var(--yellow);
+  color: var(--primary-soft);
   font-size: 44px;
   line-height: 40px;
 }
@@ -895,7 +895,7 @@ code {
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #b71c12;
+  background: #b8004a;
   filter: none;
 }
 
@@ -1089,7 +1089,7 @@ code {
 
 .badge-accent {
   background: var(--ink);
-  color: var(--yellow);
+  color: var(--primary-soft);
 }
 
 .badge-success {
@@ -1139,16 +1139,16 @@ code {
 }
 
 .alert-info {
-  background: var(--sunshine);
+  background: var(--primary-tint);
   border-color: var(--color-border);
-  color: var(--on-yellow);
+  color: var(--ink);
 }
 
 .alert-success,
 .hcs-ok {
   background: var(--ink);
   border-color: var(--color-border);
-  color: var(--yellow);
+  color: var(--primary-soft);
 }
 
 .alert-title {
@@ -1178,7 +1178,7 @@ code {
 
 .identity-success {
   background: var(--ink);
-  color: var(--yellow);
+  color: var(--primary-soft);
 }
 
 .test-funds-notice,
@@ -1258,7 +1258,7 @@ code {
 
 .table tbody tr:hover,
 .table tr:hover td {
-  background: var(--sunshine);
+  background: var(--primary-tint);
 }
 
 .definition-list {
@@ -1356,7 +1356,7 @@ code {
 .sort-row {
   padding: 8px 12px;
   border: 2px solid var(--color-border);
-  background: var(--yellow);
+  background: var(--cream);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -1523,8 +1523,8 @@ code {
 }
 
 .request-row[aria-current="true"] {
-  background: var(--sunshine);
-  color: var(--on-yellow);
+  background: var(--primary);
+  color: var(--on-primary);
   box-shadow: inset 6px 0 0 var(--ink);
 }
 
@@ -2158,7 +2158,7 @@ code {
 
 .toast-success {
   background: var(--ink);
-  color: var(--yellow);
+  color: var(--primary-soft);
 }
 
 .toast-error {
@@ -2284,7 +2284,7 @@ code {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 20px;
-  background: var(--yellow);
+  background: var(--cream);
   border-bottom: 2px solid var(--color-border);
   padding: 10px 32px;
   color: var(--ink);
@@ -2649,8 +2649,8 @@ samp,
 }
 
 ::selection {
-  background: var(--yellow);
-  color: var(--ink);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 /* ---------- 2. Purge the leftover Uniswap atmosphere ---------- */
@@ -2693,9 +2693,9 @@ body::before,
 
 .avatar {
   border-radius: 0;
-  background: var(--yellow);
+  background: var(--primary-tint);
   border: 2px solid var(--color-border);
-  color: var(--on-yellow);
+  color: var(--ink);
 }
 
 .how-step::before {
@@ -2796,7 +2796,7 @@ body::before,
 }
 
 .nav-trigger:hover {
-  background: var(--yellow);
+  background: var(--primary-tint);
 }
 
 /* ---------- 4. Full-screen orange nav overlay ---------- */
@@ -2875,7 +2875,7 @@ body::before,
 .nav-overlay-link:hover,
 .nav-overlay-link[aria-current="page"] {
   background: var(--ink);
-  color: var(--yellow);
+  color: var(--primary-soft);
   text-decoration: none;
 }
 
@@ -2891,7 +2891,7 @@ body::before,
 
 .nav-overlay-link:hover .nav-overlay-index,
 .nav-overlay-link[aria-current="page"] .nav-overlay-index {
-  color: var(--sunshine);
+  color: var(--primary-soft);
 }
 
 .nav-overlay-badge {
@@ -2949,7 +2949,7 @@ body::before,
   padding: 4px 10px;
   border: 2px solid var(--ink);
   background: var(--ink);
-  color: var(--yellow);
+  color: var(--primary-soft);
   font-family: var(--mono);
   font-size: 11px;
   line-height: 16px;
@@ -2959,7 +2959,7 @@ body::before,
 
 .hero-eyebrow::before {
   content: "> ";
-  color: var(--sunshine);
+  color: var(--primary-soft);
 }
 
 .hero-display,
@@ -3002,7 +3002,7 @@ body::before,
 }
 
 .overview-hero .btn-secondary:hover:not(:disabled) {
-  background: var(--yellow);
+  background: var(--primary-tint);
 }
 
 .hero-tiles {
@@ -3051,11 +3051,11 @@ a.hero-tile:hover {
 }
 
 .hero-tile-amber {
-  background: var(--amber);
+  background: var(--primary-tint);
 }
 
 .hero-tile-yellow {
-  background: var(--yellow);
+  background: var(--primary);
 }
 
 .hero-tile-ink {
@@ -3079,7 +3079,7 @@ a.hero-tile:hover {
 }
 
 .hero-tile-ink .hero-tile-label::before {
-  color: var(--sunshine);
+  color: var(--primary-soft);
 }
 
 .hero-tile-value {
@@ -3091,7 +3091,7 @@ a.hero-tile:hover {
 }
 
 .hero-tile-ink .hero-tile-value {
-  color: var(--yellow);
+  color: var(--primary-soft);
   font-size: 40px;
   line-height: 38px;
   word-break: break-word;
@@ -3117,7 +3117,7 @@ a.hero-tile:hover {
   padding: 6px 8px;
   border: 1px solid var(--cream);
   background: #120f0f;
-  color: var(--sunshine);
+  color: var(--primary-soft);
   font-family: var(--mono);
   font-size: 10px;
   line-height: 15px;
@@ -3184,7 +3184,7 @@ a.hero-tile:hover {
 
 .footer-logo:hover {
   text-decoration: none;
-  background: var(--yellow);
+  background: var(--primary-tint);
 }
 
 .footer-blurb {
@@ -3242,7 +3242,7 @@ a.hero-tile:hover {
 
 .footer-link:hover {
   color: var(--ink);
-  background: var(--yellow);
+  background: var(--primary-tint);
   border-bottom-color: var(--ink);
   text-decoration: none;
 }
