@@ -98,3 +98,21 @@ test("a chain-synced loan resolves its accepted offer and agent", async () => {
   assert.equal(record.agentId, "1");
   await api.close();
 });
+
+test("a request read from chain shows up in the open list without a restart", async () => {
+  const api = await apiWith(chainWithState());
+
+  const detail = await api.app.inject({ method: "GET", url: "/api/market/requests/1" });
+  assert.equal(detail.statusCode, 200);
+
+  const list = await api.app.inject({
+    method: "GET",
+    url: "/api/market/requests?status=OPEN",
+  });
+  const body = list.json() as { requests: Array<{ requestId: string }> };
+  assert.deepEqual(
+    body.requests.map((request) => request.requestId),
+    ["1"],
+  );
+  await api.close();
+});
