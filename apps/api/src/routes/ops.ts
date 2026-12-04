@@ -8,7 +8,7 @@ import { newestFirst, paginate } from "../pagination.ts";
 import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, type DecisionView } from "../schemas.ts";
 import { decisionView, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
-import { configuredTopics, decisionEnvelope, fitEnvelope } from "../hcs/envelope.ts";
+import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
 import { hcsMessageView } from "../hcs/view.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
@@ -461,23 +461,14 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       let hcsState: "PENDING" | "NOT_CONFIGURED" = "NOT_CONFIGURED";
       if (dataStore && config.topics?.decisions) {
         try {
-          const { message } = fitEnvelope(
-            decisionEnvelope({
-              chainId: config.chainId,
-              decisionId: record.decisionId,
-              decisionHash: record.decisionHash,
-              agentId: record.agentId,
-              runtime: record.runtime,
-              requestId: record.requestId ?? "",
-              action: record.action,
-              policyHash: record.policyHash ?? undefined,
-              observedAt: record.observedAt,
-              signature: record.signature,
-              terms: record.terms ?? undefined,
-              reason: record.reason,
-              at: now(),
-            }),
-          );
+          const { message } = decisionMessage({
+            chainId: config.chainId,
+            decisionId: record.decisionId,
+            decisionHash: record.decisionHash,
+            signature: record.signature,
+            body: unsigned as Record<string, unknown>,
+            at: now(),
+          });
           await enqueueDecisionOutbox(dataStore, {
             chainId: config.chainId,
             decisionId: record.decisionId,

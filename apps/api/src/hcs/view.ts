@@ -22,15 +22,30 @@ export function hcsMessageView(
   knownDecisionHashes?: ReadonlySet<string>,
 ): HcsMessageView {
   const payload = row.payload;
+  // Full decision messages keep the routing fields inside the signed body; the
+  // compact fallback hoists them to the top level. Read both.
+  const body =
+    payload.body !== null && typeof payload.body === "object" && !Array.isArray(payload.body)
+      ? (payload.body as Record<string, unknown>)
+      : null;
+  const field = (name: string): string | undefined => {
+    const value = payload[name];
+    if (typeof value === "string") return value;
+    const nested = body?.[name];
+    return typeof nested === "string" ? nested : undefined;
+  };
+  const requestId = field("requestId");
+  const agentId = field("agentId");
+  const txHash = field("txHash");
   return {
     id: `${row.topicId}:${row.sequenceNumber}`,
     topic: row.topicKind === "decisions" ? "decisions" : "market",
     sequence: Number(row.sequenceNumber),
     consensusTimestamp: row.consensusTimestamp,
     kind: row.messageType ?? "unknown",
-    ...(typeof payload.requestId === "string" ? { requestId: payload.requestId } : {}),
-    ...(typeof payload.agentId === "string" ? { agentId: payload.agentId } : {}),
-    ...(typeof payload.txHash === "string" ? { txHash: payload.txHash } : {}),
+    ...(requestId !== undefined ? { requestId } : {}),
+    ...(agentId !== undefined ? { agentId } : {}),
+    ...(txHash !== undefined ? { txHash } : {}),
     payload,
     // The topic has no submit key, so anyone can post an envelope that looks
     // signed. Only a decision hash the API itself verified and stored counts.
