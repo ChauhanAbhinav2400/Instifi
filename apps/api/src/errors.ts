@@ -68,6 +68,7 @@ const REGISTRY = {
   collateral_limits_exceeded: [422, false],
   invalid_expiry: [422, false],
   invalid_bounds: [422, false],
+  invalid_policy: [422, false],
   repayment_amount_mismatch: [422, false],
   decision_window_expired: [422, false],
   rate_limited: [429, true],
