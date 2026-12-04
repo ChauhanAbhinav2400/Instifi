@@ -233,8 +233,20 @@ function HcsCard({ message, explorerUrl }: { message: HcsMessage; explorerUrl?: 
             {formatDateTime(message.consensusTimestamp)}
           </p>
         </div>
-        <Badge tone={message.verified ? "success" : "warning"}>
-          {message.verified ? "HCS verified reference" : "Not matched to a stored decision"}
+        <Badge
+          tone={
+            message.kind === "decision.recorded"
+              ? message.verified
+                ? "success"
+                : "warning"
+              : "neutral"
+          }
+        >
+          {message.kind === "decision.recorded"
+            ? message.verified
+              ? "HCS verified reference"
+              : "Not matched to a stored decision"
+            : "HCS consensus record"}
         </Badge>
       </div>
 
