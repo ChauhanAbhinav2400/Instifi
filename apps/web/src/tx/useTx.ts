@@ -178,7 +178,15 @@ export function useTx({ config }: TxContext) {
           error: null,
           message: "Confirmed on-chain.",
         });
-        if (plan.refresh?.length) invalidate(plan.refresh);
+        // Dialogs may forget `refresh`; a confirmed write always moves at least
+        // one of these projections, and the indexer pushes the authoritative
+        // update a moment later.
+        invalidate(
+          plan.refresh?.length
+            ? plan.refresh
+            : ["/api/market", "/api/loans", "/api/balances", "/api/agents", "/api/decisions", "/api/hcs"],
+          { cancelRefetch: false },
+        );
         toast.show({ tone: "success", message: plan.successMessage });
         try {
           await plan.onConfirmed?.({ hashes, receipts });
