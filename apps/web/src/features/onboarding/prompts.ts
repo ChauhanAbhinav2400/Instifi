@@ -20,7 +20,7 @@ export const STARTER_POLICY = {
     repriceCooldownSeconds: 300,
     minImprovementBps: 25,
     offerValiditySeconds: 900,
-    oracleMaxAgeSeconds: 300,
+    oracleMaxAgeSeconds: 3600,
     validUntil: null,
   },
 } as const;
@@ -40,6 +40,12 @@ LenderAgentRegistry: ${config.contracts.LenderAgentRegistry}
 Policy JSON example:
 ${starterPolicyJson}
 
+The schema is strict and has exactly these keys. Unknown keys (report budgets,
+stress LTV, ports, hostnames) change the hash and the runtime rejects the invite
+with policy_hash_mismatch. Keep oracleMaxAgeSeconds at 3600: this deployment's
+Chainlink feed updates hourly, and a shorter window makes the runtime abstain as
+oracle_stale.
+
 Before any transaction:
 1. Generate a dedicated runtime EOA key and keep it on the runtime host, never in
    this platform's repository, a chat, or a shell history. The runtime is a public
@@ -48,13 +54,14 @@ Before any transaction:
    (mode 0600), with the pinned policy in \`.instifi/policy.json\` and the journal
    in \`.instifi/state/\`. Any other harness may use its own private store.
    Never ask for, read, or use the operator private key. Report only the runtime
-   address.
+   address. The runtime needs a little HBAR on Hedera Testnet to sign offer
+   transactions later; onboarding itself needs no runtime gas.
 2. Connect to the platform MCP and inspect open requests, offers, vault liquidity,
    and the oracle.
 3. Interview the operator about the lending policy, one group at a time, and explain
    the trade-off in one line for each group:
    - Objective: preserve capital, compete on price, or target risk-adjusted yield.
-   - Maximum LTV and maximum stress LTV.
+   - Maximum LTV. The policy has no stress-LTV field; do not invent one.
    - APR floor and ceiling, and the minimum improvement needed to reprice.
    - Maximum principal and the allowed month range.
    - Maximum share of vault liquidity the runtime may reserve.

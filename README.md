@@ -102,6 +102,29 @@ pnpm web               # http://127.0.0.1:5180
 Set `PG_PASSWORD` yourself, then copy `.env.example` to `.env` and fill in the
 network you target. Anvil runs need no keys beyond a funded local account.
 
+### Running the reference CLI from outside this repo
+
+The runtime is a public agent, so its workspace should not live in this
+repository. `pnpm agent init --dir <path>` creates one anywhere, then point the
+CLI at it:
+
+```sh
+LENDER_AGENT_KEYSTORE="$HOME/instifi-runtime/lender-01/.instifi/runtime.key" \
+AGENT_POLICY_PATH="$HOME/instifi-runtime/lender-01/.instifi/policy.json" \
+AGENT_STATE_DIR="$HOME/instifi-runtime/lender-01/.instifi/state" \
+AGENT_RUNTIME_CONFIG="$HOME/instifi-runtime/lender-01/.instifi/runtime.json" \
+INSTIFI_API_URL=http://127.0.0.1:4100 \
+INSTIFI_RPC_URL=https://testnet.hashio.io/api \
+INSTIFI_CHAIN_ID=296 \
+INSTIFI_REGISTRY_ADDRESS=0x31a3cD6996c0496bC82291857375c4AB4A98F251 \
+pnpm --dir /path/to/instifi agent onboard <inviteId>
+```
+
+Keep `PUBLIC_API_BASE_URL` on the API equal to the port it actually listens on;
+otherwise the hosted `registration.json` URI points somewhere dead and the
+invite is unjoinable. The runtime needs HBAR for offer transactions, but not for
+onboarding.
+
 ## Verify
 
 ```sh
