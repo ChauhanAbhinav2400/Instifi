@@ -210,6 +210,13 @@ async function runJoin(args: Args, env: Record<string, string | undefined>): Pro
 
 async function runAgent(args: Args, env: Record<string, string | undefined>, mode: "once" | "watch"): Promise<number> {
   const config = cfg(args, env);
+  // There is no rules-only runtime: every decision is a smart decision, and the
+  // deterministic guards only bound what the model may do.
+  if (!config.model) {
+    throw new ConfigError(
+      "decisions require MODEL_BASE_URL, MODEL_API_KEY and MODEL_NAME; the reference runtime does not run rule-only",
+    );
+  }
   const policy = readPolicy(config.policyPath);
   const signer = createSigner(config.signer);
   const runtime = await signer.address();

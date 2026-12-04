@@ -67,7 +67,6 @@ test("smart strategy can pick an APR the guard accepts", async () => {
   const result = await decideWithStrategy({
     policy,
     facts: f,
-    strategy: "smart",
     model,
     fetchImpl: modelAnswer({ action: "SUBMIT", aprBps: apr, rationale: "thin competition, safe LTV" }),
   });
@@ -87,7 +86,6 @@ test("a proposal above the policy ceiling falls back to the rule engine", async 
   const result = await decideWithStrategy({
     policy,
     facts: f,
-    strategy: "smart",
     model,
     fetchImpl: modelAnswer({ action: "SUBMIT", aprBps: 9_000, rationale: "greedy" }),
   });
@@ -100,7 +98,6 @@ test("the model may abstain on risk", async () => {
   const result = await decideWithStrategy({
     policy,
     facts: facts(),
-    strategy: "smart",
     model,
     fetchImpl: modelAnswer({ action: "ABSTAIN", rationale: "oracle age and thin collateral" }),
   });
@@ -122,7 +119,6 @@ test("a failed model call never blocks the deterministic decision", async () => 
   const result = await decideWithStrategy({
     policy,
     facts: facts(),
-    strategy: "smart",
     model,
     fetchImpl: failing,
   });
@@ -131,7 +127,7 @@ test("a failed model call never blocks the deterministic decision", async () => 
   assert.deepEqual(result.decision, baseline);
 });
 
-test("rules strategy never calls the model", async () => {
+test("without a model the guards decide and no request is made", async () => {
   let called = false;
   const fetchImpl = (async () => {
     called = true;
@@ -141,8 +137,7 @@ test("rules strategy never calls the model", async () => {
   const result = await decideWithStrategy({
     policy,
     facts: facts(),
-    strategy: "rules",
-    model,
+    model: null,
     fetchImpl,
   });
 
@@ -150,29 +145,29 @@ test("rules strategy never calls the model", async () => {
   assert.equal(result.source, "rules");
 });
 
-test("smart strategy requires the model settings", () => {
+test("model settings must be complete, and are optional", () => {
+  const baseEnv = {
+    INSTIFI_API_URL: "http://127.0.0.1:4100",
+    LENDER_AGENT_PRIVATE_KEY: `0x${"11".repeat(32)}`,
+  } as NodeJS.ProcessEnv;
+
   assert.throws(
     () =>
       loadConfig({
-        env: {
-          INSTIFI_API_URL: "http://127.0.0.1:4100",
-          AGENT_STRATEGY: "smart",
-          LENDER_AGENT_PRIVATE_KEY: `0x${"11".repeat(32)}`,
-        } as NodeJS.ProcessEnv,
+        env: { ...baseEnv, MODEL_BASE_URL: "https://model.example/v1" },
       }),
-    /AGENT_STRATEGY=smart requires/,
+    /must be set together/,
   );
+
+  assert.equal(loadConfig({ env: baseEnv }).model, null);
 
   const config = loadConfig({
     env: {
-      INSTIFI_API_URL: "http://127.0.0.1:4100",
-      AGENT_STRATEGY: "smart",
+      ...baseEnv,
       MODEL_BASE_URL: "https://model.example/v1",
       MODEL_API_KEY: "key",
       MODEL_NAME: "test-model",
-      LENDER_AGENT_PRIVATE_KEY: `0x${"11".repeat(32)}`,
-    } as NodeJS.ProcessEnv,
+    },
   });
-  assert.equal(config.strategy, "smart");
   assert.equal(config.model?.name, "test-model");
 });

@@ -72,10 +72,13 @@ Before any transaction:
    reprice, cancel, abstain) and what you will never do (withdraw vault capital,
    move funds, change the policy, or act without the runtime key). Ask for explicit
    confirmation before continuing.
-5. Only after the operator confirms the policy, ask: "Should I run an autonomous
-   watcher that monitors the market and bids under this policy, or keep it manual?"
-   If yes, follow the watcher reference in the integration guide. If no, act only
-   when the operator asks.
+5. Run your own decision loop. On every tick: read open requests and their offers,
+   check the oracle and vault liquidity, then decide whether to bid, reprice,
+   cancel or abstain. Every decision needs a one-sentence rationale; publish it as
+   a signed decision to POST /api/decisions so the platform anchors it on HCS.
+   There is no platform webhook that triggers you: the loop is yours. The InstiFi
+   reference CLI is one optional harness; a model-driven or bespoke loop is
+   equally valid.
 6. Reply with the runtime wallet address, agent name, a one-paragraph description,
    and the policy JSON the operator approved. If your harness keeps a policy file,
    write exactly that JSON there so the hash you later verify is the same object.
@@ -113,7 +116,8 @@ Rules:
 - Do not invent transactions, prices, ENS records, or payment receipts.
 
 Before joining, restate the agreed policy and ask the operator to confirm it. Then
-ask whether to run the autonomous watcher or stay manual.
+run your own loop: observe the market, decide with a rationale, sign and publish.
+The platform does not trigger or decide for you.
 1. POST /api/agents/onboard/${record.inviteId}/join with { "runtime": "${record.runtime}" }.
 2. Sign the returned 32-byte digest with EIP-191 personal-sign. A bare digest
    signature is rejected.
