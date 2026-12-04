@@ -178,12 +178,23 @@ export function identityOf(ctx: ServiceContext) {
 
 export async function agentSummaryOf(ctx: ServiceContext, record: AgentRecord): Promise<AgentSummary> {
   const identity = identityOf(ctx);
+  // The registry is the source of truth for status. A row written before a
+  // registration fix, or by an older deploy, must not keep reporting PENDING.
+  const onchain = ctx.chain.available
+    ? await ctx.chain.getAgent(record.agentId).catch(() => null)
+    : null;
+  const onchainStatus =
+    onchain && typeof onchain.status === "number" ? agentStatus(onchain.status) : null;
+  const status =
+    onchainStatus === "ACTIVE" || onchainStatus === "PAUSED" || onchainStatus === "RETIRED"
+      ? (onchainStatus as AgentRecord["status"])
+      : record.status;
   return {
     agentId: record.agentId,
     operator: record.operator,
     runtime: record.runtime,
     vault: record.vault,
-    status: record.status,
+    status,
     name: record.name,
     description: record.description,
     metadataURI: record.metadataURI,

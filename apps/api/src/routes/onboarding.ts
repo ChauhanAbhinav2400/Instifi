@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AppError, parseWith } from "../errors.ts";
+import { assertMetadataUriSafe } from "../metadata-uri.ts";
 import { byteLength, hashCanonicalJson, hashText } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
@@ -71,22 +72,12 @@ export async function registerOnboardingRoutes(
   const metadataURIFor = (id: string) =>
     `${config.apiBase}/api/agents/onboard/${id}/registration.json`;
 
-  const assertMetadataURISafe = (uri: string) => {
-    let parsed: URL;
-    try {
-      parsed = new URL(uri);
-    } catch {
-      throw new AppError("metadata_uri_invalid", "metadataURI is not a valid absolute URL.");
-    }
-    const loopback = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(parsed.hostname);
-    const testChain = config.network !== "hedera-testnet" || ctx.isTest;
-    if (parsed.protocol !== "https:" && !(loopback && testChain)) {
-      throw new AppError(
-        "metadata_uri_invalid",
-        "metadataURI must be HTTPS unless it is a loopback host on a test chain.",
-      );
-    }
-  };
+  const assertMetadataURISafe = (uri: string) =>
+    assertMetadataUriSafe(uri, {
+      apiBase: config.apiBase,
+      network: config.network,
+      isTest: ctx.isTest,
+    });
 
   const begin = (
     request: FastifyRequest,
