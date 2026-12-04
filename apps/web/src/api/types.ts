@@ -51,6 +51,7 @@ export type AppConfig = {
     CreditMarketplace: Address;
     InstallmentLoan: Address;
     LenderAgentRegistry: Address;
+    LenderVaultFactory?: Address;
     MetadataRegistry?: Address;
     CollateralEscrow: Address;
     LoanToken: Address;

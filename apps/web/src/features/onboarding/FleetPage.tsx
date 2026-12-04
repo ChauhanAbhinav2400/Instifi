@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Address, AgentSummary, OnboardingRecord } from "../../api/types.ts";
+import type { AgentSummary, OnboardingRecord } from "../../api/types.ts";
 import { Link } from "../../router.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
 import { useApiQuery } from "../../api/query.ts";
@@ -10,12 +10,20 @@ import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
+import { useAppConfig } from "../../app/ConfigProvider.tsx";
+import { useTx } from "../../tx/useTx.ts";
+import { vaultFactoryAbi } from "../../tx/abis.ts";
 import { OnboardDialog } from "./OnboardDialog.tsx";
+import { useOperatorVaults } from "./useOperatorVaults.ts";
 import { agentName } from "../shared/agentPresentation.ts";
 
 export default function FleetPage() {
+  const config = useAppConfig();
+  const tx = useTx({ config });
   const wallet = useWallet();
   const [onboardOpen, setOnboardOpen] = useState(false);
+  const vaults = useOperatorVaults(wallet.account);
+  const factory = config.contracts.LenderVaultFactory ?? null;
 
   const agents = useApiQuery<{ agents: AgentSummary[] }>(
     wallet.account ? `/api/agents?operator=${wallet.account}` : null,
@@ -32,7 +40,26 @@ export default function FleetPage() {
 
   const fleetAgents = agents.data?.agents ?? [];
   const onboardingRecords = onboarding.data?.items ?? [];
-  const fallbackVault = (fleetAgents[0]?.vault ?? null) as Address | null;
+  const operatorVault = vaults.vaults.length ? vaults.vaults[vaults.vaults.length - 1] : null;
+  const fallbackVault = operatorVault;
+
+  const createVault = async () => {
+    if (!factory) return;
+    const outcome = await tx.run({
+      steps: [
+        {
+          kind: "contract",
+          label: "Create lender vault",
+          address: factory,
+          abi: vaultFactoryAbi,
+          functionName: "createVault",
+        },
+      ],
+      successMessage: "Lender vault created.",
+      onConfirmed: () => vaults.refetch(),
+    });
+    if (outcome) vaults.refetch();
+  };
 
   return (
     <div className="stack stack-6">
@@ -77,6 +104,53 @@ export default function FleetPage() {
             </ul>
           </div>
         </div>
+      </Panel>
+
+      <Panel
+        title="Lender vault"
+        description="The vault is owned by the operator wallet. It must exist before an invite can be prepared."
+      >
+        {!wallet.account ? (
+          <Alert tone="info" title="Connect the operator wallet">
+            Vaults are owned by the operator wallet. Connect it to create or inspect one.
+          </Alert>
+        ) : !factory ? (
+          <Alert tone="warning" title="Vault factory not configured">
+            This deployment does not expose a LenderVaultFactory, so a vault cannot be created here.
+          </Alert>
+        ) : vaults.loading && vaults.vaults.length === 0 ? (
+          <p className="muted">Reading your vaults from the factory…</p>
+        ) : vaults.error ? (
+          <Alert tone="danger" title="Could not read your vaults">
+            {vaults.error instanceof Error ? vaults.error.message : "The factory read failed."}
+          </Alert>
+        ) : vaults.vaults.length === 0 ? (
+          <div className="stack stack-3">
+            <p className="muted">
+              This wallet does not own a lender vault yet. Create one here; the factory assigns
+              ownership to the calling wallet.
+            </p>
+            <div className="cluster">
+              <Button variant="primary" onClick={() => void createVault()} loading={tx.busy}>
+                Create lender vault
+              </Button>
+            </div>
+            {tx.state.phase === "failed" && tx.state.error ? (
+              <p className="hint" role="alert">
+                {tx.state.error}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <div className="stack stack-3">
+            {vaults.vaults.map((vault) => (
+              <div className="cluster-between" key={vault}>
+                <CopyValue value={vault} display={shortAddress(vault, 8)} label="Copy vault address" />
+                {vault === operatorVault ? <span className="hint">used for the next invite</span> : null}
+              </div>
+            ))}
+          </div>
+        )}
       </Panel>
 
       <Panel
