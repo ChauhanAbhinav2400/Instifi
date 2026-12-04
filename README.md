@@ -79,6 +79,16 @@ returns a fabricated transaction id.
 | `scripts/` | Compile, deploy, asset creation, funding and migration entrypoints |
 | `deployments/` | Committed evidence for the current testnet deployment |
 
+## Web skin
+
+The console uses a **blockwork skin** (`apps/web/src/theme.css`, loaded after
+`styles.css`): flat blocks, 2px ink rules, hard offset shadows, zero container
+radius, Jersey 25 display + JetBrains Mono body. The palette is Supabaze
+-inspired: white canvas, near-black ink, one emerald primary (`#3ecf8e`) as the
+only chromatic event in system UI, plus the ROY accent stripe (tomato / amber /
+emerald / indigo / violet / crimson) on footer and hero bands. Dark mode swaps
+to canvas-night surfaces (`#1c1c1c` / `#202020`) with black block edges.
+
 ## Run locally
 
 ```sh
