@@ -9,10 +9,11 @@ import { Button } from "../../ui/Button.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 export default function DiagnosticsPage() {
   const config = useAppConfig();
-  const diagnostics = useApiQuery<Diagnostics>("/api/diagnostics", { interval: 15_000 });
+  const diagnostics = useApiQuery<Diagnostics>("/api/diagnostics", { interval: POLL.slow });
   // The shell already polls health every 15s; reuse that observer instead of
   // scheduling a second timer for the same key on this page.
   const health = useApiQuery<Health>("/api/health");

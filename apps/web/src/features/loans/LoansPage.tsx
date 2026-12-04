@@ -25,6 +25,7 @@ import { ProgressMeter } from "../../ui/ProgressMeter.tsx";
 import { TxProgress } from "../../ui/TxProgress.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 export default function LoansPage() {
   const config = useAppConfig();
@@ -36,10 +37,10 @@ export default function LoansPage() {
 
   const loans = useApiQuery<{ loans: Loan[] }>(
     wallet.account ? `/api/loans?borrower=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
-  const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: 15_000 });
-  const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: 15_000 });
+  const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: POLL.slow });
+  const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: POLL.slow });
 
   const payTx = useTx({ config });
   const defaultTx = useTx({ config });

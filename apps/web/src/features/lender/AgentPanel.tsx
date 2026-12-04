@@ -17,6 +17,7 @@ import { Alert } from "../../ui/Feedback.tsx";
 import { TxProgress } from "../../ui/TxProgress.tsx";
 import { GasDialog } from "./GasDialog.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 export function AgentPanel({
   agent,
@@ -43,7 +44,7 @@ export function AgentPanel({
 
   const offers = useApiQuery<{ offers: Offer[] }>(
     `/api/agents/${agent.agentId}/offers?status=RESERVED`,
-    { interval: 5_000 },
+    { interval: POLL.live },
   );
 
   useEffect(() => {

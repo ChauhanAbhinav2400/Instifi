@@ -9,6 +9,7 @@ import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { agentDescription, agentName, identityCopy } from "../shared/agentPresentation.ts";
+import { POLL } from "../../api/intervals.ts";
 
 export default function AgentDetailPage() {
   const config = useAppConfig();
@@ -17,11 +18,11 @@ export default function AgentDetailPage() {
 
   const detail = useApiQuery<{ agent: AgentDetail }>(
     agentId ? `/api/agents/${agentId}` : null,
-    { interval: 5_000, enabled: Boolean(agentId) },
+    { interval: POLL.live, enabled: Boolean(agentId) },
   );
   const decisions = useApiQuery<{ decisions: Decision[] }>(
     agentId ? `/api/decisions?agentId=${agentId}&limit=10` : null,
-    { interval: 5_000, enabled: Boolean(agentId) },
+    { interval: POLL.live, enabled: Boolean(agentId) },
   );
 
   if (detail.loading && !detail.data) {

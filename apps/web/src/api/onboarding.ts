@@ -1,5 +1,6 @@
 import { useApiQuery, type QueryResult } from "./query.ts";
 import type { OnboardingRecord } from "./types.ts";
+import { POLL } from "./intervals.ts";
 
 /**
  * Operator-scoped queue of invites waiting for registration.
@@ -17,6 +18,6 @@ export function usePendingApprovals(
     operator
       ? `/api/agents/onboard?operator=${operator}&status=CONSENTED`
       : null,
-    { interval: poll ? 5_000 : undefined, enabled: Boolean(operator) },
+    { interval: poll ? POLL.live : undefined, enabled: Boolean(operator) },
   );
 }

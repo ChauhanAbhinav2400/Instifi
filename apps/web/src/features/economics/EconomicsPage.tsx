@@ -7,10 +7,11 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 export default function EconomicsPage() {
   const config = useAppConfig();
-  const economics = useApiQuery<Economics>("/api/economics", { interval: 15_000 });
+  const economics = useApiQuery<Economics>("/api/economics", { interval: POLL.slow });
 
   const data = economics.data;
   const download = () => {
