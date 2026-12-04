@@ -44,16 +44,16 @@
   --color-accent: var(--primary);
   --color-accent-hover: var(--primary-deep);
   --color-accent-fg: var(--on-primary);
-  --color-accent-soft: var(--sunshine);
+  --color-accent-soft: var(--primary-tint);
   --color-accent-2: var(--amber);
   --color-success: var(--ink);
-  --color-success-soft: var(--yellow);
+  --color-success-soft: var(--primary-tint);
   --color-warning: var(--ink);
   --color-warning-soft: var(--amber);
   --color-danger: var(--on-primary);
   --color-danger-soft: var(--red);
   --color-info: var(--ink);
-  --color-info-soft: var(--sunshine);
+  --color-info-soft: var(--primary-tint);
 
   --focus-ring: var(--primary);
   --shadow-md: 4px 4px 0 var(--ink);
@@ -304,8 +304,8 @@ code {
   min-width: 20px;
   padding: 0 5px;
   border-radius: 0;
-  background: var(--ink);
-  color: var(--yellow);
+  background: var(--primary);
+  color: var(--on-primary);
   font-family: var(--mono);
   font-size: 11px;
   line-height: 18px;
@@ -675,11 +675,11 @@ code {
 }
 
 .grid:has(> .stat-tile) > .stat-tile:nth-child(2) {
-  background: var(--yellow);
+  background: var(--primary-tint);
 }
 
 .grid:has(> .stat-tile) > .stat-tile:nth-child(3) {
-  background: var(--amber);
+  background: var(--cream);
 }
 
 .stat-tile {
