@@ -114,18 +114,25 @@ type FetchState = {
   urls: string[];
   consentSignature: Hex | null;
   includeConsent: boolean;
+  joinKey?: string | null;
+  consentKey?: string | null;
 };
 
 function makeFetch(state: FetchState, fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>) {
   return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     state.urls.push(`${init?.method ?? "GET"} ${url}`);
+    const idempotencyKey = new Headers(init?.headers as HeadersInit | undefined).get("idempotency-key");
     if (fetchImpl) return fetchImpl(url, init);
 
     if (url.endsWith("/registration.json")) {
       return jsonResponse(registrationDocument(state.inviteRecord.runtime as Address));
     }
     if (url.endsWith(`/invites/${INVITE_ID}/join`)) {
+      state.joinKey = idempotencyKey;
+      if (!idempotencyKey) {
+        return jsonResponse({ error: { code: "idempotency_key_required", message: "missing" } }, 400);
+      }
       state.joinCalls++;
       state.joinBody = JSON.parse(String(init?.body ?? "{}"));
       state.status = "JOINED";
@@ -141,6 +148,10 @@ function makeFetch(state: FetchState, fetchImpl?: (url: string, init?: RequestIn
       });
     }
     if (url.endsWith(`/invites/${INVITE_ID}/consent`)) {
+      state.consentKey = idempotencyKey;
+      if (!idempotencyKey) {
+        return jsonResponse({ error: { code: "idempotency_key_required", message: "missing" } }, 400);
+      }
       state.consentCalls++;
       state.consentBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       state.consentSignature = state.consentBody.signature as Hex;
@@ -211,6 +222,9 @@ test("invite_happy_path_and_consent_recovers_to_runtime", async () => {
 
   assert.equal(state.joinCalls, 1);
   assert.equal(state.consentCalls, 1);
+  // The API requires the header before it even looks up the invite.
+  assert.match(String(state.joinKey), /^[0-9a-f-]{36}$/i);
+  assert.match(String(state.consentKey), /^[0-9a-f-]{36}$/i);
   const body = state.joinBody as Record<string, unknown>;
   assert.deepEqual(Object.keys(body).sort(), ["runtime", "signature", "signatureDeadline"]);
   assert.equal(body.runtime, runtime);

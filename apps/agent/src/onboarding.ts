@@ -145,6 +145,12 @@ export async function onboardOnce(options: OnboardOptions): Promise<OnboardResul
   });
 }
 
+const newIdempotencyKey = (): string => {
+  const cryptoApi = globalThis.crypto as Crypto | undefined;
+  if (cryptoApi && typeof cryptoApi.randomUUID === "function") return cryptoApi.randomUUID();
+  return `agent-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+};
+
 export async function postJoin(input: {
   apiUrl: string; style: RouteStyle; invite: InviteRecord; runtime: Address;
   signer: Signer; now: () => number; fetchImpl?: FetchLike; httpTimeoutMs?: number;
@@ -162,7 +168,13 @@ export async function postJoin(input: {
   try {
     const response = await requestJson<unknown>(
       `${input.apiUrl.replace(/\/+$/, "")}${invitePath(style, invite.id)}/join`,
-      { method: "POST", body: JSON.stringify(body) },
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        // The API rejects a write without this header before it even looks up
+        // the invite, so the reference CLI must send one per attempt.
+        headers: { "idempotency-key": newIdempotencyKey() },
+      },
       { timeoutMs: input.httpTimeoutMs, retries: 0, fetchImpl: input.fetchImpl },
     );
     return parseJoinResponse(response.data, invite.id);
@@ -178,7 +190,11 @@ export async function postConsent(input: {
   try {
     const response = await requestJson<unknown>(
       `${input.apiUrl.replace(/\/+$/, "")}${invitePath(input.style, input.inviteId)}/consent`,
-      { method: "POST", body: JSON.stringify({ signature: input.signature }) },
+      {
+        method: "POST",
+        body: JSON.stringify({ signature: input.signature }),
+        headers: { "idempotency-key": newIdempotencyKey() },
+      },
       { timeoutMs: input.httpTimeoutMs, retries: 0, fetchImpl: input.fetchImpl },
     );
     const record = asRecord(response.data);
