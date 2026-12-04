@@ -33,3 +33,17 @@ test("a flat legacy policy is rejected instead of silently hashing differently",
   };
   assert.throws(() => parsePolicy(flat), /schemaVersion/);
 });
+
+test("the policy accepts a two-heartbeat oracle window and rejects beyond it", () => {
+  const policy = {
+    ...STARTER_POLICY,
+    rules: { ...STARTER_POLICY.rules, oracleMaxAgeSeconds: 7_200 },
+  };
+  assert.equal(parsePolicy(policy).rules.oracleMaxAgeSeconds, 7_200);
+
+  const tooWide = {
+    ...STARTER_POLICY,
+    rules: { ...STARTER_POLICY.rules, oracleMaxAgeSeconds: 7_201 },
+  };
+  assert.throws(() => parsePolicy(tooWide));
+});

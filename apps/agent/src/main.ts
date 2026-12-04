@@ -336,7 +336,7 @@ async function runInterview(path: string): Promise<{ policy: Policy; name: strin
         repriceCooldownSeconds: await askNumber(rl, "Reprice cooldown in seconds (5-3600)", 90),
         minImprovementBps: await askNumber(rl, "Minimum reprice improvement in bps (1-1000)", 25),
         offerValiditySeconds: await askNumber(rl, "Offer validity in seconds (60-3600)", 900),
-        oracleMaxAgeSeconds: await askNumber(rl, "Oracle max age in seconds (60-3600)", 300),
+        oracleMaxAgeSeconds: await askNumber(rl, "Oracle max age in seconds (60-7200, at least 2x the feed heartbeat)", 7_200),
         validUntil: await askValidUntil(rl),
       },
     });

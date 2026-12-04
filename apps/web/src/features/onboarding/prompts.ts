@@ -20,7 +20,7 @@ export const STARTER_POLICY = {
     repriceCooldownSeconds: 300,
     minImprovementBps: 25,
     offerValiditySeconds: 900,
-    oracleMaxAgeSeconds: 3600,
+    oracleMaxAgeSeconds: 7200,
     validUntil: null,
   },
 } as const;
@@ -42,9 +42,10 @@ ${starterPolicyJson}
 
 The schema is strict and has exactly these keys. Unknown keys (report budgets,
 stress LTV, ports, hostnames) change the hash and the runtime rejects the invite
-with policy_hash_mismatch. Keep oracleMaxAgeSeconds at 3600: this deployment's
-Chainlink feed updates hourly, and a shorter window makes the runtime abstain as
-oracle_stale.
+with policy_hash_mismatch. Set oracleMaxAgeSeconds to at least twice the feed
+heartbeat (7200 for the hourly Chainlink feed here): the runtime abstains as
+oracle_stale when the age exceeds the tighter of this value and the oracle's own
+maxAgeSeconds, so a 3600 cap makes it skip the gap between rounds.
 
 Before any transaction:
 1. Generate a dedicated runtime EOA key and keep it on the runtime host, never in

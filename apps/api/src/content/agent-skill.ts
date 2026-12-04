@@ -169,7 +169,7 @@ This is the only policy shape (\`instifi.lender.policy.v1\`):
     "repriceCooldownSeconds": 300,
     "minImprovementBps": 25,
     "offerValiditySeconds": 900,
-    "oracleMaxAgeSeconds": 3600,
+    "oracleMaxAgeSeconds": 7200,
     "validUntil": null
   }
 }
@@ -177,9 +177,10 @@ This is the only policy shape (\`instifi.lender.policy.v1\`):
 The shape is strict and has exactly these thirteen keys. Extra or missing keys,
 including report budgets or a stress-LTV field that this version does not have,
 change \`keccak256(canonicalJson(policy))\` and the runtime rejects the invite with
-\`policy_hash_mismatch\`. Keep \`oracleMaxAgeSeconds\` at 3600: the Chainlink feed on
-this deployment updates hourly, and a shorter window makes the runtime abstain as
-\`oracle_stale\`. \`metadataHash\` hashes the profile the same way: sorted keys,
+\`policy_hash_mismatch\`. Set \`oracleMaxAgeSeconds\` to at least twice the feed
+heartbeat (7200 for the hourly Chainlink feed here): the runtime abstains as
+\`oracle_stale\` when the age exceeds the tighter of this value and the oracle's own
+\`maxAgeSeconds\`, so a 3600 cap makes it skip the gap between rounds. \`metadataHash\` hashes the profile the same way: sorted keys,
 arrays in order, no whitespace.
 
 The runtime also needs HBAR on Hedera Testnet to sign \`submitOffer\`,
