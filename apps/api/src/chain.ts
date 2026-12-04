@@ -746,6 +746,13 @@ const CACHED_READS = new Set<string>([
 
 function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
   const cache = new Map<string, { value: Promise<unknown>; at: number }>();
+  const lastGood = new Map<string, unknown>();
+  let blockedUntil = 0;
+  let cooldownMs = 30_000;
+
+  const isRateLimit = (error: unknown) =>
+    /429|too many requests|rate limit/i.test(String((error as Error)?.message ?? error));
+
   return new Proxy(inner, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver);
@@ -755,11 +762,33 @@ function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
       return (...args: unknown[]) => {
         const key = `${property}:${JSON.stringify(args)}`;
         const now = Date.now();
+
+        // A public RPC that said 429 needs silence, not retries. Keep serving the
+        // last known value so the console stays readable while the window resets.
+        if (now < blockedUntil) {
+          if (lastGood.has(key)) return Promise.resolve(lastGood.get(key));
+          return Promise.reject(new Error("rpc_rate_limited"));
+        }
+
         const hit = cache.get(key);
         if (hit && now - hit.at < ttlMs) return hit.value;
-        const call = (value as (...inner: unknown[]) => Promise<unknown>).apply(target, args);
+
+        const call = (async () => {
+          try {
+            const result = await (value as (...inner: unknown[]) => Promise<unknown>).apply(target, args);
+            lastGood.set(key, result);
+            cooldownMs = 30_000;
+            return result;
+          } catch (error) {
+            cache.delete(key);
+            if (isRateLimit(error)) {
+              blockedUntil = Date.now() + cooldownMs;
+              cooldownMs = Math.min(cooldownMs * 2, 120_000);
+            }
+            throw error;
+          }
+        })();
         cache.set(key, { value: call, at: now });
-        call.catch(() => cache.delete(key));
         return call;
       };
     },
