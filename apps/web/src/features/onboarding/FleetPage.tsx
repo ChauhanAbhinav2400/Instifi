@@ -17,6 +17,7 @@ import { vaultFactoryAbi } from "../../tx/abis.ts";
 import { OnboardDialog } from "./OnboardDialog.tsx";
 import { useOperatorVaults } from "./useOperatorVaults.ts";
 import { agentName } from "../shared/agentPresentation.ts";
+import { POLL } from "../../api/intervals.ts";
 
 export default function FleetPage() {
   const config = useAppConfig();
@@ -28,11 +29,11 @@ export default function FleetPage() {
 
   const agents = useApiQuery<{ agents: AgentSummary[] }>(
     wallet.account ? `/api/agents?operator=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
   const onboarding = useApiQuery<{ items: OnboardingRecord[] }>(
     wallet.account ? `/api/agents/onboard?operator=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
   // The shell owns the badge's 5s poll; read the same cache entry without
   // scheduling a second interval that would cancel the shell's fetch.

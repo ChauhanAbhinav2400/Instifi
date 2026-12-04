@@ -19,6 +19,7 @@ import { ThemeToggle } from "../ui/ThemeToggle.tsx";
 import { useToast } from "../ui/Toast.tsx";
 import { useTx } from "../tx/useTx.ts";
 import { HTS_SYSTEM_CONTRACT, htsAbi } from "../tx/abis.ts";
+import { POLL } from "../api/intervals.ts";
 
 type NavItemDef = {
   to: string;
@@ -55,7 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const walletButtonRef = useRef<HTMLButtonElement>(null);
   const stream = useProjectionStream();
 
-  const health = useApiQuery<Health>("/api/health", { interval: 15_000 });
+  const health = useApiQuery<Health>("/api/health", { interval: POLL.slow });
   const pending = usePendingApprovals(wallet.account);
   const balances = useBalances(wallet.account);
 

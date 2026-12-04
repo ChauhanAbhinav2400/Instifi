@@ -20,6 +20,7 @@ import {
 } from "../shared/agentPresentation.ts";
 import { CreateRequestDialog } from "../requests/CreateRequestDialog.tsx";
 import { AcceptOfferDialog } from "./AcceptOfferDialog.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 type RequestList = { requests: FinancingRequest[]; nextCursor: string | null };
 type SortKey = "aprBps" | "installment" | "collateralRequired" | "totalRepayment";
@@ -42,16 +43,16 @@ export default function MarketplacePage() {
   const [reviewOfferId, setReviewOfferId] = useState<string | null>(null);
 
   const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=100", {
-    interval: 5_000,
+    interval: POLL.live,
   });
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: 5_000 });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
   const detail = useApiQuery<{ request: FinancingRequest }>(
     selectedId ? `/api/market/requests/${selectedId}` : null,
-    { interval: 5_000, enabled: Boolean(selectedId) },
+    { interval: POLL.live, enabled: Boolean(selectedId) },
   );
   const offers = useApiQuery<{ offers: Offer[] }>(
     selectedId ? `/api/market/requests/${selectedId}/offers` : null,
-    { interval: 3_000, enabled: Boolean(selectedId) },
+    { interval: POLL.live, enabled: Boolean(selectedId) },
   );
 
   useEffect(() => {

@@ -4,6 +4,7 @@ import { useAppConfig } from "../app/ConfigProvider.tsx";
 import { useApiQuery, type QueryResult } from "./query.ts";
 import { publicClientFromConfig } from "../wallet/chain.ts";
 import { erc20Abi } from "../tx/abis.ts";
+import { POLL } from "./intervals.ts";
 
 /**
  * Balances come from the platform projection when available. The API contract
@@ -18,7 +19,7 @@ export function useBalances(
   const poll = options.poll ?? true;
   const query = useApiQuery<Balances>(
     address ? `/api/balances/${address}` : null,
-    { interval: poll ? 5_000 : undefined, enabled: Boolean(address) },
+    { interval: poll ? POLL.live : undefined, enabled: Boolean(address) },
   );
   const [fallback, setFallback] = useState<Balances | null>(null);
   const [fallbackFailed, setFallbackFailed] = useState(false);

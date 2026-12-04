@@ -10,6 +10,7 @@ import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel } from "../../ui/Panel.tsx";
 import { TextField, SelectField } from "../../ui/Field.tsx";
 import { agentDescription, agentName, identityCopy, lastDecisionCopy } from "../shared/agentPresentation.ts";
+import { POLL } from "../../api/intervals.ts";
 
 const STATUS_OPTIONS = [
   { value: "ALL", label: "All statuses" },
@@ -22,7 +23,7 @@ export default function AgentDirectoryPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("ALL");
 
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: 5_000 });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
   // Retired agents keep their history but are not part of the directory.
   const visible = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
 

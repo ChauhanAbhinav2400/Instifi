@@ -11,6 +11,7 @@ import { DataState } from "../../ui/DataState.tsx";
 import { Badge, StatusBadge } from "../../ui/Badge.tsx";
 import { agentDescription, agentName, lastDecisionCopy, sumAtomic } from "../shared/agentPresentation.ts";
 import { CreateRequestDialog } from "../requests/CreateRequestDialog.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 type RequestList = { requests: FinancingRequest[]; nextCursor: string | null };
 
@@ -19,15 +20,15 @@ export default function OverviewPage() {
   const wallet = useWallet();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: 5_000 });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
   const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=50", {
-    interval: 5_000,
+    interval: POLL.live,
   });
   const loans = useApiQuery<{ loans: Loan[] }>(
     wallet.account ? `/api/loans?borrower=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
-  const activity = useApiQuery<HcsActivity>("/api/hcs/activity?limit=4", { interval: 5_000 });
+  const activity = useApiQuery<HcsActivity>("/api/hcs/activity?limit=4", { interval: POLL.live });
 
   // Retired agents keep their history but are not lenders any more.
   const agentList = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
