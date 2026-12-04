@@ -96,7 +96,7 @@ pnpm db:check
 pnpm compile
 pnpm deploy            # anvil or testnet, see scripts/deploy.ts
 pnpm api               # http://127.0.0.1:4100
-pnpm web               # http://127.0.0.1:5180
+pnpm web               # http://127.0.0.1:5200
 ```
 
 Set `PG_PASSWORD` yourself, then copy `.env.example` to `.env` and fill in the

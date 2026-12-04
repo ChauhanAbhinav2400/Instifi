@@ -4,7 +4,7 @@ import { deployLocal } from "./deploy.ts";
 import { startAnvil, type AnvilHandle } from "./local-chain.ts";
 
 const API_PORT = process.env.API_PORT ?? "4000";
-const WEB_PORT = process.env.WEB_PORT ?? "5173";
+const WEB_PORT = process.env.WEB_PORT ?? "5200";
 const API_URL = `http://127.0.0.1:${API_PORT}`;
 const WEB_URL = `http://127.0.0.1:${WEB_PORT}`;
 
