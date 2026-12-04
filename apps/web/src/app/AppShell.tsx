@@ -16,7 +16,7 @@ import { Dialog } from "../ui/Dialog.tsx";
 import { CopyValue } from "../ui/CopyValue.tsx";
 import { useToast } from "../ui/Toast.tsx";
 import { useTx } from "../tx/useTx.ts";
-import { erc20Abi } from "../tx/abis.ts";
+import { HTS_SYSTEM_CONTRACT, htsAbi } from "../tx/abis.ts";
 
 const NAV_ITEMS = [
   { to: "/", label: "Overview" },
@@ -272,7 +272,10 @@ function FaucetButton() {
     setError(null);
     try {
       await api.post("/api/faucet", { address: wallet.account });
-      toast.show({ tone: "success", message: "Test funds claimed." });
+      toast.show({
+        tone: "success",
+        message: `Claimed 10,000 test ${config.loanAsset.symbol} and 10 ${config.collateralAsset.symbol}.`,
+      });
       invalidate(["/api/balances", "/api/oracle"]);
       setNeedsAssociation(false);
     } catch (cause) {
@@ -288,14 +291,16 @@ function FaucetButton() {
   };
 
   const associate = async () => {
+    if (!wallet.account) return;
     await tx.run({
       steps: [
         {
           kind: "contract",
           label: `Associate ${config.loanAsset.symbol}`,
-          address: config.contracts.LoanToken,
-          abi: erc20Abi,
-          functionName: "associate",
+          address: HTS_SYSTEM_CONTRACT,
+          abi: htsAbi,
+          functionName: "associateToken",
+          args: [wallet.account, config.contracts.LoanToken],
         },
       ],
       refresh: ["/api/balances"],
@@ -305,7 +310,13 @@ function FaucetButton() {
 
   return (
     <span className="faucet">
-      <Button size="sm" variant="ghost" onClick={() => void claim()} loading={busy}>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => void claim()}
+        loading={busy}
+        title={`Claim 10,000 test ${config.loanAsset.symbol} (HTS test dollar) and 10 ${config.collateralAsset.symbol} (mock WETH for collateral).`}
+      >
         Faucet
       </Button>
       {needsAssociation ? (

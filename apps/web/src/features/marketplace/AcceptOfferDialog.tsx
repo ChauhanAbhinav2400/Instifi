@@ -8,7 +8,7 @@ import type { AgentSummary, FinancingRequest, Offer } from "../../api/types.ts";
 import { formatBps, formatRelative, formatToken, shortAddress } from "../../api/format.ts";
 import { publicClientFromConfig } from "../../wallet/chain.ts";
 import { useTx } from "../../tx/useTx.ts";
-import { erc20Abi, marketplaceAbi } from "../../tx/abis.ts";
+import { HTS_SYSTEM_CONTRACT, erc20Abi, htsAbi, marketplaceAbi } from "../../tx/abis.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
 import { DefinitionList } from "../../ui/Panel.tsx";
@@ -66,7 +66,6 @@ export function AcceptOfferDialog({
     }
 
     const steps = [];
-    const associationIndex = steps.length === 0 ? 0 : -1;
     if (config.loanAsset.kind === "hts") {
       if (balances.data?.associated === null || balances.data?.associated === undefined) {
         setPreflight("HTS association could not be checked; retry before accepting.");
@@ -76,9 +75,10 @@ export function AcceptOfferDialog({
         steps.push({
           kind: "contract" as const,
           label: `Associate ${config.loanAsset.symbol}`,
-          address: config.contracts.LoanToken,
-          abi: erc20Abi,
-          functionName: "associate",
+          address: HTS_SYSTEM_CONTRACT,
+          abi: htsAbi,
+          functionName: "associateToken",
+          args: [wallet.account, config.contracts.LoanToken],
         });
       }
     }
@@ -93,8 +93,8 @@ export function AcceptOfferDialog({
       })) as bigint;
 
       const totalSteps = steps.length + (allowance < BigInt(offer.collateralRequired) ? 2 : 1);
-      if (associationIndex >= 0 && steps.length > 0) {
-        steps[associationIndex].label = `Step 1 of ${totalSteps}: Associate ${config.loanAsset.symbol}`;
+      if (steps.length > 0) {
+        steps[0].label = `Step 1 of ${totalSteps}: Associate ${config.loanAsset.symbol}`;
       }
       let offset = steps.length;
       if (allowance < BigInt(offer.collateralRequired)) {

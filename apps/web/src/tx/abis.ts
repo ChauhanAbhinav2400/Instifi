@@ -5,7 +5,16 @@ export const erc20Abi = parseAbi([
   "function allowance(address owner, address spender) view returns (uint256)",
   "function approve(address spender, uint256 amount) returns (bool)",
   "function decimals() view returns (uint8)",
-  "function associate()",
+]);
+
+/**
+ * Hedera Token Service system contract. `associateToken` is a real call on
+ * chain 296; it is not an ERC-20 method, so it cannot live in `erc20Abi`.
+ */
+export const HTS_SYSTEM_CONTRACT = "0x0000000000000000000000000000000000000167" as const;
+
+export const htsAbi = parseAbi([
+  "function associateToken(address account, address token) returns (int64)",
 ]);
 
 export const marketplaceAbi = parseAbi([

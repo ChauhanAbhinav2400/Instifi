@@ -103,6 +103,13 @@ export function WalletDialog({
           <p className="muted">
             Association: {balances.data?.associated === true ? "Associated" : balances.data?.associated === false ? "Not associated" : "check unavailable"}
           </p>
+          <p className="hint">
+            {config.loanAsset.symbol} is a test USDC issued as a native Hedera token (HTS):
+            it behaves like USDC but the testnet treasury can issue it freely.
+            {" "}
+            {config.collateralAsset.symbol} is a mock WETH used as collateral; a production
+            deployment would use a bridged WETH such as LayerZero&apos;s.
+          </p>
           <div className="cluster">
             {wallet.status === "wrong-network" ? (
               <Button
