@@ -6,7 +6,7 @@ import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
 import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, type DecisionView } from "../schemas.ts";
-import { decisionView, requireProductStore, type ServiceContext } from "../service.ts";
+import { decisionView, readOracle, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
 import { hcsMessageView } from "../hcs/view.ts";
@@ -81,6 +81,13 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   /* ---------------------------------------------------------------- */
   /* GET /api/health                                                  */
   /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/oracle", async (_request, reply) => {
+    const view = await readOracle(ctx);
+    reply.header("cache-control", "public, max-age=5");
+    // The console adapter reads an atomic price, its decimals and a stale flag.
+    return { ...view, decimals: 18, stale: !view.fresh };
+  });
+
   mount(app, API_BASES, "/health", async (_request, reply) => {
     const health = await store.health();
     const started = Date.now();

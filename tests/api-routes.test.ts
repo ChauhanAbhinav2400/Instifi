@@ -32,6 +32,18 @@ async function makeApi() {
   return { api, clock, store, chain };
 }
 
+test("the oracle route returns the same reading the runtime evaluates", async () => {
+  const { api, chain } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/oracle" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.price, chain.price);
+  assert.equal(body.fresh, true);
+  assert.equal(body.stale, false);
+  assert.equal(body.decimals, 18);
+  assert.equal(typeof body.maxAgeSeconds, "number");
+});
+
 test("brief-compatible market prepare aliases carry the resource id in the body", async () => {
   const { api, clock } = await makeApi();
   const offer = await api.app.inject({

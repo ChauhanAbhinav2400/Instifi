@@ -130,7 +130,9 @@ export const PolicyRulesSchema = z
     repriceCooldownSeconds: z.number().int().min(5).max(3_600),
     minImprovementBps: z.number().int().min(1).max(1_000),
     offerValiditySeconds: z.number().int().min(60).max(3_600),
-    oracleMaxAgeSeconds: z.number().int().min(60).max(3_600),
+    // Twice the Chainlink heartbeat: a cap equal to the heartbeat leaves the
+    // runtime blind during the usual gap between rounds.
+    oracleMaxAgeSeconds: z.number().int().min(60).max(7_200),
     validUntil: z.number().int().positive().nullable(),
   })
   .strict();
