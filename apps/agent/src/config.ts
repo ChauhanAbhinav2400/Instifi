@@ -7,6 +7,9 @@ import type { LogLevel } from "./log.ts";
 
 export type SignerSource = { provider: "env"; privateKey: Hex } | { provider: "keystore"; path: string };
 
+/** Public Hedera testnet mirror. Override with HCS_MIRROR_URL. */
+export const DEFAULT_HCS_MIRROR_URL = "https://testnet.mirrornode.hedera.com";
+
 export type AgentConfig = {
   apiUrl: string;
   /** Model used for smart decisions. Null means the deterministic guards decide alone. */
@@ -24,6 +27,12 @@ export type AgentConfig = {
   pollIntervalSeconds: number;
   logLevel: LogLevel;
   signer: SignerSource;
+  /** Hedera mirror node used by `--follow hcs`. */
+  hcsMirrorUrl: string;
+  /** Market event topic; null disables market following. */
+  hcsMarketTopicId: string | null;
+  /** Decision topic; null disables decision following. */
+  hcsDecisionsTopicId: string | null;
 };
 
 export type ConfigInput = {
@@ -50,6 +59,7 @@ export class ConfigError extends Error {
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const PRIVATE_KEY_RE = /^0x[0-9a-f]{64}$/i;
+const TOPIC_ID_RE = /^\d+\.\d+\.\d+$/;
 
 export function loadConfig(input: ConfigInput = {}): AgentConfig {
   const env = input.env ?? process.env;
@@ -71,6 +81,9 @@ export function loadConfig(input: ConfigInput = {}): AgentConfig {
     pollIntervalSeconds: optionalInteger(env.AGENT_POLL_INTERVAL_SECONDS, "AGENT_POLL_INTERVAL_SECONDS", 1, 3_600) ?? 15,
     logLevel: parseLogLevel(env.AGENT_LOG_LEVEL),
     signer: loadSignerSource(env, cwd),
+    hcsMirrorUrl: normalizeUrl(env.HCS_MIRROR_URL ?? DEFAULT_HCS_MIRROR_URL, "HCS_MIRROR_URL"),
+    hcsMarketTopicId: optionalTopicId(env.HCS_MARKET_TOPIC_ID, "HCS_MARKET_TOPIC_ID"),
+    hcsDecisionsTopicId: optionalTopicId(env.HCS_DECISIONS_TOPIC_ID, "HCS_DECISIONS_TOPIC_ID"),
   };
 }
 
@@ -199,6 +212,13 @@ function optionalAddress(value: string | undefined, name: string): Address | nul
   const trimmed = value.trim();
   if (!ADDRESS_RE.test(trimmed)) throw new ConfigError(`${name} must be a 20-byte hex address`);
   return trimmed.toLowerCase() as Address;
+}
+
+function optionalTopicId(value: string | undefined, name: string): string | null {
+  if (!value || value.trim().length === 0) return null;
+  const trimmed = value.trim();
+  if (!TOPIC_ID_RE.test(trimmed)) throw new ConfigError(`${name} must be a Hedera topic id like 0.0.12345`);
+  return trimmed;
 }
 
 function optionalInteger(value: string | number | undefined, name: string, min: number, max: number): number | null {

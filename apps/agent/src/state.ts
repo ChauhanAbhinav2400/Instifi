@@ -24,6 +24,8 @@ export type AgentState = {
   policyHash: Hex | null; onboarding: OnboardingState | null; requests: Record<string, RequestState>;
   outbox: OutboxEntry[]; actionTimes: number[]; stopped: { at: number; reason: string } | null;
   cursor: string | null; lastTickAt: number | null;
+  /** Last processed HCS sequence per topic id. Only advanced after a full page. */
+  hcsCursor: Record<string, string>;
 };
 export class StateError extends Error {
   readonly code: "journal_corrupt" | "journal_schema" | "journal_identity" | "journal_locked";
@@ -43,7 +45,7 @@ export function defaultState(identity: {
     schemaVersion: "instifi.agent.state.v1", chainId: identity.chainId ?? null,
     registry: identity.registry ?? null, runtime: identity.runtime, agentId: null, operator: null,
     vault: null, policyHash: null, onboarding: null, requests: {}, outbox: [], actionTimes: [],
-    stopped: null, cursor: null, lastTickAt: null,
+    stopped: null, cursor: null, lastTickAt: null, hcsCursor: {},
   };
 }
 export function loadState(
@@ -101,6 +103,7 @@ export function loadState(
     stopped: normalizeStopped(record.stopped),
     cursor: typeof record.cursor === "string" ? record.cursor : null,
     lastTickAt: optionalNumber(record.lastTickAt),
+    hcsCursor: normalizeHcsCursor(record.hcsCursor),
   };
 }
 export function saveState(path: string, state: AgentState): void {
@@ -341,6 +344,17 @@ function normalizeOutbox(value: unknown): OutboxEntry[] {
       attempts: optionalNumber(record.attempts) ?? 0,
       nextAt: optionalNumber(record.nextAt) ?? 0,
     });
+  }
+  return out;
+}
+function normalizeHcsCursor(value: unknown): Record<string, string> {
+  const record = asRecord(value);
+  if (!record) return {};
+  const out: Record<string, string> = {};
+  for (const [topicId, cursor] of Object.entries(record)) {
+    if (!/^\d+\.\d+\.\d+$/.test(topicId)) continue;
+    if (typeof cursor !== "string" || !/^\d+$/.test(cursor)) continue;
+    out[topicId] = cursor;
   }
   return out;
 }

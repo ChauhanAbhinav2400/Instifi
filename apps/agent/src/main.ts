@@ -16,6 +16,7 @@ import { DecisionPublisher } from "./decisions.ts";
 import { Logger } from "./log.ts";
 import { acquireStateLock, loadState, saveState, stateFilePath, type AgentState } from "./state.ts";
 import { runOnce, runWatch } from "./watch.ts";
+import { HcsFollower } from "./hcs-follow.ts";
 import type { Address, Policy } from "./types.ts";
 
 type Mode = "init" | "setup" | "join" | "watch" | "once" | "status" | "help";
@@ -32,6 +33,7 @@ type Args = {
   mode: Mode; json: boolean;
   inviteId?: string; policyPath?: string; runtimeConfigPath?: string; stateDir?: string; dir?: string;
   operator?: Address; vault?: Address; name?: string; description?: string; enableWatcher?: boolean;
+  follow?: "rest" | "hcs";
 };
 
 const USAGE = `instifi-agent
@@ -41,6 +43,7 @@ const USAGE = `instifi-agent
   manual | once           evaluate one pass over open requests
   watch                   run the opt-in outbound watcher loop
   status                  print local and remote status
+  --follow rest|hcs       trigger source for once/watch (default rest)
   --policy <file>         policy.json path (default .instifi/policy.json)
   --runtime-config <file> runtime.json path (default .instifi/runtime.json)
   --state-dir <dir>       journal directory (default .instifi/state)
@@ -49,6 +52,7 @@ Environment:
   INSTIFI_API_URL, INSTIFI_RPC_URL, INSTIFI_CHAIN_ID,
   INSTIFI_REGISTRY_ADDRESS, INSTIFI_MARKETPLACE_ADDRESS,
   SIGNER_PROVIDER=env|keystore, LENDER_AGENT_PRIVATE_KEY, LENDER_AGENT_KEYSTORE
+  HCS_MIRROR_URL, HCS_MARKET_TOPIC_ID, HCS_DECISIONS_TOPIC_ID (for --follow hcs)
 This reference runtime is outbound-only: it never serves inbound traffic and
 holds only the runtime key. The lender may substitute its own harness.`;
 
@@ -113,6 +117,7 @@ export function parseArgs(argv: string[]): Args {
       case "--name": args.name = value(); break;
       case "--description": args.description = value(); break;
       case "--enable-watcher": args.enableWatcher = true; break;
+      case "--follow": args.follow = parseFollow(value()); break;
       default: throw new ConfigError(`unknown argument: ${token}`);
     }
   }
@@ -245,6 +250,7 @@ async function runAgent(args: Args, env: Record<string, string | undefined>, mod
   const market = new MarketClient({ apiUrl: config.apiUrl, chainId, timeoutMs: config.httpTimeoutMs });
   const offers = new OffersClient({ account: signer.account(), marketplace, rpcUrl, chainId, logger });
   const publisher = new DecisionPublisher({ apiUrl: config.apiUrl, signer, timeoutMs: config.httpTimeoutMs, logger });
+  const follower = args.follow === "hcs" ? createHcsFollower(config, state, logger, path) : null;
   const release = acquireStateLock(path);
   try {
     const options = {
@@ -252,6 +258,7 @@ async function runAgent(args: Args, env: Record<string, string | undefined>, mod
       agentId: state.agentId as string,
       runtime,
       logger,
+      hcs: follower,
       save: (next: AgentState) => saveState(path, next),
     };
     if (mode === "once") {
@@ -300,6 +307,7 @@ async function runStatus(args: Args, env: Record<string, string | undefined>): P
     chainId: health?.chainId ?? config.chainId ?? null,
     state: {
       path, agentId: state.agentId, policyHash: state.policyHash, cursor: state.cursor, stopped: state.stopped,
+      hcsCursor: state.hcsCursor,
       pendingRequests: Object.values(state.requests).filter(
         (request) => request.intent?.status === "PENDING" || request.intent?.status === "RECONCILE",
       ).length,
@@ -412,6 +420,31 @@ function parseTimeout(value: string | undefined): number | undefined {
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new ConfigError("AGENT_ONBOARD_TIMEOUT_MS must be a positive integer");
   return parsed;
+}
+
+function parseFollow(value: string): "rest" | "hcs" {
+  if (value === "rest" || value === "hcs") return value;
+  throw new ConfigError("--follow must be rest or hcs");
+}
+
+function createHcsFollower(
+  config: AgentConfig,
+  state: AgentState,
+  logger: Logger,
+  path: string,
+): HcsFollower {
+  if (!config.hcsMarketTopicId && !config.hcsDecisionsTopicId) {
+    throw new ConfigError("--follow hcs requires HCS_MARKET_TOPIC_ID or HCS_DECISIONS_TOPIC_ID");
+  }
+  return new HcsFollower({
+    mirrorUrl: config.hcsMirrorUrl,
+    marketTopicId: config.hcsMarketTopicId,
+    decisionsTopicId: config.hcsDecisionsTopicId,
+    state,
+    logger,
+    timeoutMs: config.httpTimeoutMs,
+    save: (next) => saveState(path, next),
+  });
 }
 
 function ask(rl: ReturnType<typeof createInterface>, question: string, fallback: string): Promise<string> {

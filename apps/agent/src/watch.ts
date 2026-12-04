@@ -14,6 +14,7 @@ import {
 } from "./state.ts";
 import type { Signer } from "./signer.ts";
 import type { MarketClient } from "./market.ts";
+import type { HcsFollower } from "./hcs-follow.ts";
 import type { Address, EngineDecision, Hex, OfferView, OracleView, Policy, RequestTerms } from "./types.ts";
 import type { Logger } from "./log.ts";
 
@@ -118,10 +119,12 @@ export type RunOnceOptions = {
   chain: ChainReader; offers: OfferSubmitter; publisher: DecisionPublisher; agentId: string;
   runtime: Address; logger: Logger; now?: () => number; maxActionsPerHour?: number;
   save?: (state: AgentState) => void;
+  /** When set (`--follow hcs`), topics are polled before the REST tick. */
+  hcs?: HcsFollower | null;
 };
 
 export type TickResult = {
-  kind: "tick" | "stopped" | "degraded"; stopReason?: string;
+  kind: "tick" | "idle" | "stopped" | "degraded"; stopReason?: string;
   evaluated: number; acted: number; abstained: number; duplicates: number; failures: number;
 };
 
@@ -136,8 +139,24 @@ export async function runOnce(options: RunOnceOptions): Promise<TickResult> {
     options.logger.warn("watch.stop", { reason: stopped });
     return { kind: "stopped", stopReason: stopped, ...empty };
   }
+  // `--follow hcs`: consensus messages are the trigger. With nothing new, the
+  // loop skips the market REST tick but still recovers pending receipts and
+  // drains the decision outbox, so a crash is not stranded until the next event.
+  let idle = false;
+  if (options.hcs) {
+    const followed = await options.hcs.poll();
+    options.logger.info("watch.hcs", {
+      activity: followed.activity,
+      marketEvents: followed.marketEvents,
+      decisionsVerified: followed.decisionsVerified,
+      decisionsRejected: followed.decisionsRejected,
+      decisionsIgnored: followed.decisionsIgnored,
+    });
+    idle = !followed.activity;
+  }
   await reconcilePending(options);
   await flushOutbox(options);
+  if (idle) return { kind: "idle", ...empty };
   const page = await options.market.listOpenRequests(options.state.cursor);
   let evaluated = 0;
   let acted = 0;
