@@ -1,0 +1,51 @@
+name: instifi
+
+# Production stack when PostgreSQL already runs on the shared `ai-net` network.
+# There is no postgres service here: point DATABASE_URL at the existing
+# container's network alias instead of `postgres`.
+#
+# The migration service is still required on every start; it is idempotent and
+# takes a session advisory lock, so concurrent starts are safe.
+
+services:
+  migrate:
+    image: ${INSTIFI_API_IMAGE:-ghcr.io/chauhanabhinav2400/instifi-api:latest}
+    command: ["pnpm", "db:migrate"]
+    restart: "no"
+    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+    networks:
+      - ai-net
+
+  api:
+    image: ${INSTIFI_API_IMAGE:-ghcr.io/chauhanabhinav2400/instifi-api:latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: "4100"
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+    ports:
+      - "${API_PUBLISH_PORT:-8585}:4100"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - ai-net
+
+  web:
+    image: ${INSTIFI_WEB_IMAGE:-ghcr.io/chauhanabhinav2400/instifi-web:latest}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PUBLISH_PORT:-8686}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - ai-net
+
+networks:
+  ai-net:
+    external: true

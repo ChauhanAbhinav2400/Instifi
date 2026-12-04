@@ -132,8 +132,17 @@ The API is also published directly on `http://localhost:4100` for debugging.
 `docker compose down` stops the stack and keeps the database volume;
 `docker compose down -v` deletes it.
 
+### Deploy to a VPS
+
+`deploy/compose.vps.yaml` pulls the API and web images from GHCR, adds Postgres
+and a one-shot migration, and expects the shared `ai-net` network. Start from
+`deploy/env.vps.example`; [deploy/VPS.md](deploy/VPS.md) lists the required
+values, the GHCR login, health checks and the update/rollback steps.
+
+Compose reads `.env` from the repository root. It is gitignored, so every clone
 Compose reads `.env` from the repository root. It is gitignored, so every clone
 must create it; no key or password is committed. Without the faucet/HTS/HCS
+keys the affected endpoints fail closed rather than inventing transactions.
 keys the affected endpoints fail closed rather than inventing transactions.
 
 | Variable | Default | Purpose |
