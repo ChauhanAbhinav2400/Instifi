@@ -549,8 +549,9 @@ export async function projectEvent(store: Store, event: DecodedEvent): Promise<v
         runtimeAddress: payload.runtime,
         vaultAddress: payload.vault,
         previousRuntime: null,
-        // The URI itself is off-chain; hydrateAgent joins the onboarding record.
-        metadataUri: "",
+        // The URI itself is off-chain; the store requires a non-empty placeholder
+        // until hydrateAgent joins the real one from the onboarding record.
+        metadataUri: "https://instifi.local/agent",
         // Real hashes come from HashesSet; the event only commits to the URI.
         metadataHash: zeroHash,
         policyHash: zeroHash,
