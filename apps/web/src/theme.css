@@ -69,25 +69,28 @@
 
 :root[data-theme="dark"] {
   --color-bg: var(--ink);
-  --color-surface: #262222;
-  --color-surface-muted: #322d2d;
-  --color-surface-raised: #262222;
-  --color-fg: var(--cream);
-  --color-fg-muted: #c9beb4;
-  --color-fg-subtle: #c9beb4;
-  --color-border: var(--cream);
-  --color-border-strong: var(--cream);
+  --color-surface: #202020;
+  --color-surface-muted: #262626;
+  --color-surface-raised: #202020;
+  --color-fg: #ffffff;
+  --color-fg-muted: #b2b2b2;
+  --color-fg-subtle: #9a9a9a;
+  --color-border: #3a3a3a;
+  --color-border-strong: #4d4d4d;
   --color-accent: var(--primary);
   --color-accent-fg: var(--on-primary);
-  --color-accent-soft: #4a3a2a;
-  --color-success: var(--yellow);
-  --color-success-soft: #3a3220;
+  --color-accent-soft: rgba(62, 207, 142, 0.14);
+  --color-success: var(--primary-soft);
+  --color-success-soft: rgba(62, 207, 142, 0.14);
   --color-warning: var(--amber);
-  --color-warning-soft: #4a3520;
-  --color-danger: var(--red);
-  --color-danger-soft: #4a201c;
-  --color-info: var(--sunshine);
-  --color-info-soft: #4a3a20;
+  --color-warning-soft: rgba(255, 219, 19, 0.14);
+  --color-danger: #ff4d85;
+  --color-danger-soft: rgba(226, 0, 90, 0.18);
+  --color-info: var(--primary-soft);
+  --color-info-soft: rgba(62, 207, 142, 0.14);
+  /* Blockwork offset shadows need a visible edge on night surfaces. */
+  --shadow-md: 4px 4px 0 #000000;
+  --shadow-lg: 8px 8px 0 #000000;
   color-scheme: dark;
 }
 
