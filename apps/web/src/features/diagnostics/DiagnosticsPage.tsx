@@ -13,7 +13,9 @@ import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 export default function DiagnosticsPage() {
   const config = useAppConfig();
   const diagnostics = useApiQuery<Diagnostics>("/api/diagnostics", { interval: 15_000 });
-  const health = useApiQuery<Health>("/api/health", { interval: 15_000 });
+  // The shell already polls health every 15s; reuse that observer instead of
+  // scheduling a second timer for the same key on this page.
+  const health = useApiQuery<Health>("/api/health");
   const [copied, setCopied] = useState(false);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
 
@@ -21,7 +23,6 @@ export default function DiagnosticsPage() {
 
   const rerun = () => {
     invalidate(["/api/diagnostics", "/api/health", "/api/oracle"]);
-    diagnostics.refetch();
     setCheckedAt(Date.now());
   };
 

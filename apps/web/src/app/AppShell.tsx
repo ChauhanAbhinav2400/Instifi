@@ -5,10 +5,11 @@ import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { HealthBanner, WalletDialog } from "./WalletDialog.tsx";
 import { useWallet } from "../wallet/WalletProvider.tsx";
 import { useApiQuery, invalidate } from "../api/query.ts";
+import { usePendingApprovals } from "../api/onboarding.ts";
 import { useBalances } from "../api/balances.ts";
 import { useProjectionStream } from "../api/stream.ts";
 import { api, errorCopy, isApiError } from "../api/client.ts";
-import type { Balances, Health, OnboardingRecord } from "../api/types.ts";
+import type { Balances, Health } from "../api/types.ts";
 import { formatToken, shortAddress } from "../api/format.ts";
 import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -55,10 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const stream = useProjectionStream();
 
   const health = useApiQuery<Health>("/api/health", { interval: 15_000 });
-  const pending = useApiQuery<{ items: OnboardingRecord[] }>(
-    wallet.account ? `/api/agents/onboard?operator=${wallet.account}&status=CONSENTED` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
-  );
+  const pending = usePendingApprovals(wallet.account);
   const balances = useBalances(wallet.account);
 
   const pendingCount = pending.data?.items?.length ?? 0;

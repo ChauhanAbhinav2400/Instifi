@@ -58,7 +58,10 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  if (query.error || !query.data) {
+  // A background refresh failure must not tear down an already-loaded shell:
+  // unmounting would abort every in-flight query and force a full refetch when
+  // the operator retries. Only a boot with no config is fatal.
+  if (!query.data) {
     const limited = isApiError(query.error, "rate_limited");
     return (
       <div className="boot-screen">
