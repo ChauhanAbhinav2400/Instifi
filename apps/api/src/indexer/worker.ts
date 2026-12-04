@@ -94,6 +94,32 @@ export async function ingestEventBatch(
   });
 }
 
+const PROJECTION_KINDS: Record<string, string[]> = {
+  RequestCreated: ["market"],
+  RequestStatusChanged: ["market"],
+  OfferSubmitted: ["market"],
+  OfferReplaced: ["market"],
+  OfferStatusChanged: ["market"],
+  OfferAccepted: ["market", "loans"],
+  LoanCreated: ["loans", "market"],
+  LoanStatusChanged: ["loans"],
+  InstallmentPaid: ["loans"],
+  LoanLiquidated: ["loans", "market"],
+  AgentRegistered: ["agents"],
+  AgentStatusChanged: ["agents"],
+  RuntimeRotated: ["agents"],
+  AgentProfileUpdated: ["agents"],
+  HashesSet: ["agents"],
+};
+
+function projectionKinds(events: DecodedEvent[]): string[] {
+  const kinds = new Set<string>();
+  for (const event of events) {
+    for (const kind of PROJECTION_KINDS[event.eventName] ?? []) kinds.add(kind);
+  }
+  return [...kinds];
+}
+
 export interface IndexResult {
   skipped: boolean;
   from: string | null;
@@ -289,6 +315,10 @@ export function startEventIndexer(
         to: String(range.to),
         marketTopicId: ctx.config.topics?.market ?? null,
       });
+
+      // Push the change to every open console instead of waiting for its poll.
+      const kinds = projectionKinds(events);
+      if (kinds.length > 0) ctx.events.publish("projection", { kinds });
 
       status.lastRunAt = now();
       status.lastError = null;

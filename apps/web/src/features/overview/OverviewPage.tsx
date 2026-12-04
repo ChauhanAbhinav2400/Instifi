@@ -234,8 +234,10 @@ export default function OverviewPage() {
                 <span className="cluster">
                   {message.verified ? (
                     <Badge tone="success">Verified</Badge>
-                  ) : (
+                  ) : message.kind === "decision.recorded" ? (
                     <Badge tone="warning">Awaiting consensus</Badge>
+                  ) : (
+                    <Badge tone="neutral">On chain</Badge>
                   )}
                   <span className="muted">{formatDateTime(message.consensusTimestamp)}</span>
                 </span>

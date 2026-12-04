@@ -4,8 +4,8 @@ import { invalidate } from "./query.ts";
 import type { ProjectionEvent, ProjectionKind } from "./types.ts";
 
 const FAMILIES: Record<ProjectionKind, string[]> = {
-  market: ["/api/market", "/api/offers", "/api/loans"],
-  loans: ["/api/loans", "/api/liquidation", "/api/market", "/api/agents"],
+  market: ["/api/market", "/api/offers", "/api/loans", "/api/hcs"],
+  loans: ["/api/loans", "/api/liquidation", "/api/market", "/api/agents", "/api/hcs"],
   agents: ["/api/agents", "/api/fleet"],
   onboarding: ["/api/agents/onboard", "/api/fleet"],
   decisions: ["/api/decisions", "/api/hcs"],
@@ -97,9 +97,14 @@ export function useProjectionStream(): { paused: boolean; reconnectAt: number | 
 
       eventSource.addEventListener("projection", (event) => {
         try {
-          const parsed = JSON.parse((event as MessageEvent<string>).data) as ProjectionEvent;
-          if (!parsed || !Array.isArray(parsed.kinds)) return;
-          for (const kind of parsed.kinds) invalidateKind(kind);
+          // The hub wraps every payload as {type, seq, data}; the kinds live in
+          // data.kinds, not at the top level.
+          const frame = JSON.parse((event as MessageEvent<string>).data) as {
+            data?: { kinds?: ProjectionEvent["kinds"] };
+          };
+          const kinds = frame?.data?.kinds;
+          if (!Array.isArray(kinds)) return;
+          for (const kind of kinds) invalidateKind(kind);
         } catch (error) {
           console.warn("Ignoring malformed projection event", (event as MessageEvent<string>).lastEventId, error);
         }
