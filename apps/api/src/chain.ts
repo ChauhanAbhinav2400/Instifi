@@ -728,13 +728,14 @@ class ViemChain implements ChainReads {
 }
 
 /**
- * Short read-through cache in front of the chain.
+ * Read-through cache in front of the chain.
  *
  * The console polls agents, oracle, balances and health every few seconds, and
  * each of those reads several contracts. A public Hedera RPC answers 429 long
  * before that is sustainable, and a throttled read used to hold the request for
- * its whole timeout. Four seconds collapses the polling into one RPC round-trip
- * per key, and concurrent callers share the in-flight promise.
+ * its whole timeout. Entries stay fresh for 10 seconds; after that the expired
+ * value is returned immediately and refreshed in the background, so a poll never
+ * waits on the RPC and concurrent callers share one in-flight request per key.
  */
 const CACHED_READS = new Set<string>([
   "blockNumber", "chainId", "counts", "oracle", "getAgent", "getRequest", "getOffer",
@@ -744,9 +745,19 @@ const CACHED_READS = new Set<string>([
   "maxPrincipal", "loanInterval", "loanGrace", "liquidationThresholdBps",
 ]);
 
+/**
+ * Reads whose answer only changes on redeploy. They are refreshed rarely so the
+ * per-poll budget goes to balances, agents and the oracle instead.
+ */
+const STATIC_READS = new Set<string>([
+  "chainId", "maxLtvBps", "minPrincipal", "maxPrincipal", "loanInterval",
+  "loanGrace", "liquidationThresholdBps", "counts",
+]);
+
 function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
   const cache = new Map<string, { value: Promise<unknown>; at: number }>();
   const lastGood = new Map<string, unknown>();
+  const refreshing = new Map<string, Promise<unknown>>();
   let blockedUntil = 0;
   let cooldownMs = 30_000;
 
@@ -770,26 +781,48 @@ function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
           return Promise.reject(new Error("rpc_rate_limited"));
         }
 
-        const hit = cache.get(key);
-        if (hit && now - hit.at < ttlMs) return hit.value;
+        const readName = property;
+        const ttl = STATIC_READS.has(readName) ? 60_000 : ttlMs;
 
-        const call = (async () => {
-          try {
-            const result = await (value as (...inner: unknown[]) => Promise<unknown>).apply(target, args);
-            lastGood.set(key, result);
-            cooldownMs = 30_000;
-            return result;
-          } catch (error) {
-            cache.delete(key);
-            if (isRateLimit(error)) {
-              blockedUntil = Date.now() + cooldownMs;
-              cooldownMs = Math.min(cooldownMs * 2, 120_000);
+        const hit = cache.get(key);
+        if (hit && now - hit.at < ttl) return hit.value;
+
+        // One refresh per key at a time: a burst of pollers shares one RPC call
+        // instead of queueing a request each.
+        const refresh = () => {
+          const pending = refreshing.get(key);
+          if (pending) return pending;
+          const call = (async () => {
+            try {
+              const result = await (value as (...inner: unknown[]) => Promise<unknown>).apply(target, args);
+              lastGood.set(key, result);
+              cooldownMs = 30_000;
+              cache.set(key, { value: Promise.resolve(result), at: Date.now() });
+              return result;
+            } catch (error) {
+              cache.delete(key);
+              if (isRateLimit(error)) {
+                blockedUntil = Date.now() + cooldownMs;
+                cooldownMs = Math.min(cooldownMs * 2, 120_000);
+              }
+              throw error;
+            } finally {
+              refreshing.delete(key);
             }
-            throw error;
-          }
-        })();
-        cache.set(key, { value: call, at: now });
-        return call;
+          })();
+          refreshing.set(key, call);
+          return call;
+        };
+
+        // Stale-while-revalidate: an expired entry is answered immediately and
+        // refreshed behind the response. A five-second poll used to block for the
+        // whole RPC round-trip every single time, which is what felt slow.
+        if (lastGood.has(key)) {
+          void refresh().catch(() => undefined);
+          return Promise.resolve(lastGood.get(key));
+        }
+
+        return refresh();
       };
     },
   }) as ChainReads;
@@ -831,5 +864,5 @@ export function createChain(config: ApiConfig): ChainReads {
     // Fail fast: a public RPC that answers 429 must not hold a request for 15s.
     transport: http(config.rpcUrl, { timeout: 5_000, retryCount: 0 }),
   }) as PublicClient;
-  return cachedChain(new ViemChain(client, config.contracts, config.oracle), 4_000);
+  return cachedChain(new ViemChain(client, config.contracts, config.oracle), 10_000);
 }
