@@ -727,6 +727,45 @@ class ViemChain implements ChainReads {
   }
 }
 
+/**
+ * Short read-through cache in front of the chain.
+ *
+ * The console polls agents, oracle, balances and health every few seconds, and
+ * each of those reads several contracts. A public Hedera RPC answers 429 long
+ * before that is sustainable, and a throttled read used to hold the request for
+ * its whole timeout. Four seconds collapses the polling into one RPC round-trip
+ * per key, and concurrent callers share the in-flight promise.
+ */
+const CACHED_READS = new Set<string>([
+  "blockNumber", "chainId", "counts", "oracle", "getAgent", "getRequest", "getOffer",
+  "getLoan", "getSchedule", "requestTermsHash", "offerTermsHash", "loanHealth",
+  "nextDue", "amountDue", "outstanding", "isEligible", "agentIdOfWallet",
+  "vaultAccounting", "balanceOf", "allowance", "maxLtvBps", "minPrincipal",
+  "maxPrincipal", "loanInterval", "loanGrace", "liquidationThresholdBps",
+]);
+
+function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
+  const cache = new Map<string, { value: Promise<unknown>; at: number }>();
+  return new Proxy(inner, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver);
+      if (typeof property !== "string" || !CACHED_READS.has(property) || typeof value !== "function") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return (...args: unknown[]) => {
+        const key = `${property}:${JSON.stringify(args)}`;
+        const now = Date.now();
+        const hit = cache.get(key);
+        if (hit && now - hit.at < ttlMs) return hit.value;
+        const call = (value as (...inner: unknown[]) => Promise<unknown>).apply(target, args);
+        cache.set(key, { value: call, at: now });
+        call.catch(() => cache.delete(key));
+        return call;
+      };
+    },
+  }) as ChainReads;
+}
+
 function normalizeTuple(value: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
@@ -760,7 +799,8 @@ export function createChain(config: ApiConfig): ChainReads {
   });
   const client = createPublicClient({
     chain,
-    transport: http(config.rpcUrl, { timeout: 15_000, retryCount: 1 }),
+    // Fail fast: a public RPC that answers 429 must not hold a request for 15s.
+    transport: http(config.rpcUrl, { timeout: 5_000, retryCount: 0 }),
   }) as PublicClient;
-  return new ViemChain(client, config.contracts, config.oracle);
+  return cachedChain(new ViemChain(client, config.contracts, config.oracle), 4_000);
 }
