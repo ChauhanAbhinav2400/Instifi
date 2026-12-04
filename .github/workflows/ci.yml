@@ -6,14 +6,15 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Two merges in a row must both finish; a superseded PR push should not.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
-  DATABASE_URL: postgres://instifi:instifi@127.0.0.1:5432/instifi
+  DATABASE_URL: postgres://instifi:instifi@127.0.0.1:5432/instifi_test
 
 jobs:
   build:
@@ -27,11 +28,11 @@ jobs:
         env:
           POSTGRES_USER: instifi
           POSTGRES_PASSWORD: instifi
-          POSTGRES_DB: instifi
+          POSTGRES_DB: instifi_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U instifi -d instifi"
+          --health-cmd "pg_isready -U instifi -d instifi_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
