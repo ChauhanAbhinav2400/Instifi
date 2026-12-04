@@ -553,8 +553,8 @@ code {
   padding: 3px 8px;
   border: 2px solid var(--ink);
   border-radius: 0;
-  background: var(--amber);
-  color: var(--on-yellow);
+  background: var(--cream);
+  color: var(--ink);
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
@@ -583,7 +583,7 @@ code {
 }
 
 .panel-warning {
-  background: var(--amber);
+  background: var(--cream);
   border-color: var(--ink);
 }
 
@@ -1112,8 +1112,9 @@ code {
 }
 
 .badge-warning {
-  background: var(--amber);
-  color: var(--on-yellow);
+  background: var(--cream);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
 }
 
 .badge-danger {
@@ -1147,9 +1148,9 @@ code {
 .network-banner,
 .health-warning,
 .hcs-warning {
-  background: var(--amber);
+  background: var(--cream);
   border-color: var(--color-border);
-  color: var(--on-yellow);
+  color: var(--ink);
 }
 
 .alert-info {
@@ -1181,8 +1182,9 @@ code {
 }
 
 .identity-warning {
-  background: var(--amber);
-  color: var(--on-yellow);
+  background: var(--cream);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
 }
 
 .identity-danger {
@@ -1221,8 +1223,8 @@ code {
 .inline-error {
   border: 2px solid var(--color-border);
   border-radius: 0;
-  background: var(--amber);
-  color: var(--on-yellow);
+  background: var(--cream);
+  color: var(--ink);
   padding: 10px 14px;
   font-size: 11px;
 }
@@ -2181,8 +2183,9 @@ code {
 }
 
 .toast-warning {
-  background: var(--amber);
-  color: var(--on-yellow);
+  background: var(--cream);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
 }
 
 .toast-message {
@@ -3130,7 +3133,7 @@ a.hero-tile:hover {
   margin-top: auto;
   padding: 6px 8px;
   border: 1px solid var(--cream);
-  background: #120f0f;
+  background: #111111;
   color: var(--primary-soft);
   font-family: var(--mono);
   font-size: 10px;
