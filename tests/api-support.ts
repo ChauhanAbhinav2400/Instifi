@@ -114,6 +114,14 @@ export class FakeChain implements ChainReads {
   async nativeBalance(account: `0x${string}`): Promise<string | null> {
     return "1000000000000000000";
   }
+  async counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null> {
+    return {
+      agents: this.agents.size,
+      requests: this.requests.size,
+      offers: this.offers.size,
+      loans: this.loans.size,
+    };
+  }
   async getRequest(requestId: string): Promise<Record<string, unknown> | null> {
     return this.requests.get(requestId) ?? null;
   }
