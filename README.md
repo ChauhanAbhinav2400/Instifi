@@ -111,6 +111,21 @@ pnpm build
 cd contracts && forge test
 ```
 
+## Lender onboarding
+
+A fleet invite needs three things in order: an operator vault, a runtime address
+and a policy. The console reads the vault from `LenderVaultFactory.vaultsOf` and
+can create the first one, so the flow is no longer blocked by needing an agent to
+get a vault.
+
+- `GET /agent-skill.md` serves the integration guide that the setup prompt and the
+  invite response link to.
+- The policy is one strict shape (`instifi.lender.policy.v1`). The API rejects a
+  wrong shape with `422 invalid_policy` before the operator signs, instead of
+  letting the runtime fail later with `policy_hash_mismatch`.
+- Registration metadata is served over HTTPS. A loopback HTTP base is accepted
+  only when the deployment itself is loopback, which is what the local demo uses.
+
 ## HCS event log
 
 Hedera Consensus Service is part of the runtime, not a side channel. Every
