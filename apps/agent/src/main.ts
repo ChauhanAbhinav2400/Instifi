@@ -8,6 +8,7 @@ import {
 } from "./config.ts";
 import { parsePolicy, policyHash } from "./policy.ts";
 import { createSigner, SignerError } from "./signer.ts";
+import { scaffoldRuntime } from "./scaffold.ts";
 import { onboardOnce, OnboardingError, type OnboardResult } from "./onboarding.ts";
 import { ChainReader, ChainError, ForbiddenMethodError, OffersClient } from "./execute.ts";
 import { MarketClient } from "./market.ts";
@@ -17,7 +18,7 @@ import { acquireStateLock, loadState, saveState, stateFilePath, type AgentState 
 import { runOnce, runWatch } from "./watch.ts";
 import type { Address, Policy } from "./types.ts";
 
-type Mode = "setup" | "join" | "watch" | "once" | "status" | "help";
+type Mode = "init" | "setup" | "join" | "watch" | "once" | "status" | "help";
 
 class GuardError extends Error {
   readonly code = "GUARD";
@@ -29,19 +30,20 @@ class GuardError extends Error {
 
 type Args = {
   mode: Mode; json: boolean;
-  inviteId?: string; policyPath?: string; runtimeConfigPath?: string; stateDir?: string;
+  inviteId?: string; policyPath?: string; runtimeConfigPath?: string; stateDir?: string; dir?: string;
   operator?: Address; vault?: Address; name?: string; description?: string; enableWatcher?: boolean;
 };
 
 const USAGE = `instifi-agent
+  init                    create .instifi with a runtime key and state dir
   setup                   create or validate a policy and print setup values
   onboard <inviteId>      join an invite, consent, and poll to REGISTERED
   manual | once           evaluate one pass over open requests
   watch                   run the opt-in outbound watcher loop
   status                  print local and remote status
-  --policy <file>         policy.json path (default ./policy.json)
-  --runtime-config <file> runtime.json path
-  --state-dir <dir>       journal directory (default .runtime)
+  --policy <file>         policy.json path (default .instifi/policy.json)
+  --runtime-config <file> runtime.json path (default .instifi/runtime.json)
+  --state-dir <dir>       journal directory (default .instifi/state)
   --json                  print the result as JSON
 Environment:
   INSTIFI_API_URL, INSTIFI_RPC_URL, INSTIFI_CHAIN_ID,
@@ -51,6 +53,7 @@ This reference runtime is outbound-only: it never serves inbound traffic and
 holds only the runtime key. The lender may substitute its own harness.`;
 
 const MODES: Record<string, Mode> = {
+  init: "init", "--init": "init",
   setup: "setup", "--setup": "setup",
   watch: "watch", "--watch": "watch",
   once: "once", manual: "once", "--once": "once",
@@ -70,6 +73,7 @@ export async function main(argv: string[], env = process.env): Promise<number> {
   }
   try {
     switch (args.mode) {
+      case "init": return runInit(args);
       case "setup": return await runSetup(args, env);
       case "join": return await runJoin(args, env);
       case "once": return await runAgent(args, env, "once");
@@ -103,6 +107,7 @@ export function parseArgs(argv: string[]): Args {
       case "--policy": args.policyPath = value(); break;
       case "--runtime-config": args.runtimeConfigPath = value(); break;
       case "--state-dir": args.stateDir = value(); break;
+      case "--dir": args.dir = value(); break;
       case "--operator": args.operator = value() as Address; break;
       case "--vault": args.vault = value() as Address; break;
       case "--name": args.name = value(); break;
@@ -122,6 +127,24 @@ const cfg = (args: Args, env: Record<string, string | undefined>): AgentConfig =
   runtimeConfigPath: args.runtimeConfigPath,
   stateDir: args.stateDir,
 });
+
+function runInit(args: Args): number {
+  const scaffold = scaffoldRuntime({ dir: args.dir });
+  print({
+    runtime: scaffold.address,
+    dir: scaffold.dir,
+    key: scaffold.keyPath,
+    policy: scaffold.policyPath,
+    stateDir: scaffold.stateDir,
+    runtimeConfig: scaffold.runtimeConfigPath,
+    createdKey: scaffold.createdKey,
+    next: [
+      "write the agreed policy to the policy path",
+      "create the invite in the console, then run `pnpm agent onboard <inviteId>`",
+    ],
+  });
+  return 0;
+}
 
 async function runSetup(args: Args, env: Record<string, string | undefined>): Promise<number> {
   const config = cfg(args, env);

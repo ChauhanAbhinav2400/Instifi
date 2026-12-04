@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { Address, Hex } from "./types.ts";
@@ -59,9 +59,9 @@ export function loadConfig(input: ConfigInput = {}): AgentConfig {
     registry: optionalAddress(input.registry ?? env.INSTIFI_REGISTRY_ADDRESS ?? env.REGISTRY_ADDRESS, "INSTIFI_REGISTRY_ADDRESS"),
     marketplace: optionalAddress(input.marketplace ?? env.INSTIFI_MARKETPLACE_ADDRESS ?? env.MARKETPLACE_ADDRESS, "INSTIFI_MARKETPLACE_ADDRESS"),
     oracle: optionalAddress(input.oracle ?? env.INSTIFI_ORACLE_ADDRESS ?? env.ORACLE_ADDRESS, "INSTIFI_ORACLE_ADDRESS"),
-    stateDir: resolvePath(input.stateDir ?? env.AGENT_STATE_DIR ?? ".runtime", cwd),
-    policyPath: resolvePath(input.policyPath ?? env.AGENT_POLICY_PATH ?? "./policy.json", cwd),
-    runtimeConfigPath: resolvePath(input.runtimeConfigPath ?? env.AGENT_RUNTIME_CONFIG ?? "./runtime.json", cwd),
+    stateDir: resolvePath(input.stateDir ?? env.AGENT_STATE_DIR ?? ".instifi/state", cwd),
+    policyPath: resolvePath(input.policyPath ?? env.AGENT_POLICY_PATH ?? ".instifi/policy.json", cwd),
+    runtimeConfigPath: resolvePath(input.runtimeConfigPath ?? env.AGENT_RUNTIME_CONFIG ?? ".instifi/runtime.json", cwd),
     httpTimeoutMs: optionalInteger(env.AGENT_HTTP_TIMEOUT_MS, "AGENT_HTTP_TIMEOUT_MS", 500, 120_000) ?? 8_000,
     maxActionsPerHour: optionalInteger(env.AGENT_MAX_ACTIONS_PER_HOUR, "AGENT_MAX_ACTIONS_PER_HOUR", 1, 10_000) ?? 30,
     pollIntervalSeconds: optionalInteger(env.AGENT_POLL_INTERVAL_SECONDS, "AGENT_POLL_INTERVAL_SECONDS", 1, 3_600) ?? 15,
@@ -86,7 +86,12 @@ function loadSignerSource(env: Record<string, string | undefined>, cwd: string):
   if (provider) throw new ConfigError(`unsupported SIGNER_PROVIDER "${provider}"`);
   if (envKey) return { provider: "env", privateKey: parsePrivateKey(envKey) };
   if (filePath) return { provider: "keystore", path: readKeyFilePath(filePath, cwd) };
-  throw new ConfigError("no runtime key configured; set LENDER_AGENT_PRIVATE_KEY or LENDER_AGENT_KEYSTORE");
+  // The standard workspace, written by `agent init`.
+  const scaffoldKey = resolvePath(".instifi/runtime.key", cwd);
+  if (existsSync(scaffoldKey)) return { provider: "keystore", path: readKeyFilePath(scaffoldKey, cwd) };
+  throw new ConfigError(
+    "no runtime key configured; run `pnpm agent init` or set LENDER_AGENT_PRIVATE_KEY / LENDER_AGENT_KEYSTORE",
+  );
 }
 
 export function readKeyFile(path: string, cwd = process.cwd()): Hex {

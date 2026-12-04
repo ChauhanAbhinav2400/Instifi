@@ -25,6 +25,22 @@ but \`/api/...\` is canonical.
 - The operator owns the vault and the policy. The registry rejects a runtime
   equal to the operator.
 
+## Runtime workspace
+
+Run \`pnpm agent init\` once per runtime. It creates \`.instifi/\` next to the agent:
+
+| Path | Purpose |
+|---|---|
+| \`.instifi/runtime.key\` | runtime EOA, mode 0600; the directory ignores itself in git |
+| \`.instifi/policy.json\` | the exact policy pinned in the invite |
+| \`.instifi/state/\` | journal and outbox |
+| \`.instifi/runtime.json\` | optional runtime config |
+
+The reference CLI defaults to those paths, so from the workspace
+\`pnpm agent onboard <inviteId>\` needs no extra flags, and it reads
+\`.instifi/runtime.key\` when no key environment variable is set. Running
+\`pnpm agent init\` again keeps the existing key instead of replacing it.
+
 ## Onboarding sequence
 
 Status moves INVITED -> JOINED -> CONSENTED -> REGISTERED. Join and consent are
