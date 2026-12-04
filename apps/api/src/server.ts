@@ -10,6 +10,7 @@ import { createFaucet, type Faucet } from "./faucet.ts";
 import { openStore, type Store } from "./db/index.ts";
 import { startHcsWorkers, type HcsWorkers } from "./hcs/worker.ts";
 import { startChainSync, type ChainSync } from "./sync.ts";
+import { startEventIndexer, type EventIndexer } from "./indexer/worker.ts";
 import { IdempotencyStore } from "./idempotency.ts";
 import { SseHub } from "./events.ts";
 import type { ServiceContext } from "./service.ts";
@@ -43,6 +44,8 @@ export interface BuildOptions {
   hcsWorkers?: boolean;
   /** Hydrate projection tables from chain. Defaults to on outside tests. */
   chainSync?: boolean;
+  /** Project contract logs. Defaults to on outside tests when a deployment block exists. */
+  eventIndexer?: boolean;
 }
 
 export interface BuiltApi {
@@ -88,6 +91,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     dataStore,
     hcs: hcsWorkers,
     chainSync: null,
+    eventIndexer: null,
     events,
     idempotency,
     now,
@@ -225,6 +229,15 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     chain.available && (options.chainSync ?? !isTest) ? startChainSync(ctx) : null;
   ctx.chainSync = chainSync;
 
+  const eventIndexer: EventIndexer | null =
+    dataStore &&
+    chain.available &&
+    config.deploymentBlock &&
+    (options.eventIndexer ?? !isTest)
+      ? startEventIndexer(ctx)
+      : null;
+  ctx.eventIndexer = eventIndexer;
+
   const startedAt = Date.now();
 
   return {
@@ -237,6 +250,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
       return `http://${host}:${port}`;
     },
     async close(): Promise<void> {
+      eventIndexer?.stop();
       chainSync?.stop();
       await hcsWorkers?.stop();
       await app.close();

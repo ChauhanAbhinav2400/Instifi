@@ -129,12 +129,17 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
           blockNumber: rpcBlock,
           latencyMs: rpcLatency,
         },
-        indexer: {
-          status: ctx.chainSync?.status().lastError ? "degraded" : "ok",
-          cursor: rpcBlock ?? "0",
-          lagBlocks: 0,
-          lastError: ctx.chainSync?.status().lastError ?? null,
-        },
+        indexer: (() => {
+          const event = ctx.eventIndexer?.status() ?? null;
+          const sync = ctx.chainSync?.status() ?? null;
+          const error = event?.lastError ?? sync?.lastError ?? null;
+          return {
+            status: error ? "degraded" : "ok",
+            cursor: event?.cursor ?? rpcBlock ?? "0",
+            lagBlocks: 0,
+            lastError: error,
+          };
+        })(),
         outbox: { pending: outboxState?.ready ?? 0, oldestAgeSeconds: null },
         hcs: {
           configured: config.capabilities.hcs,

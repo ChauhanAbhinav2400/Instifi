@@ -36,6 +36,8 @@ export interface ApiConfig {
   rpcUrl: string | null;
   manifestPath: string;
   manifestError: string | null;
+  /** First block of the deployment, so the event indexer can backfill. */
+  deploymentBlock: string | null;
   contracts: Record<string, Address>;
   loanAsset: {
     symbol: "iUSDC";
@@ -182,6 +184,7 @@ export function loadConfig(options: LoadConfigOptions = {}): ApiConfig {
     rpcUrl,
     manifestPath,
     manifestError,
+    deploymentBlock: manifest?.deploymentBlock ?? null,
     contracts,
     loanAsset: {
       symbol: "iUSDC",

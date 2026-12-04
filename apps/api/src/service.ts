@@ -4,6 +4,7 @@ import type { Faucet } from "./faucet.ts";
 import type { Store } from "./db/index.ts";
 import type { HcsWorkers } from "./hcs/worker.ts";
 import type { ChainSync } from "./sync.ts";
+import type { EventIndexer } from "./indexer/worker.ts";
 import type { ApiConfig } from "./config.ts";
 import type { ChainReads, OracleReading } from "./chain.ts";
 import type { IdempotencyStore } from "./idempotency.ts";
@@ -38,6 +39,8 @@ export interface ServiceContext {
   hcs: HcsWorkers | null;
   /** Hydrates projection tables from the deployment when a database is empty. */
   chainSync: ChainSync | null;
+  /** Projects contract logs from the deployment block. */
+  eventIndexer: EventIndexer | null;
   events: SseHub;
   idempotency: IdempotencyStore;
   now: () => number;
