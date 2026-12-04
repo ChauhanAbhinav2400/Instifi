@@ -52,6 +52,7 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
     rpcUrl: null,
     manifestPath: "test",
     manifestError: null,
+    deploymentBlock: null,
     contracts,
     loanAsset: { symbol: "iUSDC", decimals: 6, kind: "local-mock", tokenId: null, address: ADDR(7) },
     collateralAsset: { symbol: "tWETH", decimals: 18, address: ADDR(4) },
