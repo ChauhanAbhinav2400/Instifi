@@ -1,0 +1,22 @@
+/* Animated List — adapted from React Bits (reactbits.dev). */
+.animated-list__item {
+  animation: animated-list-in 380ms var(--ease) both;
+  animation-delay: calc(var(--index, 0) * 45ms);
+}
+
+@keyframes animated-list-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animated-list__item {
+    animation: none;
+  }
+}

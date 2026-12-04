@@ -1,0 +1,30 @@
+/* Spotlight Card — adapted from React Bits (reactbits.dev). */
+.spotlight-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.spotlight-card__light,
+.spotlight-card__edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 0;
+  transition: opacity 220ms ease;
+}
+
+.spotlight-card__light {
+  z-index: 0;
+}
+
+.spotlight-card__edge {
+  z-index: 2;
+  mix-blend-mode: soft-light;
+}
+
+.spotlight-card > :not(.spotlight-card__light):not(.spotlight-card__edge) {
+  position: relative;
+  z-index: 1;
+}

@@ -9,6 +9,7 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel } from "../../ui/Panel.tsx";
 import { TextField, SelectField } from "../../ui/Field.tsx";
+import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { agentDescription, agentName, identityCopy, lastDecisionCopy } from "../shared/agentPresentation.ts";
 import { POLL } from "../../api/intervals.ts";
 
@@ -117,7 +118,9 @@ export default function AgentDirectoryPage() {
             const identity = identityCopy(agent.identity);
             return (
               <li key={agent.agentId}>
-                <article className="agent-card" aria-labelledby={`agent-card-${agent.agentId}`}>
+                <SpotlightCard
+                  as="article"
+                  className="agent-card" aria-labelledby={`agent-card-${agent.agentId}`}>
                   <div className="cluster-between">
                     <div className="lender-identity">
                       <span className="avatar" aria-hidden="true">
@@ -166,7 +169,7 @@ export default function AgentDirectoryPage() {
                       Inspect
                     </Link>
                   </div>
-                </article>
+                </SpotlightCard>
               </li>
             );
           })}

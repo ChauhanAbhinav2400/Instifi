@@ -9,6 +9,8 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel } from "../../ui/Panel.tsx";
 import { SelectField } from "../../ui/Field.tsx";
+import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
+import { AnimatedList } from "../../ui/reactbits/AnimatedList.tsx";
 import { DecisionCard } from "./DecisionCard.tsx";
 
 type Filter = "all" | "market" | "BID" | "ABSTAIN" | "REPRICE" | "CANCEL" | "BUY_REPORT";
@@ -135,19 +137,21 @@ export default function ActivityPage() {
             )
           }
         >
-          <ol className="feed">
-            {filtered.map((item) =>
+          <AnimatedList
+            as="ol"
+            className="feed"
+            items={filtered}
+            getKey={(item) =>
+              item.kind === "hcs" ? `hcs-${item.message.id}` : `decision-${item.decision.decisionId}`
+            }
+            renderItem={(item) =>
               item.kind === "hcs" ? (
-                <li key={`hcs-${item.message.id}`}>
-                  <HcsCard message={item.message} explorerUrl={config.explorerUrl} />
-                </li>
+                <HcsCard message={item.message} explorerUrl={config.explorerUrl} />
               ) : (
-                <li key={`decision-${item.decision.decisionId}`}>
-                  <DecisionCard decision={item.decision} />
-                </li>
-              ),
-            )}
-          </ol>
+                <DecisionCard decision={item.decision} />
+              )
+            }
+          />
         </DataState>
       </Panel>
 
@@ -209,7 +213,7 @@ function HcsStatusPanel({ activity, error }: { activity: HcsActivity | undefined
 function HcsCard({ message, explorerUrl }: { message: HcsMessage; explorerUrl?: string }) {
   const txUrl = message.txHash ? explorerTxUrl(explorerUrl, message.txHash) : null;
   return (
-    <article className="feed-card">
+    <SpotlightCard as="article" className="feed-card">
       <div className="feed-head">
         <div>
           <p className="feed-title">
@@ -280,6 +284,6 @@ function HcsCard({ message, explorerUrl }: { message: HcsMessage; explorerUrl?: 
       </div>
 
       <p className="hint">HCS establishes publication order; contracts determine financial state.</p>
-    </article>
+    </SpotlightCard>
   );
 }

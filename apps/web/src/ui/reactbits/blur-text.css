@@ -1,0 +1,31 @@
+/* Blur Text — adapted from React Bits (reactbits.dev). */
+.blur-text {
+  display: inline;
+}
+
+.blur-text__word {
+  display: inline-block;
+  opacity: 0;
+  filter: blur(10px);
+  transform: translateY(0.18em);
+}
+
+.blur-text.is-visible .blur-text__word {
+  animation: blur-text-in 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes blur-text-in {
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blur-text__word {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+}

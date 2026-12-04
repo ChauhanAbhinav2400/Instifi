@@ -10,6 +10,7 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
+import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { useTx } from "../../tx/useTx.ts";
 import { marketplaceAbi } from "../../tx/abis.ts";
 import {
@@ -464,7 +465,9 @@ function OfferCard({
     identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
   const isBorrower = Boolean(wallet.account && request.borrower.toLowerCase() === wallet.account.toLowerCase());
   return (
-    <article className="offer-card" aria-labelledby={`offer-${offer.offerId}-title`}>
+    <SpotlightCard
+      as="article"
+      className="offer-card" aria-labelledby={`offer-${offer.offerId}-title`}>
       <div className="offer-head">
         <div>
           <h3 className="offer-agent" id={`offer-${offer.offerId}-title`}>
@@ -532,7 +535,7 @@ function OfferCard({
           </Button>
         ) : null}
       </div>
-    </article>
+    </SpotlightCard>
   );
 }
 

@@ -11,6 +11,7 @@ import { DataState } from "../../ui/DataState.tsx";
 import { Badge, StatusBadge } from "../../ui/Badge.tsx";
 import { agentDescription, agentName, lastDecisionCopy, sumAtomic } from "../shared/agentPresentation.ts";
 import { CreateRequestDialog } from "../requests/CreateRequestDialog.tsx";
+import { BlurText } from "../../ui/reactbits/BlurText.tsx";
 import { POLL } from "../../api/intervals.ts";
 
 type RequestList = { requests: FinancingRequest[]; nextCursor: string | null };
@@ -58,7 +59,9 @@ export default function OverviewPage() {
 
       <section className="overview-hero">
         <div>
-          <h2>Borrow against tWETH with terms you publish.</h2>
+          <h2 className="overview-hero-title">
+            <BlurText text="Borrow against tWETH with terms you publish." />
+          </h2>
           <p>
             You set the principal, term, maximum APR, maximum installment, and collateral cap.
             Lenders reserve iUSDC and compete; you accept exactly one offer, and the schedule is
