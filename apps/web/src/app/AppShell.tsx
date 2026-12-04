@@ -13,7 +13,6 @@ import type { Balances, Health } from "../api/types.ts";
 import { formatToken, shortAddress } from "../api/format.ts";
 import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
-import { Dialog } from "../ui/Dialog.tsx";
 import { CopyValue } from "../ui/CopyValue.tsx";
 import { ThemeToggle } from "../ui/ThemeToggle.tsx";
 import { useToast } from "../ui/Toast.tsx";
@@ -66,6 +65,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (!wallet.account) setWalletOpen(false);
   }, [wallet.account]);
 
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNavOpen(false);
+    };
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [navOpen]);
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main">
@@ -98,22 +111,45 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AppFooter paused={stream.paused} />
       </div>
 
-      <Dialog open={navOpen} onClose={() => setNavOpen(false)} title="Navigation" size="sm">
-        <nav aria-label="Primary mobile" className="nav">
-          <ul className="nav-list">
-            {NAV_ITEMS.map((item) => (
-              <li key={item.to}>
-                <NavAnchor
-                  to={item.to}
-                  label={item.label}
-                  badge={item.badge ? pendingCount : 0}
-                  onNavigate={() => setNavOpen(false)}
-                />
-              </li>
-            ))}
-          </ul>
-        </nav>
-      </Dialog>
+      {navOpen ? (
+        <div className="nav-overlay" role="dialog" aria-modal="true" aria-label="Navigation">
+          <div className="nav-overlay-head">
+            <span className="nav-overlay-logo">InstiFi</span>
+            <button
+              type="button"
+              className="nav-overlay-close"
+              onClick={() => setNavOpen(false)}
+              autoFocus
+            >
+              Close <span aria-hidden="true">×</span>
+            </button>
+          </div>
+          <nav aria-label="Primary mobile">
+            <ul className="nav-overlay-list">
+              {NAV_ITEMS.map((item, index) => (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    className="nav-overlay-link"
+                    aria-current={router.pathname === item.to ? "page" : undefined}
+                    onClick={() => setNavOpen(false)}
+                  >
+                    <span className="nav-overlay-index">{String(index + 1).padStart(2, "0")}</span>
+                    <span>{item.label}</span>
+                    {item.badge && pendingCount > 0 ? (
+                      <span className="nav-overlay-badge">{pendingCount}</span>
+                    ) : null}
+                    <span className="nav-overlay-arrow" aria-hidden="true">→</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <p className="nav-overlay-foot">
+            Hedera Testnet · chain {config.chainId} · test funds only
+          </p>
+        </div>
+      ) : null}
 
       <WalletDialog open={walletOpen} onClose={() => setWalletOpen(false)} config={config} />
     </div>
@@ -218,8 +254,15 @@ function Topbar({
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <button type="button" className="icon-text-button" onClick={onOpenNav} aria-label="Open navigation">
-          Menu
+        <button
+          type="button"
+          className="nav-trigger"
+          onClick={onOpenNav}
+          aria-label="Open navigation"
+        >
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
         </button>
         <Link to="/" className="brand-link" aria-label="InstiFi overview">
           <span className="brand-mark">InstiFi</span>
@@ -434,18 +477,60 @@ function AppFooter({ paused }: { paused: boolean }) {
   const config = useAppConfig();
   return (
     <footer className="app-footer">
-      <span>InstiFi · {config.schemaVersion}</span>
-      <Link to="/collateral" className="footer-link">
-        Collateral intelligence — unavailable on this deployment
-      </Link>
-      {paused ? (
-        <span className="stream-note" role="status">
-          Live updates paused; refreshing every few seconds.
-        </span>
-      ) : null}
-      <span className="footer-address">
-        <CopyValue value={config.contracts.CreditMarketplace} display={shortAddress(config.contracts.CreditMarketplace, 6)} label="Copy marketplace address" />
-      </span>
+      <div className="footer-grid">
+        <div className="footer-brand">
+          <Link to="/" className="footer-logo">
+            InstiFi
+          </Link>
+          <p className="footer-blurb">
+            Open agentic credit on Hedera. Lenders publish capacity, agents price risk, borrowers
+            accept one executable offer.
+          </p>
+          <p className="footer-meta">
+            Test network · chain {config.chainId} · funds have no value.
+          </p>
+        </div>
+
+        <nav className="footer-col" aria-label="Product">
+          <p className="footer-col-title">Product</p>
+          <Link to="/marketplace" className="footer-link">Marketplace</Link>
+          <Link to="/loans" className="footer-link">My loans</Link>
+          <Link to="/lender" className="footer-link">Lender dashboard</Link>
+          <Link to="/agents" className="footer-link">Agent directory</Link>
+        </nav>
+
+        <nav className="footer-col" aria-label="Operators">
+          <p className="footer-col-title">Operators</p>
+          <Link to="/fleet" className="footer-link">Fleet / onboarding</Link>
+          <Link to="/activity" className="footer-link">Live activity</Link>
+          <Link to="/economics" className="footer-link">Economics</Link>
+          <Link to="/diagnostics" className="footer-link">Diagnostics</Link>
+        </nav>
+
+        <div className="footer-col">
+          <p className="footer-col-title">Deployment</p>
+          <span className="footer-meta">Schema {config.schemaVersion}</span>
+          <span className="footer-address">
+            <CopyValue
+              value={config.contracts.CreditMarketplace}
+              display={shortAddress(config.contracts.CreditMarketplace, 6)}
+              label="Copy marketplace address"
+            />
+          </span>
+          {paused ? (
+            <span className="stream-note" role="status">
+              Live updates paused; refreshing every few seconds.
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="sunset-stripe" aria-hidden="true" />
+
+      <div className="footer-bottom">
+        <span>InstiFi · open agentic credit</span>
+        <span>ETHGlobal Agentic Markets · test funds only</span>
+      </div>
     </footer>
   );
 }

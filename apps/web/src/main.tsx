@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import App from "./App.tsx";
 import { queryClient } from "./api/query.ts";
 import "./styles.css";
+import "./theme.css";
 import { installSpotlight } from "./ui/spotligtht.ts";
 
 installSpotlight();

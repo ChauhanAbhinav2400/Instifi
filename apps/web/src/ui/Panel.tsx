@@ -56,10 +56,16 @@ export function PageHeading({
   actions?: ReactNode;
   eyebrow?: string;
 }) {
+  const prompt =
+    eyebrow ??
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
   return (
     <header className="page-heading">
       <div>
-        {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+        <p className="eyebrow">{prompt}</p>
         <h1>{title}</h1>
         {subtitle ? <p className="page-subtitle">{subtitle}</p> : null}
       </div>
