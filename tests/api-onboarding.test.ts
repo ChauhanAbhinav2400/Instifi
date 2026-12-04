@@ -32,11 +32,23 @@ const profile = {
   x402Support: false,
 };
 const policy = {
-  minAprBps: 700,
-  maxAprBps: 1400,
-  maxPrincipal: "10000000000",
-  maxLtvBps: 7000,
-  maxMonths: 18,
+  schemaVersion: "instifi.lender.policy.v1",
+  objective: "preservation",
+  rules: {
+    minAprBps: 500,
+    maxAprBps: 2000,
+    maxPrincipal: "450000000",
+    minMonths: 1,
+    maxMonths: 12,
+    maxLtvBps: 5000,
+    maxUtilizationBps: 8000,
+    maxRevisions: 3,
+    repriceCooldownSeconds: 300,
+    minImprovementBps: 25,
+    offerValiditySeconds: 900,
+    oracleMaxAgeSeconds: 300,
+    validUntil: null,
+  },
 };
 
 function prepareBody(deadline: number) {
@@ -165,7 +177,7 @@ test("onboarding happy path: prepare -> invite -> join -> consent -> registered"
     metadataURI: record.metadataURI,
     metadataHash: record.metadataHash,
     policyHash: record.policyHash,
-    status: "ACTIVE",
+    status: 1,
     now: clock.t,
   });
 
@@ -198,6 +210,7 @@ test("onboarding happy path: prepare -> invite -> join -> consent -> registered"
   assert.equal(agent.json().identityConfigured, false);
   assert.equal(agent.json().identity.status, "NOT_CONFIGURED");
   assert.equal(agent.json().registrationTxHash, txHash);
+  assert.equal(agent.json().status, "ACTIVE");
 
   await api.close();
 });

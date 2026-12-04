@@ -117,31 +117,32 @@ export const AgentSchema = z.object({
 });
 export type Agent = z.infer<typeof AgentSchema>;
 
-export const PolicyRulesSchema = z.object({
-  minAprBps: bps,
-  maxAprBps: bps,
-  maxUtilizationBps: bps,
-  repriceCooldownSeconds: z.number().int().min(5).max(3600),
-  maxRevisions: z.number().int().min(0).max(20),
-  minImprovementBps: z.number().int().min(1).max(1000),
-  offerValiditySeconds: z.number().int().min(60).max(3600),
-  maxReportSpendTinybars: atomic,
-  reportBudgetTinybars: atomic,
-  budgetFloorTinybars: atomic,
-  maxLtvBps: z.number().int().min(1000).max(7500),
-  maxPrincipal: atomic,
-  minMonths: z.number().int().min(1),
-  maxMonths: z.number().int().max(36),
-  requireReport: z.boolean(),
-  maxStressLtvBps: z.number().int().min(1000).max(10_000),
-});
+export const PolicyRulesSchema = z
+  .object({
+    minAprBps: bps,
+    maxAprBps: bps,
+    maxPrincipal: atomic,
+    minMonths: z.number().int().min(1).max(36),
+    maxMonths: z.number().int().min(1).max(36),
+    maxLtvBps: z.number().int().min(1_000).max(7_500),
+    maxUtilizationBps: z.number().int().min(100).max(10_000),
+    maxRevisions: z.number().int().min(0).max(20),
+    repriceCooldownSeconds: z.number().int().min(5).max(3_600),
+    minImprovementBps: z.number().int().min(1).max(1_000),
+    offerValiditySeconds: z.number().int().min(60).max(3_600),
+    oracleMaxAgeSeconds: z.number().int().min(60).max(3_600),
+    validUntil: z.number().int().positive().nullable(),
+  })
+  .strict();
 export type PolicyRules = z.infer<typeof PolicyRulesSchema>;
 
-export const PolicySchema = z.object({
-  schemaVersion: z.literal("instifi.lender.policy.v1"),
-  objective: z.enum(["preservation", "competitive", "yield"]),
-  rules: PolicyRulesSchema,
-});
+export const PolicySchema = z
+  .object({
+    schemaVersion: z.literal("instifi.lender.policy.v1"),
+    objective: z.enum(["preservation", "competitive", "yield"]),
+    rules: PolicyRulesSchema,
+  })
+  .strict();
 export type Policy = z.infer<typeof PolicySchema>;
 
 export const json = (value: unknown) => JSON.stringify(value);

@@ -1,23 +1,28 @@
 import type { AppConfig, OnboardingRecord } from "../../api/types.ts";
 
+/**
+ * Must match `instifi.lender.policy.v1` exactly: the invite hash and the runtime
+ * hash are both `keccak256(canonicalJson(policy))`, so a different shape makes
+ * the runtime reject the invite with `policy_hash_mismatch`.
+ */
 export const STARTER_POLICY = {
+  schemaVersion: "instifi.lender.policy.v1",
   objective: "preservation",
-  minAprBps: 500,
-  maxAprBps: 2000,
-  maxUtilizationBps: 8000,
-  repriceCooldownSeconds: 300,
-  maxRevisions: 3,
-  minImprovementBps: 25,
-  offerValiditySeconds: 900,
-  maxReportSpendTinybars: "100000",
-  reportBudgetTinybars: "1000000",
-  budgetFloorTinybars: "10000000",
-  maxLtvBps: 5000,
-  maxPrincipal: "450000000",
-  minMonths: 1,
-  maxMonths: 12,
-  requireReport: false,
-  maxStressLtvBps: 8500,
+  rules: {
+    minAprBps: 500,
+    maxAprBps: 2000,
+    maxPrincipal: "450000000",
+    minMonths: 1,
+    maxMonths: 12,
+    maxLtvBps: 5000,
+    maxUtilizationBps: 8000,
+    maxRevisions: 3,
+    repriceCooldownSeconds: 300,
+    minImprovementBps: 25,
+    offerValiditySeconds: 900,
+    oracleMaxAgeSeconds: 300,
+    validUntil: null,
+  },
 } as const;
 
 export const starterPolicyJson = JSON.stringify(STARTER_POLICY, null, 2);

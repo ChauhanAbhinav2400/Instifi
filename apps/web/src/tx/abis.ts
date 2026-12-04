@@ -55,4 +55,12 @@ export const vaultAbi = parseAbi([
   "function availableLiquidity() view returns (uint256)",
 ]);
 
+export const vaultFactoryAbi = parseAbi([
+  "function createVault() returns (address)",
+  "function vaultsOf(address operator) view returns (address[])",
+  "function allVaults() view returns (address[])",
+  "function vaultCount() view returns (uint256)",
+  "event VaultCreated(address indexed vault, address indexed operator, uint256 index)",
+]);
+
 export const STATUS_ENUM = { ACTIVE: 1, PAUSED: 2, RETIRED: 3 } as const;

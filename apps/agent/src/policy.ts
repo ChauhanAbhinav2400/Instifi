@@ -1,8 +1,11 @@
 import { keccak256, stringToHex } from "viem";
-import { z } from "zod";
-import { atomic, bps, canonicalJson } from "../../../packages/protocol/src/index.ts";
+import {
+  PolicyRulesSchema,
+  PolicySchema,
+  canonicalJson,
+} from "../../../packages/protocol/src/index.ts";
 import type { Hex, Policy, PolicyHashInput } from "./types.ts";
-export { canonicalJson };
+export { PolicyRulesSchema, PolicySchema, canonicalJson };
 export class PolicyError extends Error {
   readonly code: "invalid_policy" | "policy_bounds";
   readonly issues: string[];
@@ -13,31 +16,6 @@ export class PolicyError extends Error {
     this.issues = issues;
   }
 }
-const months = z.number().int().min(1).max(36);
-export const PolicyRulesSchema = z
-  .object({
-    minAprBps: bps,
-    maxAprBps: bps,
-    maxPrincipal: atomic,
-    minMonths: months,
-    maxMonths: months,
-    maxLtvBps: z.number().int().min(1_000).max(7_500),
-    maxUtilizationBps: z.number().int().min(100).max(10_000),
-    maxRevisions: z.number().int().min(0).max(20),
-    repriceCooldownSeconds: z.number().int().min(5).max(3_600),
-    minImprovementBps: z.number().int().min(1).max(1_000),
-    offerValiditySeconds: z.number().int().min(60).max(3_600),
-    oracleMaxAgeSeconds: z.number().int().min(60).max(3_600),
-    validUntil: z.number().int().positive().nullable(),
-  })
-  .strict();
-export const PolicySchema = z
-  .object({
-    schemaVersion: z.literal("instifi.lender.policy.v1"),
-    objective: z.enum(["preservation", "competitive", "yield"]),
-    rules: PolicyRulesSchema,
-  })
-  .strict();
 export function parsePolicy(input: unknown): Policy {
   const parsed = PolicySchema.safeParse(input);
   if (!parsed.success) {
