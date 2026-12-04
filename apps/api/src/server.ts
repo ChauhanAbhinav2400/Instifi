@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import rateLimit from "@fastify/rate-limit";
 import { ZodError } from "zod";
 import { AppError, type ErrorCode } from "./errors.ts";
 import { createStore, type ApiStore } from "./store.ts";
@@ -154,29 +155,10 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     }
   });
 
-  /* 6. rate-limit: a simple in-memory token bucket per IP and route group. */
-  const buckets = new Map<string, { count: number; resetAt: number }>();
-  app.addHook("preHandler", async (request) => {
-    const group = rateGroup(request);
-    if (!group) return;
-    const ip = request.ip || "unknown";
-    const windowKey = `${group.key}:${ip}:${Math.floor(Date.now() / 60_000)}`;
-    if (buckets.size > 5_000) {
-      const minute = Math.floor(Date.now() / 60_000);
-      for (const key of buckets.keys()) {
-        if (!key.endsWith(`:${minute}`) && !key.endsWith(`:${minute + 1}`)) buckets.delete(key);
-      }
-    }
-    const bucket = buckets.get(windowKey) ?? { count: 0, resetAt: 0 };
-    bucket.count += 1;
-    bucket.resetAt = (Math.floor(Date.now() / 60_000) + 1) * 60;
-    buckets.set(windowKey, bucket);
-    if (bucket.count > group.limit) {
-      throw new AppError("rate_limited", "Rate limit exceeded for this route group.", {
-        retryAfterSeconds: Math.max(1, bucket.resetAt - Math.floor(Date.now() / 1000)),
-      });
-    }
-  });
+  /* 6. rate-limit: the same plugin and budget the reference deployment uses.
+     The global window is generous because the console polls several read paths;
+     sensitive routes narrow it per route. */
+  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
 
   /* 11. error-handler */
   app.setErrorHandler((error, request, reply) => {
@@ -201,6 +183,12 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     if (status === 415) {
       const unsupported = new AppError("unsupported_media_type", "Only application/json is accepted.");
       return reply.code(unsupported.status).send(unsupported.toBody(requestId));
+    }
+    // @fastify/rate-limit raises an error with statusCode 429; without this the
+    // custom handler would report a plugin limit as internal_error.
+    if (status === 429) {
+      const limited = new AppError("rate_limited", "Rate limit exceeded for this route group.");
+      return reply.code(limited.status).send(limited.toBody(requestId));
     }
     if (status === 400 && /JSON/i.test((error as Error).message ?? "")) {
       const bad = new AppError("invalid_request", "Request body is not valid JSON.");
@@ -253,37 +241,6 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
       void startedAt;
     },
   };
-}
-
-interface RateGroup {
-  /** Stable bucket name. Distinct groups must never share a counter. */
-  key: string;
-  limit: number;
-}
-
-function rateGroup(request: FastifyRequest): RateGroup | null {
-  const raw = request.url.split("?")[0] ?? "";
-  const url = raw.replace(/^\/api\/v1(?=\/|$)/, "/api");
-  if (url.startsWith("/api/agents/onboard")) {
-    if (/invite\/prepare$/.test(url)) return { key: "onboard-prepare", limit: 60 };
-    if (/invite$/.test(url) && request.method === "POST") return { key: "onboard-invite", limit: 60 };
-    if (/\/(join|consent|confirm|cancel)$/.test(url)) return { key: "onboard-step", limit: 30 };
-    return { key: "onboard-read", limit: 120 };
-  }
-  if (url.startsWith("/api/market") || url.startsWith("/api/loans")) {
-    return request.method === "POST"
-      ? { key: "market-write", limit: 60 }
-      : { key: "market-read", limit: 240 };
-  }
-  if (url === "/api/faucet") return { key: "faucet", limit: 5 };
-  if (url === "/api/decisions") {
-    return request.method === "POST"
-      ? { key: "decisions-write", limit: 60 }
-      : { key: "decisions-read", limit: 120 };
-  }
-  if (url === "/api/stream") return { key: "stream", limit: 5 };
-  if (raw === "/mcp") return { key: "mcp", limit: 120 };
-  return { key: "read", limit: 300 };
 }
 
 export function errorCodeOf(error: unknown): ErrorCode {

@@ -1,4 +1,9 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type {
+  FastifyInstance,
+  FastifyReply,
+  FastifyRequest,
+  RouteShorthandOptions,
+} from "fastify";
 
 export type Handler = (request: FastifyRequest, reply: FastifyReply) => unknown;
 
@@ -8,8 +13,17 @@ export type Handler = (request: FastifyRequest, reply: FastifyReply) => unknown;
  * `/api/*` and `/agents/onboard/*`. One definition, several aliases, so they can
  * never drift.
  */
-export function mount(app: FastifyInstance, bases: readonly string[], path: string, handler: Handler): void {
-  for (const base of bases) app.get(`${base}${path}`, handler as never);
+export function mount(
+  app: FastifyInstance,
+  bases: readonly string[],
+  path: string,
+  handler: Handler,
+  options?: RouteShorthandOptions,
+): void {
+  for (const base of bases) {
+    if (options) app.get(`${base}${path}`, options, handler as never);
+    else app.get(`${base}${path}`, handler as never);
+  }
 }
 
 export function mountPost(
@@ -17,8 +31,12 @@ export function mountPost(
   bases: readonly string[],
   path: string,
   handler: Handler,
+  options?: RouteShorthandOptions,
 ): void {
-  for (const base of bases) app.post(`${base}${path}`, handler as never);
+  for (const base of bases) {
+    if (options) app.post(`${base}${path}`, options, handler as never);
+    else app.post(`${base}${path}`, handler as never);
+  }
 }
 
 export const API_BASES = ["/api", "/api/v1"] as const;

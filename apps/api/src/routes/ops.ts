@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, RouteShorthandOptions } from "fastify";
 import { verifyMessage } from "viem";
 import { canonicalJson } from "../../../../packages/protocol/src/index.ts";
 import { AppError, parseWith } from "../errors.ts";
@@ -13,6 +13,10 @@ import { hcsMessageView } from "../hcs/view.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
+
+const RATE = (max: number): RouteShorthandOptions => ({
+  config: { rateLimit: { max, timeWindow: "1 minute" } },
+});
 
 export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContext): Promise<void> {
   const { config, store, chain, faucet, dataStore, hcs, events, idempotency, now } = ctx;
@@ -176,7 +180,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     reply.hijack();
     await events.attach(reply.raw, ip, lastEventId);
     return reply;
-  });
+  }, RATE(5));
 
   /* ---------------------------------------------------------------- */
   /* POST /api/faucet                                                 */
@@ -276,7 +280,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     idempotency.complete("faucet", body.address, key, requestHash, 200, response);
     reply.code(200);
     return response;
-  });
+  }, RATE(10));
 
   /* ---------------------------------------------------------------- */
   /* GET /api/balances/:address                                       */
@@ -498,7 +502,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       idempotency.abandon("decisions", body.runtime, key);
       throw error;
     }
-  });
+  }, RATE(60));
 
   /* ---------------------------------------------------------------- */
   /* GET /api/decisions                                               */

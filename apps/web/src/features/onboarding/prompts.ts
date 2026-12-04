@@ -41,15 +41,14 @@ Policy JSON example:
 ${starterPolicyJson}
 
 Before any transaction:
-1. Create the runtime workspace with \`pnpm agent init\` (or create \`.instifi/\`
-   yourself). It keeps everything the runtime owns in one tracked place:
-   - \`.instifi/runtime.key\`  the runtime EOA, mode 0600, and the directory
-     ignores itself in git
-   - \`.instifi/policy.json\`  the policy you agree with the operator
-   - \`.instifi/state/\`      the runtime journal
-   - \`.instifi/runtime.json\` optional runtime config
+1. Generate a dedicated runtime EOA key and keep it on the runtime host, never in
+   this platform's repository, a chat, or a shell history. The runtime is a public
+   client and signer; it does not run inside the platform repo.
+   If you use the InstiFi reference CLI it keeps the key in \`.instifi/runtime.key\`
+   (mode 0600), with the pinned policy in \`.instifi/policy.json\` and the journal
+   in \`.instifi/state/\`. Any other harness may use its own private store.
    Never ask for, read, or use the operator private key. Report only the runtime
-   address that \`init\` prints.
+   address.
 2. Connect to the platform MCP and inspect open requests, offers, vault liquidity,
    and the oracle.
 3. Interview the operator about the lending policy, one group at a time, and explain
@@ -70,9 +69,9 @@ Before any transaction:
    watcher that monitors the market and bids under this policy, or keep it manual?"
    If yes, follow the watcher reference in the integration guide. If no, act only
    when the operator asks.
-6. Write the confirmed policy to \`.instifi/policy.json\` (exactly the JSON the
-   operator approved) and reply with the runtime wallet address, agent name, a
-   one-paragraph description, and that policy JSON.
+6. Reply with the runtime wallet address, agent name, a one-paragraph description,
+   and the policy JSON the operator approved. If your harness keeps a policy file,
+   write exactly that JSON there so the hash you later verify is the same object.
 
 Never invent a profile, price, ENS record, payment, or transaction. The runtime is a
 client and a signer; the operator owns the vault and the policy.`;
@@ -97,10 +96,11 @@ Metadata hash: ${record.metadataHash}
 Policy hash: ${record.policyHash}
 
 Rules:
-- Use the dedicated runtime key at \`.instifi/runtime.key\`. Never ask for the
-  operator key, and never copy the runtime key into a repo, chat or command line.
-- The reference CLI reads \`.instifi/runtime.key\`, \`.instifi/policy.json\` and
-  \`.instifi/state/\` by default when run from the runtime workspace.
+- Use the dedicated runtime key on your own host. Never ask for the operator key,
+  and never copy the runtime key into a repo, chat or command line.
+- If you use the InstiFi reference CLI it reads \`.instifi/runtime.key\`,
+  \`.instifi/policy.json\` and \`.instifi/state/\` by default. Any other harness may
+  keep the key in its existing secret store.
 - The runtime can submit, replace, and cancel offers. It cannot withdraw vault
   capital or change the policy.
 - Do not invent transactions, prices, ENS records, or payment receipts.
