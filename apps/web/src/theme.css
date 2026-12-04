@@ -1,8 +1,10 @@
 /* ============================================================
    InstiFi — Blockwork skin
-   Mistral heat on OpenCode structure.
+   Supabaze emerald on OpenCode structure.
    Loaded after styles.css. Flat blocks, 2px ink rules, hard
    offset shadows, zero container radius. Jersey 25 + mono.
+   The emerald primary is the only chromatic event; everything
+   else is a white -> near-black grey ladder.
    ============================================================ */
 
 :root {
