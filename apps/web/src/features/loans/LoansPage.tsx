@@ -95,7 +95,7 @@ export default function LoansPage() {
       const finalPayment = loan.paidCount + 1 >= loan.installmentCount;
       const outcome = await payTx.run({
         steps,
-        refresh: ["/api/loans", "/api/loan", "/api/agents", "/api/liquidation", "/api/balances"],
+        refresh: ["/api/loans", "/api/agents", "/api/liquidation", "/api/balances"],
         successMessage: finalPayment ? "Installment paid. Collateral released." : "Installment paid.",
         onConfirmed: () => {
           invalidate(["/api/loans", "/api/agents", "/api/liquidation"]);
@@ -121,7 +121,7 @@ export default function LoansPage() {
           args: [BigInt(loan.loanId)],
         },
       ],
-      refresh: ["/api/loans", "/api/loan", "/api/liquidation"],
+      refresh: ["/api/loans", "/api/liquidation"],
       successMessage: "Loan marked default.",
       onConfirmed: () => loans.refetch(),
     });
@@ -141,7 +141,7 @@ export default function LoansPage() {
           args: [BigInt(loan.loanId)],
         },
       ],
-      refresh: ["/api/loans", "/api/loan", "/api/agents", "/api/liquidation"],
+      refresh: ["/api/loans", "/api/agents", "/api/liquidation"],
       successMessage: "Loan liquidated. Recovery and bad debt are recorded.",
       onConfirmed: () => loans.refetch(),
     });
