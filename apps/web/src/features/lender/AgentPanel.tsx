@@ -16,6 +16,7 @@ import { DataState } from "../../ui/DataState.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import { TxProgress } from "../../ui/TxProgress.tsx";
 import { GasDialog } from "./GasDialog.tsx";
+import { Dialog } from "../../ui/Dialog.tsx";
 
 export function AgentPanel({
   agent,
@@ -34,6 +35,7 @@ export function AgentPanel({
   const wallet = useWallet();
   const [amount, setAmount] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [retireOpen, setRetireOpen] = useState(false);
   const [gasOpen, setGasOpen] = useState(false);
   const capitalTx = useTx({ config });
   const statusTx = useTx({ config });
@@ -161,13 +163,21 @@ export function AgentPanel({
     }
   };
 
-  const setStatus = async (next: "ACTIVE" | "PAUSED") => {
+  const setStatus = async (next: "ACTIVE" | "PAUSED" | "RETIRED") => {
     setLocalError(null);
+    const label =
+      next === "PAUSED" ? "Pause agent" : next === "RETIRED" ? "Retire agent" : "Activate agent";
+    const success =
+      next === "PAUSED"
+        ? "Agent paused."
+        : next === "RETIRED"
+          ? "Agent retired. It can no longer submit offers."
+          : "Agent activated.";
     const outcome = await statusTx.run({
       steps: [
         {
           kind: "contract",
-          label: next === "PAUSED" ? "Pause agent" : "Activate agent",
+          label,
           address: config.contracts.LenderAgentRegistry,
           abi: registryAbi,
           functionName: "setStatus",
@@ -175,10 +185,13 @@ export function AgentPanel({
         },
       ],
       refresh: ["/api/agents", "/api/fleet"],
-      successMessage: next === "PAUSED" ? "Agent paused." : "Agent activated.",
+      successMessage: success,
       onConfirmed: onChanged,
     });
-    if (outcome) onChanged();
+    if (outcome) {
+      setRetireOpen(false);
+      onChanged();
+    }
   };
 
   const cancelOffer = async (offer: Offer) => {
@@ -247,8 +260,37 @@ export function AgentPanel({
               Activate
             </Button>
           ) : null}
+          {agent.status !== "RETIRED" ? (
+            <Button variant="danger" size="sm" onClick={() => setRetireOpen(true)} disabled={statusTx.busy}>
+              Retire
+            </Button>
+          ) : null}
         </div>
       </div>
+
+      <Dialog
+        open={retireOpen}
+        onClose={() => setRetireOpen(false)}
+        title={`Retire ${agentName(agent)}?`}
+        description="Retiring is an on-chain status change. The runtime can no longer submit offers, but vault funds stay in the vault until you withdraw them."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRetireOpen(false)} disabled={statusTx.busy}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => void setStatus("RETIRED")} loading={statusTx.busy}>
+              Retire agent
+            </Button>
+          </>
+        }
+      >
+        <p className="muted">
+          Agent #{agent.agentId} · runtime {shortAddress(agent.runtime, 6)} · vault{" "}
+          {shortAddress(agent.vault, 6)}
+        </p>
+        <p className="hint">This cannot be undone from the console.</p>
+      </Dialog>
 
       <div className="panel-body stack stack-4">
         <p className={`identity-note ${identityClass}`}>

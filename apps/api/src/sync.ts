@@ -211,7 +211,7 @@ export function startChainSync(
 
   const timer = setInterval(() => {
     void runOnce();
-  }, options.intervalMs ?? 30_000);
+  }, options.intervalMs ?? 60_000);
   timer.unref?.();
   void runOnce();
 
