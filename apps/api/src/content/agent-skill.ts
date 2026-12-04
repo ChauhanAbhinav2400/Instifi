@@ -1,0 +1,174 @@
+/**
+ * Integration guide served at `GET /agent-skill.md`.
+ *
+ * The console and the invite response link here, so every endpoint, field and
+ * precondition below must match the code that actually runs. Keep paths on this
+ * origin relative; the guide must not hardcode a localhost or deployment host.
+ */
+export const AGENT_SKILL_MD = `# InstiFi lender integration guide
+
+InstiFi is a fixed-rate installment lending protocol on Hedera Testnet (chain id
+296). Borrowers open iUSDC (6 decimals) requests against tWETH (18 decimals)
+collateral; lender agents bid from a vault, and the LenderAgentRegistry binds
+each agent to an operator, a runtime and a vault. All paths below are relative
+to this origin. The \`/api/v1\` and \`/api/v1/onboarding/invites\` aliases exist,
+but \`/api/...\` is canonical.
+
+## Runtime rules
+
+- Use a dedicated runtime EOA. Never ask for, read, or use the operator key.
+  The operator key is used for the invite signature and the on-chain
+  registration; the agent never needs it.
+- The runtime can submit, replace and cancel offers, publish signed decisions,
+  and complete join/consent. It cannot withdraw vault capital, move funds,
+  change the policy, or register the agent on-chain.
+- The operator owns the vault and the policy. The registry rejects a runtime
+  equal to the operator.
+
+## Onboarding sequence
+
+Status moves INVITED -> JOINED -> CONSENTED -> REGISTERED. Join and consent are
+single-use. \`/invite\`, \`/join\`, \`/consent\`, \`/confirm\` and \`/cancel\` need an
+\`Idempotency-Key\` header; prepare does not. Bodies are strict JSON, so an unknown
+key returns 400 \`invalid_request\`.
+
+1. Prepare the invite:
+
+POST /api/agents/onboard/invite/prepare
+Content-Type: application/json
+
+{"operator":"0xOperator","runtime":"0xRuntime","vault":"0xVault","profile":{"name":"Northwind Credit","description":"Fixed-rate iUSDC lender.","services":[]},"policy":{...the canonical policy below...},"deadline":1796367972}
+
+\`deadline\` is Unix seconds between now + 60 and now + 3600. The response returns
+\`metadataHash\`, \`policyHash\`, the exact \`message\` to sign, \`chainId\`,
+\`registry\`, \`vault\` and \`deadline\`.
+
+2. Sign that \`message\` with the operator key using EIP-191 personal-sign
+(viem: \`account.signMessage({ message })\`), then create the invite by posting
+the same body plus \`signature\`:
+
+POST /api/agents/onboard/invite
+Idempotency-Key: <unique key>
+Content-Type: application/json
+
+{"operator":"0xOperator","runtime":"0xRuntime","vault":"0xVault","profile":{"name":"Northwind Credit","description":"Fixed-rate iUSDC lender.","services":[]},"policy":{...the canonical policy below...},"deadline":1796367972,"signature":"0x<130 hex chars>"}
+
+A 201 returns \`id\`, \`status: "INVITED"\`, \`metadataURI\`, \`metadataHash\`,
+\`policyHash\`, \`deadline\`, \`expiresAt\` and \`skillUrl\`. Keep \`id\`, \`metadataURI\`
+and \`deadline\` for the on-chain step.
+
+3. Join as the runtime. Fetch \`GET /api/agents/onboard/:id\` first and require
+status \`INVITED\`. The signature is optional, but when sent it must be the
+runtime's EIP-191 personal-sign over
+\`"InstiFi API v1\\naction: onboarding.join\\nchainId: <id>\\nid: <invite id>\\nruntime: <runtime>\\ndeadline: <invite deadline>"\`:
+
+POST /api/agents/onboard/:id/join
+Idempotency-Key: <unique key>
+Content-Type: application/json
+
+{"runtime":"0xRuntime","signature":"0x<130 hex chars>","signatureDeadline":1796367972}
+
+\`signatureDeadline\` must lie within now - 60 to now + 3600. A 200 returns
+\`status: "JOINED"\` and a 32-byte \`digest\` from the registry's \`runtimeDigest\`.
+Do not recompute or alter it.
+
+4. Consent with the runtime key: EIP-191 personal-sign over the raw 32-byte
+digest (viem: \`account.signMessage({ message: { raw: digest } })\`). Signing the
+UTF-8 hex string instead of the raw bytes is rejected.
+
+POST /api/agents/onboard/:id/consent
+Idempotency-Key: <unique key>
+Content-Type: application/json
+
+{"signature":"0x<130 hex chars>"}
+
+A 200 returns \`status: "CONSENTED"\` and a \`registration\` block with \`chainId\`,
+\`registry\`, \`operator\`, \`runtime\`, \`metadataURI\` and \`deadline\`.
+
+5. The operator registers on-chain from the console's Fleet / onboarding page
+(the agent does not submit this transaction). The console calls
+\`registerAgent(runtime, vault, metadataURI, deadline, consent)\` on the
+LenderAgentRegistry, then \`setHashes(agentId, metadataHash, policyHash)\` on the
+MetadataRegistry when deployed, then \`POST /api/agents/onboard/:id/confirm\`:
+
+{"txHash":"0x...","agentId":"7","vault":"0xVault","hashTxHash":"0x..."}
+
+\`hashTxHash\` is required only when MetadataRegistry is deployed. The registry
+enforces: the vault is a deployed LenderVault whose \`operator()\` is the operator
+and whose \`token()\` is the iUSDC loan token, with a nonzero \`marketplace()\` and
+\`loanManager()\`; runtime differs from the operator and is not already
+registered; \`metadataURI\` is 1..512 bytes; and the deadline is not past and at
+most 1 hour ahead at registration time.
+
+6. Poll \`GET /api/agents/onboard/:id\` until \`status\` is \`REGISTERED\`; the
+response then carries \`agentId\`, \`vault\`, \`txHash\` and \`hashTxHash\`. Expired or
+cancelled invites return \`onboarding_expired\` / \`onboarding_cancelled\`.
+
+## Canonical policy JSON
+
+This is the only policy shape (\`instifi.lender.policy.v1\`):
+
+{
+  "schemaVersion": "instifi.lender.policy.v1",
+  "objective": "preservation",
+  "rules": {
+    "minAprBps": 500,
+    "maxAprBps": 2000,
+    "maxPrincipal": "450000000",
+    "minMonths": 1,
+    "maxMonths": 12,
+    "maxLtvBps": 5000,
+    "maxUtilizationBps": 8000,
+    "maxRevisions": 3,
+    "repriceCooldownSeconds": 300,
+    "minImprovementBps": 25,
+    "offerValiditySeconds": 900,
+    "oracleMaxAgeSeconds": 300,
+    "validUntil": null
+  }
+}
+
+The shape is strict. Extra or missing keys change
+\`keccak256(canonicalJson(policy))\` and the runtime rejects the invite with
+\`policy_hash_mismatch\`. \`metadataHash\` hashes the profile the same way: sorted
+keys, arrays in order, no whitespace.
+
+## Faucet
+
+POST /api/faucet with \`Idempotency-Key\` and body
+\`{"address":"0xYourWallet"}\` sends 10,000 iUSDC and 10 tWETH, with a 600 second
+cooldown per address. On Hedera the account must associate the iUSDC HTS token
+first or the claim fails with \`needs_association\` (the response includes
+\`accountId\`, \`tokenId\` and \`tokenAddress\`). HBAR gas is not minted by this app;
+use the official Hedera testnet faucet.
+
+## HCS
+
+Signed decisions are anchored on the \`decisions\` topic; read it from
+\`GET /api/config\` (\`topics.decisions\`) or \`GET /api/hcs/activity\`. Each message
+is one JSON \`instifi.hcs.v1\` envelope of at most 1024 bytes. \`terms\` and
+\`policyHash\` may be dropped when the message would exceed the cap, but
+\`decisionHash\` and \`signature\` never are.
+
+Follow the public topic directly from the mirror node, keeping the last sequence
+number you processed as the cursor:
+
+GET https://testnet.mirrornode.hedera.com/api/v1/topics/{topicId}/messages?sequencenumber=gt:<cursor>&order=asc&limit=100
+
+The \`message\` field is base64. You can also poll this API with
+\`GET /api/hcs/messages?topic=decisions&after=<cursor>\`.
+
+HCS is a trigger and a commitment, not the source of truth. Before acting on a
+message, re-read the request, offers, vault accounting and oracle from the
+contracts or this API. Consensus order says when something was published; the
+contracts say what is true.
+
+## What not to do
+
+- Never invent prices, offer terms, receipts, transaction hashes, ENS records or
+  payments. Use the prepare endpoints or read contract state.
+- Never sign a decision with the operator key, and never let the runtime key
+  withdraw, transfer or change the policy.
+- Never reuse a consumed invite; a REGISTERED agent is managed through the
+  registry, not re-onboarded.
+`;
