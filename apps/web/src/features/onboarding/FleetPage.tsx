@@ -3,6 +3,7 @@ import type { AgentSummary, OnboardingRecord } from "../../api/types.ts";
 import { Link } from "../../router.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
 import { useApiQuery } from "../../api/query.ts";
+import { usePendingApprovals } from "../../api/onboarding.ts";
 import { formatDateTime, shortAddress } from "../../api/format.ts";
 import { StatusBadge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
@@ -33,10 +34,9 @@ export default function FleetPage() {
     wallet.account ? `/api/agents/onboard?operator=${wallet.account}` : null,
     { interval: 5_000, enabled: Boolean(wallet.account) },
   );
-  const pending = useApiQuery<{ items: OnboardingRecord[] }>(
-    wallet.account ? `/api/agents/onboard?operator=${wallet.account}&status=CONSENTED` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
-  );
+  // The shell owns the badge's 5s poll; read the same cache entry without
+  // scheduling a second interval that would cancel the shell's fetch.
+  const pending = usePendingApprovals(wallet.account, { poll: false });
 
   const fleetAgents = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
   const onboardingRecords = onboarding.data?.items ?? [];

@@ -36,7 +36,7 @@ export function AcceptOfferDialog({
   const router = useRouter();
   const tx = useTx({ config });
   const [preflight, setPreflight] = useState<string | null>(null);
-  const balances = useBalances(wallet.account);
+  const balances = useBalances(open ? wallet.account : null, { poll: false });
 
   useEffect(() => {
     if (open) {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { privateKeyToAccount } from "viem/accounts";
 import { MemoryStore } from "../apps/api/src/store.ts";
 import { buildApi } from "../apps/api/src/server.ts";
+import { expireIfNeeded } from "../apps/api/src/service.ts";
 import { hashCanonicalJson } from "../apps/api/src/hashing.ts";
 import { inviteMessage, joinMessage } from "../apps/api/src/signatures.ts";
 import { ADDR, CLOCK, OPERATOR_KEY, RUNTIME_KEY, FakeChain, testConfig } from "./api-support.ts";
@@ -352,4 +353,35 @@ test("onboarding negative cases are typed", async () => {
   assert.equal(lateJoin.json().error.code, "onboarding_expired");
 
   await api.close();
+});
+
+test("an already expired invite is not rewritten and republished on every read", async () => {
+  let published = 0;
+  const record = {
+    id: "invite-expired",
+    status: "INVITED",
+    deadline: 100,
+    updatedAt: 100,
+  };
+  const ctx = {
+    now: () => 200,
+    events: {
+      publish: () => {
+        published += 1;
+      },
+    },
+    store: {
+      updateOnboarding: async (_id: string, patch: Record<string, unknown>) => ({ ...record, ...patch }),
+    },
+  } as never;
+
+  const first = await expireIfNeeded(ctx, record as never);
+  assert.equal(first.status, "EXPIRED");
+  assert.equal(published, 1);
+
+  // The second read found EXPIRED already; republishing made the console
+  // invalidate the list that produced the read.
+  const second = await expireIfNeeded(ctx, first);
+  assert.equal(second.status, "EXPIRED");
+  assert.equal(published, 1);
 });

@@ -22,7 +22,7 @@ export default function LenderPage() {
     wallet.account ? `/api/agents?operator=${wallet.account}` : null,
     { interval: 5_000, enabled: Boolean(wallet.account) },
   );
-  const balances = useBalances(wallet.account);
+  const balances = useBalances(wallet.account, { poll: false });
   const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: 15_000 });
   const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: 15_000 });
 

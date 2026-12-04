@@ -85,14 +85,36 @@ async function fetchApi<T>(path: string, signal: AbortSignal): Promise<T> {
   }
 }
 
-export function invalidate(prefix: string | string[]): void {
+export function matchesInvalidate(
+  path: string,
+  prefixes: string[],
+  except: string[] = [],
+): boolean {
+  if (except.some((item) => path.startsWith(item))) return false;
+  return prefixes.some((item) => path.startsWith(item));
+}
+
+export function invalidate(
+  prefix: string | string[],
+  options: { except?: string[]; cancelRefetch?: boolean } = {},
+): void {
   const prefixes = Array.isArray(prefix) ? prefix : [prefix];
-  void queryClient.invalidateQueries({
-    predicate: (query) => {
-      const path = query.queryKey[1];
-      return typeof path === "string" && prefixes.some((item) => path.startsWith(item));
+  const except = options.except ?? [];
+  void queryClient.invalidateQueries(
+    {
+      predicate: (query) => {
+        const path = query.queryKey[1];
+        if (typeof path !== "string") return false;
+        // Agent and decision projections share the `/api/agents` prefix, but
+        // the onboarding queue is a separate read. Without this, a decision
+        // event refetches every agent subresource, including that endpoint.
+        return matchesInvalidate(path, prefixes, except);
+      },
     },
-  });
+    // Callers that mirror a live stream must not cancel a poll that is already
+    // in flight; joining it keeps the response and avoids a canceled request.
+    { cancelRefetch: options.cancelRefetch ?? true },
+  );
 }
 
 export function invalidateAll(): void {
@@ -123,7 +145,8 @@ export function useApiQuery<T>(
     loading: active && query.isPending,
     refreshing: active && query.isFetching && !query.isPending,
     refetch: () => {
-      void query.refetch();
+      // Join an in-flight poll instead of cancelling and restarting it.
+      void query.refetch({ cancelRefetch: false });
     },
     updatedAt: query.dataUpdatedAt || null,
   };

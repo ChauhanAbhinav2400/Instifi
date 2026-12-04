@@ -10,11 +10,15 @@ import { erc20Abi } from "../tx/abis.ts";
  * also allows a direct chain fallback so the Max button and affordability
  * checks still work on deployments where the projection is not wired yet.
  */
-export function useBalances(address: Address | null): QueryResult<Balances> {
+export function useBalances(
+  address: Address | null,
+  options: { poll?: boolean } = {},
+): QueryResult<Balances> {
   const config = useAppConfig();
+  const poll = options.poll ?? true;
   const query = useApiQuery<Balances>(
     address ? `/api/balances/${address}` : null,
-    { interval: 5_000, enabled: Boolean(address) },
+    { interval: poll ? 5_000 : undefined, enabled: Boolean(address) },
   );
   const [fallback, setFallback] = useState<Balances | null>(null);
   const [fallbackFailed, setFallbackFailed] = useState(false);
