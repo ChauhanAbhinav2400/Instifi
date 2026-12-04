@@ -1,0 +1,16 @@
+{
+  "name": "@instifi/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Outbound-only InstiFi lender runtime",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test --test-concurrency=1 ../../tests/agent-*.test.ts"
+  },
+  "dependencies": {
+    "viem": "^2.58.0",
+    "zod": "^4.0.0"
+  }
+}
