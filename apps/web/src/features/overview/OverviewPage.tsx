@@ -29,7 +29,8 @@ export default function OverviewPage() {
   );
   const activity = useApiQuery<HcsActivity>("/api/hcs/activity?limit=4", { interval: 5_000 });
 
-  const agentList = agents.data?.agents ?? [];
+  // Retired agents keep their history but are not lenders any more.
+  const agentList = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
   const liquidity = sumAtomic(agentList.map((agent) => agent.vaultAccounting?.availableLiquidity));
   const activeAgents = agentList.filter((agent) => agent.status === "ACTIVE").length;
   const openRequests = requests.data?.requests?.length ?? 0;
