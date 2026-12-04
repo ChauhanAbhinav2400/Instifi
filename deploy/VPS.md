@@ -33,13 +33,36 @@ Create the shared network the stack expects:
 docker network create ai-net
 ```
 
-## 2. Files
+## 2. Pick a database layout
+
+**A. Bundled Postgres (fresh VPS)** — `deploy/compose.vps.yaml` creates a
+Postgres container and a named volume.
+
+**B. Existing Postgres on `ai-net`** — `deploy/compose.vps.external-db.yaml`
+has no `postgres` service. `DATABASE_URL` must point at the existing
+container's network alias:
+
+```bash
+docker network inspect ai-net \
+  --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}'
+```
+
+```env
+DATABASE_URL=postgres://USER:PASSWORD@DB_CONTAINER_NAME:5432/instifi
+```
+
+Use a dedicated database and role (`CREATE DATABASE instifi OWNER instifi`)
+rather than sharing another application's schema. Compose cannot express
+`depends_on: postgres: condition: service_healthy` for a service in a different
+project, so option B keeps only `migrate` before `api`.
+
+## 3. Files
 
 Put these next to each other in one directory, for example `/srv/instifi`:
 
 | File | From |
 |---|---|
-| `compose.yaml` | `deploy/compose.vps.yaml` |
+| `compose.yaml` | `deploy/compose.vps.yaml` or `deploy/compose.vps.external-db.yaml` |
 | `.env` | copy of `deploy/env.vps.example`, filled in |
 
 ```bash
@@ -54,7 +77,7 @@ chmod 600 .env
 DATABASE_URL=postgres://instifi:<password>@postgres:5432/instifi
 ```
 
-## 3. Values that are not optional
+## 4. Values that are not optional
 
 | Key | Why |
 |---|---|
@@ -70,7 +93,7 @@ DATABASE_URL=postgres://instifi:<password>@postgres:5432/instifi
 
 Generate the database password with `openssl rand -hex 24` so it stays URL-safe.
 
-## 4. Start
+## 5. Start
 
 ```bash
 docker compose pull
@@ -79,7 +102,21 @@ docker compose ps
 docker compose logs -f api
 ```
 
-Order is enforced by the compose file: Postgres becomes healthy, `migrate`
+The migration runner applies plain SQL files from
+`apps/api/src/db/migrations` (`*.up.sql` / `*.down.sql`). It is not
+`drizzle-kit`: drizzle only provides the typed client and the schema types here,
+and `drizzle-kit push` would diff the database and is not part of the deploy.
+The runner takes a session advisory lock, so it is safe to run on every start.
+
+Manual commands:
+
+```bash
+docker compose run --rm migrate                 # apply pending migrations
+docker compose run --rm migrate pnpm db:check   # drift / checksum / float check
+docker compose run --rm migrate pnpm exec tsx scripts/migrate.ts --to 0003  # rollback
+```
+
+Order is enforced by the compose file: the database is reachable, `migrate`
 runs to completion, the API starts and passes its healthcheck, then the web
 container starts.
 
@@ -92,7 +129,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8686/
 
 Open `http://<vps-ip>:8686` and connect a wallet on Hedera Testnet (296).
 
-## 5. Exposure
+## 6. Exposure
 
 The stack publishes two ports:
 
@@ -106,7 +143,7 @@ The stack publishes two ports:
 For a domain and HTTPS, put Caddy or nginx in front of `8686` and update
 `PUBLIC_WEB_URL` / `CORS_ORIGINS` to the HTTPS origin.
 
-## 6. Update and roll back
+## 7. Update and roll back
 
 ```bash
 docker compose pull
@@ -116,7 +153,7 @@ docker compose up -d
 `migrate` runs again on every start and is idempotent. To roll back, set the
 image variables to the previous `sha-…` tag and repeat.
 
-## 7. Backups
+## 8. Backups
 
 The only stateful volume is `instifi_pgdata`. The chain and HCS remain the
 source of truth for on-chain records, but decisions and projections live in
@@ -126,7 +163,7 @@ Postgres:
 docker compose exec -T postgres pg_dump -U instifi instifi | gzip > instifi-$(date +%F).sql.gz
 ```
 
-## 8. Lender runtimes
+## 9. Lender runtimes
 
 Point a runtime at `PUBLIC_API_BASE_URL` and hand it `/agent-skill.md`. The API
 serves that document, so a runtime never needs this repository. Three runtimes
