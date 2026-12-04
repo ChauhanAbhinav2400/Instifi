@@ -8,6 +8,7 @@ import { walletClientFromProvider, walletErrorMessage } from "../../wallet/chain
 import { Alert } from "../../ui/Feedback.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
+import { CopyValue } from "../../ui/CopyValue.tsx";
 import { useToast } from "../../ui/Toast.tsx";
 import {
   InviteForm,
@@ -47,11 +48,17 @@ export function OnboardDialog({
   open,
   onClose,
   fallbackVault,
+  vaults,
+  creatingVault,
+  onCreateVault,
   pending,
 }: {
   open: boolean;
   onClose: () => void;
   fallbackVault: Address | null;
+  vaults: { vaults: Address[]; loading: boolean; error: unknown };
+  creatingVault: boolean;
+  onCreateVault: () => void;
   pending: {
     items: OnboardingRecord[];
     loading: boolean;
@@ -99,6 +106,10 @@ export function OnboardDialog({
   }, [open]);
 
   const busy = preparing || signing;
+  // The invite binds a vault, so onboarding needs one before the form is useful.
+  // Fleet reads the operator's vaults from the factory; a fresh one shows up
+  // here as soon as the create transaction confirms.
+  const vault = vaults.vaults.length ? vaults.vaults[vaults.vaults.length - 1] : fallbackVault;
 
   const connect = () => {
     void wallet.connect().catch((cause) => {
@@ -112,15 +123,15 @@ export function OnboardDialog({
   };
 
   const startReview = async () => {
-    const result = validateInvite(values, wallet.account, fallbackVault);
+    const result = validateInvite(values, wallet.account, vault);
     setErrors(result.errors);
     setShowErrors(true);
     setPrepareError(null);
     setSignError(null);
     setStage(null);
     if (!result.draft) return;
-    if (!fallbackVault) {
-      setPrepareError("Create the operator vault before preparing an invite.");
+    if (!vault) {
+      setPrepareError("Create the operator vault first; the invite is registered against it.");
       return;
     }
 
@@ -278,6 +289,46 @@ export function OnboardDialog({
             </Alert>
           ) : null}
 
+          {step === "form" && wallet.account ? (
+            <div className="onboard-section">
+              <p className="onboard-section-title">Step 1 · Operator vault</p>
+              <p className="hint">
+                The vault holds the lender's iUSDC and belongs to the operator wallet. The
+                runtime is registered against it and can never withdraw from it.
+              </p>
+              {vault ? (
+                <div className="stack stack-2">
+                  <div className="cluster-between">
+                    <CopyValue value={vault} display={vault} label="Copy vault address" />
+                  </div>
+                  <p className="hint">
+                    A new vault starts empty. Fund it from the Lender dashboard after the
+                    agent is registered; the runtime can reserve capital but never move it.
+                  </p>
+                </div>
+              ) : vaults.loading ? (
+                <p className="muted">Reading your vaults from the factory…</p>
+              ) : vaults.error ? (
+                <p className="hint" role="alert">
+                  Could not read your vaults:{" "}
+                  {vaults.error instanceof Error ? vaults.error.message : "factory read failed"}
+                </p>
+              ) : (
+                <div className="stack stack-3">
+                  <p className="muted">
+                    This wallet does not own a lender vault yet. Create one now: the invite is
+                    prepared against it, and the registry rejects a registration without it.
+                  </p>
+                  <div className="cluster">
+                    <Button variant="primary" size="sm" onClick={onCreateVault} loading={creatingVault}>
+                      Create lender vault
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+
           {step === "form" ? <SetupPromptCard prompt={prompt} /> : null}
 
           {step === "form" ? (
@@ -287,7 +338,7 @@ export function OnboardDialog({
                 onChange={changeField}
                 errors={errors}
                 operator={wallet.account}
-                vault={fallbackVault}
+                vault={vault}
                 confirmed={confirmed}
                 onConfirmedChange={setConfirmed}
                 onSubmit={() => void startReview()}
