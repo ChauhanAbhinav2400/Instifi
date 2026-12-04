@@ -789,7 +789,7 @@ export class PostgresStore implements ApiStore {
 
   private async hydrateAgent(record: AgentRecord): Promise<AgentRecord> {
     const onboarding = await this.rows(
-      `SELECT id, deadline, profile, registered_at
+      `SELECT id, deadline, profile, metadata_uri, registered_at
          FROM onboarding_records
         WHERE chain_id = $1 AND agent_id = $2
         ORDER BY updated_at DESC LIMIT 1`,
@@ -822,6 +822,9 @@ export class PostgresStore implements ApiStore {
       description:
         record.description ??
         (typeof profile.description === "string" ? profile.description : null),
+      metadataURI:
+        record.metadataURI ||
+        (onboarding[0] ? text(onboarding[0].metadata_uri) : record.metadataURI),
       onboardingId: record.onboardingId ?? (onboarding[0] ? text(onboarding[0].id) : null),
       consentDeadline:
         record.consentDeadline ?? (onboarding[0] ? integer(onboarding[0].deadline) : null),
