@@ -3278,11 +3278,11 @@ a.hero-tile:hover {
 /* ---------- 8. Dark mode keeps the blocks, swaps the canvas ---------- */
 
 :root[data-theme="dark"] .brand-mark::before {
-  box-shadow: 4px 4px 0 var(--cream);
+  box-shadow: 4px 4px 0 #000000;
 }
 
 :root[data-theme="dark"] .btn-primary {
-  box-shadow: 4px 4px 0 var(--cream);
+  box-shadow: 4px 4px 0 #000000;
 }
 
 :root[data-theme="dark"] .overview-hero .btn-secondary {
@@ -3291,9 +3291,9 @@ a.hero-tile:hover {
 }
 
 :root[data-theme="dark"] .app-footer {
-  background: #262222;
-  color: var(--cream);
-  border-top-color: var(--cream);
+  background: #202020;
+  color: var(--color-fg-muted);
+  border-top-color: var(--color-border);
 }
 
 :root[data-theme="dark"] :is(.footer-logo, .footer-link, .footer-col-title, .footer-blurb) {
@@ -3306,7 +3306,7 @@ a.hero-tile:hover {
 }
 
 :root[data-theme="dark"] :is(.footer-meta, .footer-bottom, .footer-address .copy-value, .footer-address button, .footer-address span) {
-  color: #c9beb4;
+  color: #9a9a9a;
 }
 
 /* ---------- 9. Responsive: 1200 / 960 / 640 ---------- */
