@@ -11,6 +11,7 @@ broadcast/
 tmp/
 coverage/
 deployments/local.json
+deployments/local.progress.json
 *.log
 
 contracts/lib/

@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS outbox, hcs_mirror_cursors, hcs_messages CASCADE;
