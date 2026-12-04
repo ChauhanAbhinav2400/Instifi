@@ -27,6 +27,8 @@ export interface HcsEnvelope {
   observedAt: number;
   signature: string;
   terms?: Record<string, unknown>;
+  /** The agent's rationale, trimmed to keep the message under one HCS chunk. */
+  reason?: string;
 }
 
 export interface TopicBinding {
@@ -65,6 +67,12 @@ export function fitEnvelope(envelope: HcsEnvelope): { message: string; trimmed: 
     message = JSON.stringify(candidate);
   }
   if (byteLength(message) > HCS_MAX_BYTES) {
+    const { reason: _reason, ...rest } = candidate;
+    candidate = rest;
+    trimmed.push("reason");
+    message = JSON.stringify(candidate);
+  }
+  if (byteLength(message) > HCS_MAX_BYTES) {
     const { policyHash: _policyHash, ...rest } = candidate;
     candidate = rest;
     trimmed.push("policyHash");
@@ -91,6 +99,8 @@ export function decisionEnvelope(input: {
   observedAt: number;
   signature: string;
   terms?: Record<string, unknown>;
+  /** The agent's rationale, trimmed to keep the message under one HCS chunk. */
+  reason?: string;
   at?: number;
 }): HcsEnvelope {
   return {
@@ -108,5 +118,6 @@ export function decisionEnvelope(input: {
     observedAt: input.observedAt,
     signature: input.signature,
     ...(input.terms ? { terms: input.terms } : {}),
+    ...(input.reason ? { reason: input.reason.slice(0, 200) } : {}),
   };
 }

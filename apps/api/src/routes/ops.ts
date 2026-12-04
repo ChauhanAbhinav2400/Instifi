@@ -469,6 +469,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
               observedAt: record.observedAt,
               signature: record.signature,
               terms: record.terms ?? undefined,
+              reason: record.reason,
               at: now(),
             }),
           );

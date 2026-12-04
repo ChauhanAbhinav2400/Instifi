@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { keccak256, stringToHex } from "viem";
 import type { AgentConfig } from "./config.ts";
 import { evaluate, type EvaluationFacts } from "./engine.ts";
+import { decideWithStrategy } from "./strategist.ts";
 import { buildEngineDecision, DecisionPublisher } from "./decisions.ts";
 import { actionFromDecision, type ChainReader, type OfferAction } from "./execute.ts";
 import { policyHash } from "./policy.ts";
@@ -21,6 +22,8 @@ export type OfferSubmitter = { send(action: OfferAction): Promise<Hex> };
 export type ProcessRequestOptions = {
   policy: Policy; requestId: string; facts: EvaluationFacts; state: AgentState; now: number; maxActionsPerHour: number;
   decisionContext: { chainId: number; registry: Address; agentId: string; runtime: Address; policyHash: Hex };
+  /** Optional smart layer; defaults to the deterministic engine. */
+  decide?: (facts: EvaluationFacts) => Promise<EngineDecision>;
   execute: (decision: EngineDecision) => Promise<{ txHash: Hex; offerId?: string; confirmed?: boolean }>;
   publish?: (decision: EngineDecision, txHash: Hex | null, error?: string) => Promise<string | void>;
   save?: (state: AgentState) => void; throttleSeconds?: number;
@@ -40,7 +43,7 @@ export type ProcessResult =
  */
 export async function processRequest(options: ProcessRequestOptions): Promise<ProcessResult> {
   const { state, policy, requestId, facts } = options;
-  const decision = evaluate(policy, facts);
+  const decision = options.decide ? await options.decide(facts) : evaluate(policy, facts);
   const requestState = state.requests[requestId] ?? emptyRequestState();
   const save = options.save ?? (() => undefined);
   if (decision.kind === "ABSTAIN") {
@@ -191,6 +194,22 @@ export async function runOnce(options: RunOnceOptions): Promise<TickResult> {
       now: now(),
       maxActionsPerHour: options.maxActionsPerHour ?? options.config.maxActionsPerHour,
       save,
+      decide: async (requestFacts) => {
+        const result = await decideWithStrategy({
+          policy: options.policy,
+          facts: requestFacts,
+          strategy: options.config.strategy,
+          model: options.config.model,
+        });
+        if (result.source !== "rules") {
+          options.logger.info("strategy.decision", {
+            source: result.source,
+            requestId: summary.requestId,
+            rationale: result.rationale?.slice(0, 120) ?? null,
+          });
+        }
+        return result.decision;
+      },
     });
     if (result.kind === "acted") acted++;
     else if (result.kind === "abstain") abstained++;

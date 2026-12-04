@@ -2,12 +2,16 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { Address, Hex } from "./types.ts";
+import type { ModelConfig } from "./strategist.ts";
 import type { LogLevel } from "./log.ts";
 
 export type SignerSource = { provider: "env"; privateKey: Hex } | { provider: "keystore"; path: string };
 
 export type AgentConfig = {
   apiUrl: string;
+  /** "rules" follows the deterministic engine; "smart" lets a model propose, still guarded. */
+  strategy: "rules" | "smart";
+  model: ModelConfig | null;
   rpcUrl: string | null;
   chainId: number | null;
   registry: Address | null;
@@ -52,8 +56,12 @@ export function loadConfig(input: ConfigInput = {}): AgentConfig {
   const env = input.env ?? process.env;
   const cwd = input.cwd ?? process.cwd();
   const apiUrl = normalizeUrl(input.apiUrl ?? env.INSTIFI_API_URL ?? env.PUBLIC_API_BASE_URL ?? env.API_BASE_URL, "INSTIFI_API_URL");
+  const strategy: "rules" | "smart" =
+    (env.AGENT_STRATEGY ?? "").trim().toLowerCase() === "smart" ? "smart" : "rules";
   return {
     apiUrl,
+    strategy,
+    model: loadModelConfig(env, strategy),
     rpcUrl: optionalUrl(input.rpcUrl ?? env.INSTIFI_RPC_URL ?? env.HEDERA_RPC_URL, "INSTIFI_RPC_URL"),
     chainId: optionalInteger(input.chainId ?? env.INSTIFI_CHAIN_ID ?? env.CHAIN_ID, "INSTIFI_CHAIN_ID", 1, 2 ** 31 - 1),
     registry: optionalAddress(input.registry ?? env.INSTIFI_REGISTRY_ADDRESS ?? env.REGISTRY_ADDRESS, "INSTIFI_REGISTRY_ADDRESS"),
@@ -67,6 +75,32 @@ export function loadConfig(input: ConfigInput = {}): AgentConfig {
     pollIntervalSeconds: optionalInteger(env.AGENT_POLL_INTERVAL_SECONDS, "AGENT_POLL_INTERVAL_SECONDS", 1, 3_600) ?? 15,
     logLevel: parseLogLevel(env.AGENT_LOG_LEVEL),
     signer: loadSignerSource(env, cwd),
+  };
+}
+
+function loadModelConfig(
+  env: Record<string, string | undefined>,
+  strategy: "rules" | "smart",
+): ModelConfig | null {
+  const baseUrl = env.MODEL_BASE_URL?.trim();
+  const apiKey = env.MODEL_API_KEY?.trim();
+  const name = env.MODEL_NAME?.trim();
+  if (!baseUrl && !apiKey && !name) {
+    if (strategy === "smart") {
+      throw new ConfigError(
+        "AGENT_STRATEGY=smart requires MODEL_BASE_URL, MODEL_API_KEY and MODEL_NAME",
+      );
+    }
+    return null;
+  }
+  if (!baseUrl || !apiKey || !name) {
+    throw new ConfigError("MODEL_BASE_URL, MODEL_API_KEY and MODEL_NAME must be set together");
+  }
+  return {
+    baseUrl,
+    apiKey,
+    name,
+    timeoutMs: optionalInteger(env.MODEL_TIMEOUT_MS, "MODEL_TIMEOUT_MS", 1_000, 120_000) ?? 20_000,
   };
 }
 
