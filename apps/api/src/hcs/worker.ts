@@ -6,7 +6,10 @@ import {
   type OutboxTransport,
 } from "../db/outbox.ts";
 import type { Store } from "../db/store.ts";
+import type { ApiStore } from "../store.ts";
+import type { ChainReads } from "../chain.ts";
 import { mirrorMessagePage } from "../db/hcs-mirror.ts";
+import { hydrateDecisionMessages } from "./decisions.ts";
 import { configuredTopics } from "./envelope.ts";
 import { createHederaTransport, fetchTopicMessages } from "./hedera.ts";
 
@@ -32,6 +35,10 @@ export interface HcsWorkers {
 export interface HcsWorkerOptions {
   store: Store;
   config: ApiConfig;
+  /** Product store that receives hydrated decisions and missing agent rows. */
+  apiStore?: ApiStore;
+  /** Chain reads used to fill an agent row the database has not seen yet. */
+  chain?: ChainReads;
   env?: NodeJS.ProcessEnv;
   intervalMs?: number;
   now?: () => number;
@@ -121,6 +128,22 @@ export function startHcsWorkers(options: HcsWorkerOptions): HcsWorkers {
             topicKind: topic.kind,
             messages,
           });
+          // Only a contiguous page is safe to hydrate; a gap leaves ordering
+          // unknown and a later pass will revisit these sequences.
+          if (options.apiStore && options.chain && !page.gap) {
+            try {
+              await hydrateDecisionMessages({
+                apiStore: options.apiStore,
+                chain: options.chain,
+                messages,
+                chainId: config.chainId,
+                now: () => Math.floor(now() / 1000),
+              });
+            } catch (error) {
+              // Hydration is best effort; mirroring already succeeded.
+              status.lastError = `hcs_hydrate: ${(error as Error).message}`.slice(0, 280);
+            }
+          }
           status.lastIngestAt = now();
           const seen = BigInt(page.cursor);
           const previous = status.lastSequence === null ? -1n : BigInt(status.lastSequence);

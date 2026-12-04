@@ -78,7 +78,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     (ownsDataStore ? openStore({ databaseUrl: env.DATABASE_URL, env }) : null);
   const hcsWorkers =
     dataStore && config.topics && (options.hcsWorkers ?? !isTest)
-      ? startHcsWorkers({ store: dataStore, config, env })
+      ? startHcsWorkers({ store: dataStore, config, env, apiStore: store, chain })
       : null;
   const events = new SseHub(config.chainId, now);
   const idempotency = new IdempotencyStore(now);

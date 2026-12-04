@@ -5,7 +5,13 @@ import { buildApi } from "../apps/api/src/server.ts";
 import { openMemoryStore } from "../apps/api/src/db/index.ts";
 import type { OutboxTransport, SubmitResult } from "../apps/api/src/db/outbox.ts";
 import { runRelayPass } from "../apps/api/src/db/outbox.ts";
-import { decisionEnvelope, fitEnvelope, HCS_MAX_BYTES } from "../apps/api/src/hcs/envelope.ts";
+import {
+  decisionEnvelope,
+  decisionMessage,
+  fitEnvelope,
+  HCS_MAX_BYTES,
+} from "../apps/api/src/hcs/envelope.ts";
+import { hashCanonicalJson } from "../apps/api/src/hashing.ts";
 import { fetchTopicMessages } from "../apps/api/src/hcs/hedera.ts";
 import { privateKeyToAccount } from "viem/accounts";
 import { canonicalJson } from "../packages/protocol/src/index.ts";
@@ -128,6 +134,49 @@ test("the envelope always fits one HCS message", () => {
   assert.ok(!("terms" in parsed));
 });
 
+test("decisionMessage keeps the full signed body when it fits one message", () => {
+  const body = decisionEnvelopeBody();
+  const signature = `0x${"ab".repeat(65)}`;
+  const result = decisionMessage({
+    chainId: 31337,
+    decisionId: body.decisionId,
+    decisionHash: hashCanonicalJson(body),
+    signature,
+    body,
+    at: CLOCK,
+  });
+
+  assert.equal(result.mode, "full");
+  assert.deepEqual(result.trimmed, []);
+  assert.ok(Buffer.byteLength(result.message, "utf8") <= HCS_MAX_BYTES);
+  const parsed = JSON.parse(result.message) as Record<string, unknown>;
+  assert.equal(parsed.type, "decision.recorded");
+  assert.equal(parsed.decisionId, body.decisionId);
+  assert.equal(parsed.signature, signature);
+  assert.deepEqual(parsed.body, body);
+});
+
+test("decisionMessage falls back to a compact envelope for a huge body", () => {
+  const body = decisionEnvelopeBody({ reason: "x".repeat(2_000) });
+  const signature = `0x${"ab".repeat(65)}`;
+  const result = decisionMessage({
+    chainId: 31337,
+    decisionId: body.decisionId,
+    decisionHash: hashCanonicalJson(body),
+    signature,
+    body,
+    at: CLOCK,
+  });
+
+  assert.equal(result.mode, "compact");
+  assert.ok(Buffer.byteLength(result.message, "utf8") <= HCS_MAX_BYTES);
+  const parsed = JSON.parse(result.message) as Record<string, unknown>;
+  assert.equal(parsed.decisionId, body.decisionId);
+  assert.equal(parsed.signature, signature);
+  assert.ok(!("body" in parsed));
+  assert.equal(parsed.reason, "x".repeat(200));
+});
+
 test("mirror pages map into stored HCS rows", async () => {
   const originalFetch = globalThis.fetch;
   const body = JSON.stringify({ type: "decision.recorded", decisionId: "d1" });
@@ -196,6 +245,11 @@ test("a recorded decision is queued for HCS and the relay publishes it once", as
   assert.equal(queued[0].topicId, TOPICS.decisions);
   assert.equal(queued[0].payload.type, "decision.recorded");
   assert.equal(queued[0].payload.decisionId, unsigned.decisionId);
+  const signedBody = queued[0].payload.body as Record<string, unknown>;
+  assert.equal(signedBody.decisionId, unsigned.decisionId);
+  assert.equal(signedBody.signature, undefined, "the body is unsigned");
+  assert.deepEqual(signedBody.reason, unsigned.reason);
+  assert.equal(queued[0].payload.signature, signature);
 
   const transport = new RecordingTransport();
   const first = await runRelayPass(dataStore, { owner: "test", transport });
