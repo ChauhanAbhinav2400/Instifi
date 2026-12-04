@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Address, OnboardingRecord } from "../../api/types.ts";
 import { api, errorCopy } from "../../api/client.ts";
-import { normalizeResponse } from "../../api/normalize.ts";
 import { invalidate } from "../../api/query.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
@@ -37,31 +36,11 @@ function inviteBody(draft: InviteDraft) {
   };
 }
 
-async function createInviteRecord(
+function createInviteRecord(
   body: Record<string, unknown>,
   signature: string,
 ): Promise<OnboardingRecord> {
-  const response = await fetch("/api/agents/onboard/invite", {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/json",
-      "Idempotency-Key": crypto.randomUUID(),
-    },
-    body: JSON.stringify({ ...body, signature }),
-  });
-  const payload = (await response.json().catch(() => null)) as
-    | OnboardingRecord
-    | { error?: { message?: string } }
-    | null;
-  if (!response.ok) {
-    const message =
-      payload && typeof payload === "object" && "error" in payload
-        ? payload.error?.message
-        : undefined;
-    throw new Error(message ?? "The platform could not create the invite.");
-  }
-  return normalizeResponse("/api/agents/onboard/invite", payload) as OnboardingRecord;
+  return api.post<OnboardingRecord>("/api/agents/onboard/invite", { ...body, signature });
 }
 
 export function OnboardDialog({

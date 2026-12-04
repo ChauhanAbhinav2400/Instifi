@@ -51,6 +51,8 @@ export function errorCopy(error: unknown): string {
         return "Too many requests. Wait a moment and retry.";
       case "not_configured":
         return "Not configured on this deployment.";
+      case "idempotency_key_required":
+        return "Retry the action; this request was missing its idempotency key.";
       case "capability_unavailable":
         return "This feature is unavailable on this deployment.";
       case "oracle_stale":
@@ -84,18 +86,35 @@ export type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  /** Stable across retries when the caller wants replay protection. */
+  idempotencyKey?: string;
 };
+
+/**
+ * Every write needs a key: the API rejects writes without one on faucet,
+ * decisions and onboarding. A fresh key per call matches user-initiated
+ * actions; callers that retry a prepared payload pass their own.
+ */
+function newIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `key_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? "GET";
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (options.body !== undefined) headers["content-type"] = "application/json";
+  if (method === "POST" || method === "PUT" || method === "DELETE") {
+    headers["idempotency-key"] = options.idempotencyKey ?? newIdempotencyKey();
+  }
+
   let response: Response;
   try {
     response = await fetch(path, {
       method,
-      headers:
-        options.body === undefined
-          ? { accept: "application/json" }
-          : { accept: "application/json", "content-type": "application/json" },
+      headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
@@ -142,7 +161,7 @@ export const api = {
   get<T>(path: string, signal?: AbortSignal) {
     return apiRequest<T>(path, { signal });
   },
-  post<T>(path: string, body: unknown) {
-    return apiRequest<T>(path, { method: "POST", body });
+  post<T>(path: string, body: unknown, idempotencyKey?: string) {
+    return apiRequest<T>(path, { method: "POST", body, idempotencyKey });
   },
 };

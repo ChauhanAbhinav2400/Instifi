@@ -18,6 +18,7 @@ export type ApiErrorCode =
   | "needs_association"
   | "unauthorized"
   | "rate_limited"
+  | "idempotency_key_required"
   | "not_configured"
   | "capability_unavailable"
   | "oracle_stale"
