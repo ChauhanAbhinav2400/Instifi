@@ -1,0 +1,858 @@
+import { randomBytes } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { AppError, parseWith } from "../errors.ts";
+import { byteLength, hashCanonicalJson, hashText } from "../hashing.ts";
+import { IdempotencyStore } from "../idempotency.ts";
+import { newestFirst, paginate } from "../pagination.ts";
+import {
+  AgentListQuery,
+  CancelBody,
+  ConfirmBody,
+  ConsentBody,
+  InviteBody,
+  InvitePrepareBody,
+  JoinBody,
+  OnboardingListQuery,
+  PositiveId,
+} from "../schemas.ts";
+import {
+  agentSummaries,
+  agentSummaryOf,
+  expireIfNeeded,
+  onboardingView,
+  registrationDocument,
+  requireProductStore,
+  type ServiceContext,
+} from "../service.ts";
+import {
+  cancelMessage,
+  inviteMessage,
+  joinMessage,
+  recoversTo,
+  sameAddress,
+} from "../signatures.ts";
+import type { AgentRecord, OnboardingRecord } from "../types.ts";
+import { API_BASES, ONBOARDING_BASES, mount, mountPost, type Handler } from "./surface.ts";
+
+const POLICY_MAX_BYTES = 16_384;
+const DEADLINE_MIN = 60;
+const DEADLINE_MAX = 3_600;
+
+interface Idem {
+  replay: unknown | null;
+  key: string;
+  actor: string;
+  requestHash: string;
+}
+
+export async function registerOnboardingRoutes(
+  app: FastifyInstance,
+  ctx: ServiceContext,
+): Promise<void> {
+  const { config, store, chain, events, idempotency, now } = ctx;
+
+  const registry = () => {
+    if (!config.contracts.LenderAgentRegistry) {
+      throw new AppError("manifest_invalid", "LenderAgentRegistry is missing from the manifest.");
+    }
+    return config.contracts.LenderAgentRegistry;
+  };
+
+  const requireRecord = async (id: string): Promise<OnboardingRecord> => {
+    const record = await store.getOnboarding(id);
+    if (!record) {
+      throw new AppError("onboarding_not_found", `Onboarding invite ${id} was not found.`, { id });
+    }
+    return expireIfNeeded(ctx, record);
+  };
+
+  const metadataURIFor = (id: string) =>
+    `${config.apiBase}/api/agents/onboard/${id}/registration.json`;
+
+  const assertMetadataURISafe = (uri: string) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(uri);
+    } catch {
+      throw new AppError("metadata_uri_invalid", "metadataURI is not a valid absolute URL.");
+    }
+    const loopback = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(parsed.hostname);
+    const testChain = config.network !== "hedera-testnet" || ctx.isTest;
+    if (parsed.protocol !== "https:" && !(loopback && testChain)) {
+      throw new AppError(
+        "metadata_uri_invalid",
+        "metadataURI must be HTTPS unless it is a loopback host on a test chain.",
+      );
+    }
+  };
+
+  const begin = (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    scope: string,
+    actor: string,
+    body: unknown,
+  ): Idem => {
+    const key = idempotency.requireKey(headerValue(request.headers["idempotency-key"]));
+    const requestHash = IdempotencyStore.requestHash(body);
+    const started = idempotency.start(scope, actor, key, requestHash);
+    if (started.kind === "replay") {
+      reply.header("idempotent-replay", "true");
+      reply.code(started.status);
+      return { replay: started.body, key, actor, requestHash };
+    }
+    idempotency.markPending(scope, actor, key, requestHash);
+    return { replay: null, key, actor, requestHash };
+  };
+
+  const finish = (
+    scope: string,
+    idem: Idem,
+    status: number,
+    body: unknown,
+  ): void => idempotency.complete(scope, idem.actor, idem.key, idem.requestHash, status, body);
+
+  const abandon = (scope: string, idem: Idem): void =>
+    idempotency.abandon(scope, idem.actor, idem.key);
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/invite/prepare                              */
+  /* ---------------------------------------------------------------- */
+  const prepareInviteHandler: Handler = async (request) => {
+    const body = parseWith(InvitePrepareBody, request.body);
+    if (sameAddress(body.operator, body.runtime)) {
+      throw new AppError("operator_runtime_same", "The operator and runtime addresses must differ.");
+    }
+    assertDeadline(now(), body.deadline);
+    if (byteLength(body.policy) > POLICY_MAX_BYTES) {
+      throw new AppError("policy_too_large", "Policy exceeds 16384 canonical bytes.", {
+        maxBytes: POLICY_MAX_BYTES,
+      });
+    }
+    const chainId = config.chainId;
+    const registryAddress = registry();
+    const metadataHash = hashCanonicalJson(body.profile);
+    const policyHash = hashCanonicalJson(body.policy);
+    const message = inviteMessage({
+      chainId,
+      operator: body.operator,
+      runtime: body.runtime,
+      vault: body.vault,
+      metadataHash,
+      policyHash,
+      deadline: body.deadline,
+    });
+    return {
+      metadataHash,
+      policyHash,
+      message,
+      vault: body.vault,
+      deadline: body.deadline,
+      canonicalization: "instifi.canonical-json.v1" as const,
+      chainId,
+      registry: registryAddress,
+    };
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/invite                                      */
+  /* ---------------------------------------------------------------- */
+  const inviteHandler: Handler = async (request, reply) => {
+    const body = parseWith(InviteBody, request.body);
+    const idem = begin(request, reply, "onboarding.invite", body.operator, body);
+    if (idem.replay !== null) return idem.replay;
+
+    try {
+      if (sameAddress(body.operator, body.runtime)) {
+        throw new AppError(
+          "operator_runtime_same",
+          "The operator and runtime addresses must differ.",
+        );
+      }
+      assertDeadline(now(), body.deadline);
+      if (byteLength(body.policy) > POLICY_MAX_BYTES) {
+        throw new AppError("policy_too_large", "Policy exceeds 16384 canonical bytes.", {
+          maxBytes: POLICY_MAX_BYTES,
+        });
+      }
+      const chainId = config.chainId;
+      const registryAddress = registry();
+      const metadataHash = hashCanonicalJson(body.profile);
+      const policyHash = hashCanonicalJson(body.policy);
+      const message = inviteMessage({
+        chainId,
+        operator: body.operator,
+        runtime: body.runtime,
+        vault: body.vault,
+        metadataHash,
+        policyHash,
+        deadline: body.deadline,
+      });
+      const valid = await recoversTo(message, body.signature, body.operator);
+      if (!valid) {
+        throw new AppError(
+          "invite_signature_invalid",
+          "Invite signature does not recover to the operator.",
+        );
+      }
+
+      const id = randomBytes(16).toString("hex");
+      const metadataURI = metadataURIFor(id);
+      assertMetadataURISafe(metadataURI);
+      const createdAt = now();
+      const record: OnboardingRecord = {
+        id,
+        chainId,
+        registry: registryAddress,
+        status: "INVITED",
+        operator: body.operator,
+        runtime: body.runtime,
+        vault: body.vault,
+        profile: body.profile,
+        metadataURI,
+        metadataHash,
+        policyHash,
+        deadline: body.deadline,
+        expiresAt: Math.max(createdAt + 900, body.deadline),
+        digest: null,
+        consent: null,
+        agentId: null,
+        txHash: null,
+        hashTxHash: null,
+        cancelledAt: null,
+        registeredAt: null,
+        createdAt,
+        updatedAt: createdAt,
+      };
+      await store.insertOnboarding(record);
+      await store.putAudit("onboarding", "invite", id, {
+        id,
+        operator: body.operator,
+        runtime: body.runtime,
+        metadataHash,
+        policyHash,
+        deadline: body.deadline,
+      });
+
+      const response = {
+        id,
+        status: "INVITED" as const,
+        chainId,
+        registry: registryAddress,
+        vault: body.vault,
+        runtime: body.runtime,
+        operator: body.operator,
+        profile: body.profile,
+        metadataURI,
+        metadataHash,
+        policyHash,
+        deadline: body.deadline,
+        expiresAt: record.expiresAt,
+        createdAt,
+        apiBase: config.apiBase,
+        skillUrl: `${config.publicOrigin}/agent-skill.md`,
+      };
+      events.publish("onboarding.status", { inviteId: id, status: "INVITED" });
+      finish("onboarding.invite", idem, 201, response);
+      reply.code(201);
+      reply.header("location", `/api/agents/onboard/${id}`);
+      return response;
+    } catch (error) {
+      abandon("onboarding.invite", idem);
+      throw error;
+    }
+  };
+
+  for (const base of ONBOARDING_BASES) {
+    mountPost(app, [base], "/invite/prepare", prepareInviteHandler);
+    mountPost(app, [base], "/invite", inviteHandler);
+  }
+  // Plan aliases: `/api/v1/onboarding/invites/prepare` and `/api/v1/onboarding/invites`.
+  mountPost(app, ["/api/v1/onboarding"], "/invites/prepare", prepareInviteHandler);
+  mountPost(app, ["/api/v1/onboarding/invites"], "", inviteHandler);
+
+  /* ---------------------------------------------------------------- */
+  /* GET /agents/onboard                                              */
+  /* ---------------------------------------------------------------- */
+  mount(app, ONBOARDING_BASES, "", async (request, reply) => {
+    const query = parseWith(OnboardingListQuery, request.query);
+    requireProductStore(ctx);
+    const records = await store.listOnboarding();
+    const live: OnboardingRecord[] = [];
+    for (const record of records) live.push(await expireIfNeeded(ctx, record));
+    const filtered = live.filter((record) => {
+      if (query.status && record.status !== query.status) return false;
+      if (query.operator && !sameAddress(record.operator, query.operator)) return false;
+      if (query.chainId && record.chainId !== query.chainId) return false;
+      if (query.registry && !sameAddress(record.registry, query.registry)) return false;
+      return true;
+    });
+    const ordered = newestFirst(filtered, (record) => record.createdAt, (record) => record.id);
+    const page = paginate(ordered, {
+      cursor: query.cursor,
+      scope: "onboarding.queue",
+      limit: query.limit,
+      id: (record) => record.id,
+    });
+    const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    reply.header("cache-control", "no-store");
+    const items = page.items.map(onboardingView);
+    return {
+      items,
+      records: items,
+      nextCursor: page.nextCursor,
+      asOfBlock: block,
+      stale: false,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /agents/onboard/:id                                          */
+  /* ---------------------------------------------------------------- */
+  mount(app, ONBOARDING_BASES, "/:id", async (request, reply) => {
+    const params = request.params as { id: string };
+    const record = await requireRecord(params.id);
+    reply.header("cache-control", "no-store");
+    return onboardingView(record);
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /agents/onboard/:id/registration.json                        */
+  /* ---------------------------------------------------------------- */
+  mount(app, ONBOARDING_BASES, "/:id/registration.json", async (request, reply) => {
+    const params = request.params as { id: string };
+    const record = await requireRecord(params.id);
+    if (record.status === "EXPIRED" && record.agentId === null) {
+      throw new AppError("onboarding_not_found", `Onboarding invite ${params.id} was not found.`, {
+        id: params.id,
+      });
+    }
+    reply.header(
+      "cache-control",
+      record.status === "REGISTERED" ? "public, max-age=60" : "no-store",
+    );
+    return registrationDocument(ctx, record);
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/:id/join                                    */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, ONBOARDING_BASES, "/:id/join", async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = parseWith(JoinBody, request.body);
+    const idem = begin(request, reply, "onboarding.join", params.id, body);
+    if (idem.replay !== null) return idem.replay;
+
+    try {
+      requireChain(chain.available);
+      const record = await requireRecord(params.id);
+      assertStatus(record, ["INVITED"], "join_already_consumed");
+      if (!sameAddress(record.runtime, body.runtime)) {
+        throw new AppError("runtime_mismatch", "Join runtime does not match the invited runtime.");
+      }
+      if (body.signature) {
+        const deadline = body.signatureDeadline ?? record.deadline;
+        assertSignatureDeadline(now(), deadline);
+        const message = joinMessage({
+          chainId: record.chainId,
+          id: record.id,
+          runtime: record.runtime,
+          deadline,
+        });
+        const valid = await recoversTo(message, body.signature, record.runtime);
+        if (!valid) {
+          throw new AppError(
+            "join_signature_invalid",
+            "Join signature does not recover to the invited runtime.",
+          );
+        }
+      }
+
+      const nonce = await chain.consentNonce(record.operator);
+      const digest = await chain.runtimeDigest({
+        operator: record.operator,
+        runtime: record.runtime,
+        agentId: "0",
+        vault: record.vault,
+        metadataURIHash: hashText(record.metadataURI),
+        nonce,
+        deadline: record.deadline,
+      });
+      if (!digest) {
+        throw new AppError("unavailable", "The registry did not return a runtime digest.");
+      }
+      const updated = await store.updateOnboarding(record.id, {
+        status: "JOINED",
+        digest,
+        updatedAt: now(),
+      });
+      await store.putAudit("onboarding", "join", record.id, {
+        id: record.id,
+        runtime: record.runtime,
+        digest,
+      });
+      const response = {
+        id: record.id,
+        status: "JOINED" as const,
+        digest,
+        vault: record.vault,
+        metadataURI: record.metadataURI,
+        metadataHash: record.metadataHash,
+        policyHash: record.policyHash,
+        deadline: record.deadline,
+      };
+      events.publish("onboarding.status", { inviteId: record.id, status: updated.status });
+      finish("onboarding.join", idem, 200, response);
+      reply.code(200);
+      return response;
+    } catch (error) {
+      abandon("onboarding.join", idem);
+      throw error;
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/:id/consent                                 */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, ONBOARDING_BASES, "/:id/consent", async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = parseWith(ConsentBody, request.body);
+    const idem = begin(request, reply, "onboarding.consent", params.id, body);
+    if (idem.replay !== null) return idem.replay;
+
+    try {
+      requireChain(chain.available);
+      const record = await requireRecord(params.id);
+      assertStatus(record, ["JOINED"], "consent_already_consumed");
+      if (!record.digest) {
+        throw new AppError("invalid_state_transition", "Join has not produced a digest yet.");
+      }
+
+      const valid = await recoversTo({ raw: record.digest }, body.signature, record.runtime);
+      if (!valid) {
+        throw new AppError(
+          "consent_signature_invalid",
+          "Consent signature does not recover to the invited runtime.",
+        );
+      }
+
+      // The stored digest must still match the registry, otherwise the signature
+      // would revert inside `registerAgent`.
+      const nonce = await chain.consentNonce(record.operator);
+      const onchainDigest = await chain.runtimeDigest({
+        operator: record.operator,
+        runtime: record.runtime,
+        agentId: "0",
+        vault: record.vault,
+        metadataURIHash: hashText(record.metadataURI),
+        nonce,
+        deadline: record.deadline,
+      });
+      if (!onchainDigest || onchainDigest.toLowerCase() !== record.digest.toLowerCase()) {
+        throw new AppError(
+          "metadata_hash_mismatch",
+          "The stored digest no longer matches the registry runtimeDigest.",
+        );
+      }
+
+      const updated = await store.updateOnboarding(record.id, {
+        status: "CONSENTED",
+        consent: body.signature,
+        updatedAt: now(),
+      });
+      await store.putAudit("onboarding", "consent", record.id, {
+        id: record.id,
+        digest: record.digest,
+        signature: body.signature,
+      });
+      const response = {
+        id: record.id,
+        status: "CONSENTED" as const,
+        consent: body.signature,
+        deadline: record.deadline,
+        registration: {
+          chainId: record.chainId,
+          registry: record.registry,
+          operator: record.operator,
+          runtime: record.runtime,
+          metadataURI: record.metadataURI,
+          deadline: record.deadline,
+        },
+      };
+      events.publish("onboarding.status", { inviteId: record.id, status: updated.status });
+      finish("onboarding.consent", idem, 200, response);
+      reply.code(200);
+      return response;
+    } catch (error) {
+      abandon("onboarding.consent", idem);
+      throw error;
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/:id/confirm                                 */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, ONBOARDING_BASES, "/:id/confirm", async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = parseWith(ConfirmBody, request.body);
+    const idem = begin(request, reply, "onboarding.confirm", params.id, body);
+    if (idem.replay !== null) return idem.replay;
+
+    try {
+      const record = await requireRecord(params.id);
+      if (record.status === "REGISTERED") {
+        const identical =
+          record.agentId === body.agentId &&
+          sameAddress(record.vault, body.vault) &&
+          record.txHash?.toLowerCase() === body.txHash.toLowerCase();
+        if (!identical) {
+          throw new AppError(
+            "invalid_state_transition",
+            "This invite is already registered with different registration fields.",
+          );
+        }
+        const response = {
+          id: record.id,
+          status: "REGISTERED" as const,
+          agentId: record.agentId,
+          vault: record.vault,
+          txHash: record.txHash,
+          hashTxHash: record.hashTxHash,
+          registeredAt: record.registeredAt,
+        };
+        finish("onboarding.confirm", idem, 200, response);
+        reply.code(200);
+        return response;
+      }
+      if (record.status !== "CONSENTED") {
+        throw new AppError(
+          "invalid_state_transition",
+          `Confirm requires CONSENTED, current status is ${record.status}.`,
+        );
+      }
+      requireChain(chain.available);
+
+      const receipt = await chain.transactionReceipt(body.txHash);
+      if (!receipt) {
+        throw new AppError("unavailable", "Registration transaction receipt is not available yet.");
+      }
+      if (receipt.status !== "success") {
+        throw new AppError("registration_tx_failed", "The registration transaction reverted.");
+      }
+
+      const onchain = await chain.getAgent(body.agentId);
+      if (!onchain) {
+        throw new AppError("registration_mismatch", "The agent is not present in the registry.");
+      }
+      if (!sameAddress(String(onchain.operator), record.operator)) {
+        throw new AppError("registration_mismatch", "On-chain operator does not match the invite.");
+      }
+      if (!sameAddress(String(onchain.runtime), record.runtime)) {
+        throw new AppError("registration_mismatch", "On-chain runtime does not match the invite.");
+      }
+      if (String(onchain.metadataURI) !== record.metadataURI) {
+        throw new AppError(
+          "registration_mismatch",
+          "On-chain metadataURI does not match the invite.",
+        );
+      }
+      if (
+        !sameAddress(String(onchain.vault), record.vault) ||
+        !sameAddress(body.vault, record.vault)
+      ) {
+        throw new AppError("registration_mismatch", "Vault does not match the invite.");
+      }
+
+      const hasMetadataRegistry = Boolean(config.contracts.MetadataRegistry);
+      if (hasMetadataRegistry) {
+        if (!body.hashTxHash) {
+          throw new AppError(
+            "metadata_hash_mismatch",
+            "hashTxHash is required when MetadataRegistry is deployed.",
+          );
+        }
+        const hashes = await chain.metadataHashes(body.agentId);
+        if (!hashes) {
+          throw new AppError(
+            "metadata_hash_mismatch",
+            "Metadata hashes are not pinned for this agent.",
+          );
+        }
+        if (
+          hashes.metadataHash.toLowerCase() !== record.metadataHash.toLowerCase() ||
+          hashes.policyHash.toLowerCase() !== record.policyHash.toLowerCase()
+        ) {
+          throw new AppError(
+            "metadata_hash_mismatch",
+            "Pinned metadata hashes do not match the invite.",
+          );
+        }
+      }
+
+      const registeredAt = now();
+      const updated = await store.updateOnboarding(record.id, {
+        status: "REGISTERED",
+        agentId: body.agentId,
+        vault: body.vault,
+        txHash: body.txHash,
+        hashTxHash: body.hashTxHash ?? null,
+        registeredAt,
+        updatedAt: registeredAt,
+      });
+
+      const onchainStatus = String(onchain.status ?? "").toUpperCase();
+      const status =
+        onchainStatus === "ACTIVE" || onchainStatus === "PAUSED" || onchainStatus === "RETIRED"
+          ? (onchainStatus as AgentRecord["status"])
+          : "PENDING";
+      const agent: AgentRecord = {
+        agentId: body.agentId,
+        chainId: record.chainId,
+        operator: record.operator,
+        runtime: record.runtime,
+        vault: record.vault,
+        status,
+        name: record.profile.name,
+        description: record.profile.description ?? "",
+        metadataURI: record.metadataURI,
+        metadataHash: record.metadataHash,
+        policyHash: record.policyHash,
+        registeredAt,
+        onboardingId: record.id,
+        consentDeadline: record.deadline,
+        registrationTxHash: body.txHash,
+        lastDecision: null,
+        accounting: null,
+      };
+      await store.upsertAgent(agent);
+      await store.putAudit("onboarding", "registered", record.id, {
+        id: record.id,
+        agentId: body.agentId,
+        txHash: body.txHash,
+        hashTxHash: body.hashTxHash ?? null,
+      });
+
+      const response = {
+        id: record.id,
+        status: "REGISTERED" as const,
+        agentId: body.agentId,
+        vault: record.vault,
+        txHash: body.txHash,
+        ...(body.hashTxHash ? { hashTxHash: body.hashTxHash } : {}),
+        registeredAt,
+      };
+      events.publish("agent.registered", {
+        agentId: body.agentId,
+        operator: record.operator,
+        runtime: record.runtime,
+        vault: record.vault,
+        txHash: body.txHash,
+      });
+      events.publish("onboarding.status", {
+        inviteId: record.id,
+        status: updated.status,
+        agentId: body.agentId,
+      });
+      finish("onboarding.confirm", idem, 200, response);
+      reply.code(200);
+      return response;
+    } catch (error) {
+      abandon("onboarding.confirm", idem);
+      throw error;
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/:id/cancel                                  */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, ONBOARDING_BASES, "/:id/cancel", async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = parseWith(CancelBody, request.body);
+    const idem = begin(request, reply, "onboarding.cancel", params.id, body);
+    if (idem.replay !== null) return idem.replay;
+
+    try {
+      const record = await requireRecord(params.id);
+      if (!sameAddress(record.operator, body.operator)) {
+        throw new AppError("forbidden", "Only the invited operator can cancel this invite.");
+      }
+      assertSignatureDeadline(now(), body.deadline);
+
+      if (record.status === "CANCELLED") {
+        const response = {
+          id: record.id,
+          status: "CANCELLED" as const,
+          cancelledAt: record.cancelledAt ?? now(),
+        };
+        finish("onboarding.cancel", idem, 200, response);
+        reply.code(200);
+        return response;
+      }
+      if (record.status === "REGISTERED") {
+        throw new AppError("invalid_state_transition", "A registered agent cannot be cancelled.");
+      }
+
+      const message = cancelMessage({
+        chainId: record.chainId,
+        id: record.id,
+        operator: body.operator,
+        deadline: body.deadline,
+      });
+      const valid = await recoversTo(message, body.signature, body.operator);
+      if (!valid) {
+        throw new AppError(
+          "invite_signature_invalid",
+          "Cancel signature does not recover to the operator.",
+        );
+      }
+
+      const cancelledAt = now();
+      const updated = await store.updateOnboarding(record.id, {
+        status: "CANCELLED",
+        cancelledAt,
+        updatedAt: cancelledAt,
+      });
+      await store.putAudit("onboarding", "cancel", record.id, {
+        id: record.id,
+        operator: body.operator,
+      });
+      const response = { id: record.id, status: "CANCELLED" as const, cancelledAt };
+      events.publish("onboarding.status", { inviteId: record.id, status: updated.status });
+      finish("onboarding.cancel", idem, 200, response);
+      reply.code(200);
+      return response;
+    } catch (error) {
+      abandon("onboarding.cancel", idem);
+      throw error;
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /agents                                                      */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/agents", async (request, reply) => {
+    const query = parseWith(AgentListQuery, request.query);
+    const summaries = await agentSummaries(ctx, {
+      status: query.status,
+      operator: query.operator,
+    });
+    const ordered = newestFirst(
+      summaries,
+      (agent) => agent.registeredAt ?? 0,
+      (agent) => agent.agentId,
+    );
+    const page = paginate(ordered, {
+      cursor: query.cursor,
+      scope: "agents",
+      limit: query.limit,
+      id: (agent) => agent.agentId,
+    });
+    const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    reply.header("cache-control", "public, max-age=5");
+    return {
+      items: page.items,
+      agents: page.items,
+      nextCursor: page.nextCursor,
+      asOfBlock: block,
+      stale: false,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /agents/:id                                                  */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/agents/:id", async (request, reply) => {
+    const params = request.params as { id: string };
+    parseWith(PositiveId, params.id);
+    requireProductStore(ctx);
+    const record = await store.getAgent(params.id);
+    if (!record) {
+      throw new AppError("agent_not_found", `Agent ${params.id} was not found.`, {
+        agentId: params.id,
+      });
+    }
+    const summary = await agentSummaryOf(ctx, record);
+    const onboarding = (await store.listOnboarding()).find(
+      (item) => item.agentId === params.id && item.status === "REGISTERED",
+    );
+    reply.header("cache-control", "public, max-age=5");
+    const detail = {
+      ...summary,
+      onboardingId: onboarding?.id ?? null,
+      consentDeadline: onboarding?.deadline ?? null,
+      registrationTxHash: onboarding?.txHash ?? null,
+    };
+    return { ...detail, agent: detail };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /agents/:id/offers (agent offer list used by the web app)    */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/agents/:id/offers", async (request, reply) => {
+    const params = request.params as { id: string };
+    requireProductStore(ctx);
+    const records = await store.listOffers();
+    const offers = records.filter((offer) => offer.agentId === params.id);
+    reply.header("cache-control", "public, max-age=5");
+    return { offers, items: offers, nextCursor: null, asOfBlock: "0", stale: false };
+  });
+}
+
+function assertDeadline(now: number, deadline: number): void {
+  if (deadline < now + DEADLINE_MIN || deadline > now + DEADLINE_MAX) {
+    throw new AppError(
+      "invite_deadline_invalid",
+      `deadline must be between now + ${DEADLINE_MIN} and now + ${DEADLINE_MAX} seconds.`,
+      { minDeadline: now + DEADLINE_MIN, maxDeadline: now + DEADLINE_MAX },
+    );
+  }
+}
+
+function assertSignatureDeadline(now: number, deadline: number): void {
+  if (deadline < now - 60 || deadline > now + DEADLINE_MAX) {
+    throw new AppError("invalid_request", "Signature deadline is outside the allowed window.", {
+      maxDeadline: now + DEADLINE_MAX,
+    });
+  }
+}
+
+function assertStatus(
+  record: OnboardingRecord,
+  allowed: OnboardingRecord["status"][],
+  consumed: string,
+) {
+  if (record.status === "EXPIRED") {
+    throw new AppError(
+      "onboarding_expired",
+      `Onboarding invite ${record.id} expired at ${record.deadline}.`,
+      { id: record.id, expiresAt: record.deadline },
+    );
+  }
+  if (record.status === "CANCELLED") {
+    throw new AppError("onboarding_cancelled", `Onboarding invite ${record.id} was cancelled.`, {
+      id: record.id,
+    });
+  }
+  if (allowed.includes(record.status)) return;
+  if (
+    record.status === "JOINED" ||
+    record.status === "CONSENTED" ||
+    record.status === "REGISTERED"
+  ) {
+    throw new AppError(consumed as never, `This step is single-use and already consumed (${record.status}).`);
+  }
+  throw new AppError(
+    "invalid_state_transition",
+    `Expected ${allowed.join(" or ")}, current status is ${record.status}.`,
+  );
+}
+
+function requireChain(available: boolean): void {
+  if (!available) {
+    throw new AppError("unavailable", "Chain RPC is required for this onboarding step.");
+  }
+}
+
+function headerValue(value: string | string[] | undefined): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
