@@ -1,5 +1,6 @@
 import { terms as financeTerms } from "../../../packages/protocol/src/index.ts";
 import { AppError } from "./errors.ts";
+import type { Faucet } from "./faucet.ts";
 import type { ApiConfig } from "./config.ts";
 import type { ChainReads, OracleReading } from "./chain.ts";
 import type { IdempotencyStore } from "./idempotency.ts";
@@ -28,6 +29,7 @@ export interface ServiceContext {
   config: ApiConfig;
   store: ApiStore;
   chain: ChainReads;
+  faucet: Faucet;
   events: SseHub;
   idempotency: IdempotencyStore;
   now: () => number;

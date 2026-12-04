@@ -65,6 +65,7 @@ export interface ChainReads {
   loanGrace(): Promise<number | null>;
   liquidationThresholdBps(): Promise<number | null>;
   balanceOf(token: Address, account: Address): Promise<string | null>;
+  nativeBalance(account: Address): Promise<string | null>;
   allowance(token: Address, owner: Address, spender: Address): Promise<string | null>;
 }
 
@@ -367,6 +368,7 @@ class UnavailableChain implements ChainReads {
   async loanGrace(): Promise<number | null> { return null; }
   async liquidationThresholdBps(): Promise<number | null> { return null; }
   async balanceOf(): Promise<string | null> { return null; }
+  async nativeBalance(): Promise<string | null> { return null; }
   async allowance(): Promise<string | null> { return null; }
 }
 
@@ -668,6 +670,14 @@ class ViemChain implements ChainReads {
           args: [account],
         }),
       );
+    } catch {
+      return null;
+    }
+  }
+
+  async nativeBalance(account: Address): Promise<string | null> {
+    try {
+      return String(await this.client.getBalance({ address: account }));
     } catch {
       return null;
     }

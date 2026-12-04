@@ -502,6 +502,8 @@ function faucetClaimRecord(row: Record<string, unknown>): FaucetClaim {
     address: text(row.account) as Address,
     chainId: integer(row.chain_id),
     claimedAt: integer(row.claimed_at) || epoch(row.requested_at),
+    tokenAddress: text(row.token_address) as Address,
+    amountAtomic: text(row.amount_atomic),
     transactionId: text(row.transaction_id),
     collateralTransactionId: text(row.collateral_transaction_id) as Hex,
     cooldownEndsAt: integer(row.cooldown_ends_at),
@@ -1202,16 +1204,22 @@ export class PostgresStore implements ApiStore {
   // ------------------------------------------------------------------ faucet
 
   async insertFaucetClaim(claim: FaucetClaim): Promise<void> {
+    // The row is written after both deliveries succeed, so it is already SENT.
+    // `tx_hash` carries the tWETH EVM hash; `transaction_id` carries the Hedera
+    // transaction id for the iUSDC transfer.
     await this.run(
       `INSERT INTO faucet_claims
          (chain_id, account, token_address, amount_atomic, window_start, status,
-          transaction_id, collateral_transaction_id, claimed_at, cooldown_ends_at)
-       VALUES ($1,$2,$3,1,to_timestamp($4::double precision),'PENDING',$5,$6,$4,$7)
+          transaction_id, collateral_transaction_id, claimed_at, cooldown_ends_at,
+          tx_hash, sent_at)
+       VALUES ($1,$2,$3,$4,to_timestamp($5::double precision),'SENT',$6,$7,$5,$8,$7,
+               to_timestamp($5::double precision))
        ON CONFLICT DO NOTHING`,
       [
         claim.chainId,
         lower(claim.address),
-        ZERO_ADDRESS,
+        lower(claim.tokenAddress),
+        claim.amountAtomic,
         claim.claimedAt,
         claim.transactionId,
         lower(claim.collateralTransactionId),

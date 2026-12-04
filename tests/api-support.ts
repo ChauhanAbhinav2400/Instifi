@@ -111,6 +111,9 @@ export class FakeChain implements ChainReads {
   async chainId(): Promise<number | null> {
     return 31337;
   }
+  async nativeBalance(account: `0x${string}`): Promise<string | null> {
+    return "1000000000000000000";
+  }
   async getRequest(requestId: string): Promise<Record<string, unknown> | null> {
     return this.requests.get(requestId) ?? null;
   }

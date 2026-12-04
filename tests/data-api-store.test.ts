@@ -457,6 +457,8 @@ test("faucet claims keep the cooldown window", { skip: !DATABASE_URL }, async ()
     address: address("31"),
     chainId: CHAIN_ID,
     claimedAt: NOW,
+    tokenAddress: address("30"),
+    amountAtomic: "10000000000",
     transactionId: "faucet-first",
     collateralTransactionId: hash("32"),
     cooldownEndsAt: NOW + 600,

@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildApi } from "../apps/api/src/server.ts";
+import { AppError } from "../apps/api/src/errors.ts";
+import type { Faucet, FaucetTransfer } from "../apps/api/src/faucet.ts";
 import {
   ADDR,
   CLOCK,
@@ -190,5 +192,73 @@ test("plan onboarding paths are mounted under /api/v1/onboarding/invites", async
   const queue = await api.app.inject({ method: "GET", url: "/api/v1/onboarding/invites" });
   assert.equal(queue.statusCode, 200);
   assert.ok(Array.isArray(queue.json().items));
+  await api.close();
+});
+
+test("balances report native, loan, collateral and association", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({
+    method: "GET",
+    url: `/api/balances/${ADDR(0xd1)}`,
+  });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.address, ADDR(0xd1));
+  assert.equal(body.native, "1000000000000000000");
+  assert.equal(body.loan, "1000000000000");
+  assert.equal(body.collateral, "1000000000000");
+  assert.equal(body.associated, true);
+
+  const invalid = await api.app.inject({ method: "GET", url: "/api/balances/not-an-address" });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.json().error.code, "invalid_request");
+  await api.close();
+});
+
+test("the faucet surfaces association failures and never invents ids", async () => {
+  const clock = { t: CLOCK };
+  const faucet: Faucet = {
+    kind: "hedera",
+    available: true,
+    reason: null,
+    amounts: { loan: "10000000000", collateral: "10000000000000000000" },
+    async association() {
+      return false;
+    },
+    async fund(): Promise<FaucetTransfer> {
+      throw new AppError("needs_association", "Associate iUSDC first.", {
+        tokenId: "0.0.1",
+        tokenAddress: ADDR(0xaa),
+      });
+    },
+  };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    faucet,
+    now: () => clock.t,
+  });
+
+  const claim = await api.app.inject({
+    method: "POST",
+    url: "/api/faucet",
+    headers: { "content-type": "application/json", "idempotency-key": "faucet-assoc" },
+    payload: { address: ADDR(0xd3) },
+  });
+  assert.equal(claim.statusCode, 409);
+  const body = claim.json();
+  assert.equal(body.error.code, "needs_association");
+  assert.equal(body.error.details.tokenId, "0.0.1");
+
+  const retry = await api.app.inject({
+    method: "POST",
+    url: "/api/faucet",
+    headers: { "content-type": "application/json", "idempotency-key": "faucet-assoc" },
+    payload: { address: ADDR(0xd3) },
+  });
+  assert.equal(retry.statusCode, 409);
+  assert.equal(retry.json().error.code, "needs_association");
   await api.close();
 });

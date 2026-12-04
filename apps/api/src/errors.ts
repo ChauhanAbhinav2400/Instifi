@@ -49,6 +49,7 @@ const REGISTRY = {
   liquidation_healthy: [409, false],
   liquidation_pool_insufficient: [409, false],
   needs_association: [409, false],
+  faucet_account_missing: [409, false],
   decision_duplicate: [409, false],
   idempotency_conflict: [409, false],
   idempotency_in_progress: [409, true],

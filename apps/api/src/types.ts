@@ -202,6 +202,9 @@ export interface FaucetClaim {
   address: Address;
   chainId: number;
   claimedAt: number;
+  tokenAddress: Address;
+  /** iUSDC delivered, in atomic units. */
+  amountAtomic: string;
   transactionId: string;
   collateralTransactionId: Hex;
   cooldownEndsAt: number;

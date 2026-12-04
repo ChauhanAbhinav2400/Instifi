@@ -5,6 +5,7 @@ import { AppError, type ErrorCode } from "./errors.ts";
 import { createStore, type ApiStore } from "./store.ts";
 import { configWithStoreCapability, loadConfig, type ApiConfig } from "./config.ts";
 import { createChain, type ChainReads } from "./chain.ts";
+import { createFaucet, type Faucet } from "./faucet.ts";
 import { IdempotencyStore } from "./idempotency.ts";
 import { SseHub } from "./events.ts";
 import type { ServiceContext } from "./service.ts";
@@ -29,6 +30,7 @@ export interface BuildOptions {
   now?: () => number;
   store?: ApiStore;
   chain?: ChainReads;
+  faucet?: Faucet;
   config?: ApiConfig;
 }
 
@@ -54,6 +56,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
   const baseConfig = options.config ?? loadConfig({ env, postgres: store.durable });
   const config = options.config ?? configWithStoreCapability(baseConfig, store.durable);
   const chain = options.chain ?? createChain(config);
+  const faucet = options.faucet ?? createFaucet(config, env);
   const events = new SseHub(config.chainId, now);
   const idempotency = new IdempotencyStore(now);
 
@@ -61,6 +64,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     config,
     store,
     chain,
+    faucet,
     events,
     idempotency,
     now,
@@ -134,7 +138,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     const group = rateGroup(request);
     if (!group) return;
     const ip = request.ip || "unknown";
-    const windowKey = `${group}:${ip}:${Math.floor(Date.now() / 60_000)}`;
+    const windowKey = `${group.key}:${ip}:${Math.floor(Date.now() / 60_000)}`;
     if (buckets.size > 5_000) {
       const minute = Math.floor(Date.now() / 60_000);
       for (const key of buckets.keys()) {
@@ -216,6 +220,8 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
 }
 
 interface RateGroup {
+  /** Stable bucket name. Distinct groups must never share a counter. */
+  key: string;
   limit: number;
 }
 
@@ -223,19 +229,25 @@ function rateGroup(request: FastifyRequest): RateGroup | null {
   const raw = request.url.split("?")[0] ?? "";
   const url = raw.replace(/^\/api\/v1(?=\/|$)/, "/api");
   if (url.startsWith("/api/agents/onboard")) {
-    if (/invite\/prepare$/.test(url)) return { limit: 60 };
-    if (/invite$/.test(url) && request.method === "POST") return { limit: 60 };
-    if (/\/(join|consent|confirm|cancel)$/.test(url)) return { limit: 30 };
-    return { limit: 120 };
+    if (/invite\/prepare$/.test(url)) return { key: "onboard-prepare", limit: 60 };
+    if (/invite$/.test(url) && request.method === "POST") return { key: "onboard-invite", limit: 60 };
+    if (/\/(join|consent|confirm|cancel)$/.test(url)) return { key: "onboard-step", limit: 30 };
+    return { key: "onboard-read", limit: 120 };
   }
   if (url.startsWith("/api/market") || url.startsWith("/api/loans")) {
-    return request.method === "POST" ? { limit: 60 } : { limit: 240 };
+    return request.method === "POST"
+      ? { key: "market-write", limit: 60 }
+      : { key: "market-read", limit: 240 };
   }
-  if (url === "/api/faucet") return { limit: 5 };
-  if (url === "/api/decisions") return request.method === "POST" ? { limit: 60 } : { limit: 120 };
-  if (url === "/api/stream") return { limit: 5 };
-  if (raw === "/mcp") return { limit: 120 };
-  return { limit: 300 };
+  if (url === "/api/faucet") return { key: "faucet", limit: 5 };
+  if (url === "/api/decisions") {
+    return request.method === "POST"
+      ? { key: "decisions-write", limit: 60 }
+      : { key: "decisions-read", limit: 120 };
+  }
+  if (url === "/api/stream") return { key: "stream", limit: 5 };
+  if (raw === "/mcp") return { key: "mcp", limit: 120 };
+  return { key: "read", limit: 300 };
 }
 
 export function errorCodeOf(error: unknown): ErrorCode {

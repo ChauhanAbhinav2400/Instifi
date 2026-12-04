@@ -5,13 +5,13 @@ import { AppError, parseWith } from "../errors.ts";
 import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
-import { DecisionBody, DecisionsQuery, FaucetBody, type DecisionView } from "../schemas.ts";
+import { Address, DecisionBody, DecisionsQuery, FaucetBody, type DecisionView } from "../schemas.ts";
 import { decisionView, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
 
 export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContext): Promise<void> {
-  const { config, store, chain, events, idempotency, now } = ctx;
+  const { config, store, chain, faucet, events, idempotency, now } = ctx;
 
   /* ---------------------------------------------------------------- */
   /* GET /api/config                                                  */
@@ -189,23 +189,41 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       });
     }
 
-    const loanAmount = config.network === "anvil-test" ? "10000000000" : "1000000000";
-    const collateralAmount =
-      config.network === "anvil-test" ? "10000000000000000000" : "1000000000000000000";
+    if (!faucet.available) {
+      idempotency.abandon("faucet", body.address, key);
+      throw new AppError(
+        "faucet_not_configured",
+        faucet.reason ?? "The faucet is not configured for this network.",
+      );
+    }
+
+    let transfer;
+    try {
+      transfer = await faucet.fund(body.address);
+    } catch (error) {
+      idempotency.abandon("faucet", body.address, key);
+      if (error instanceof AppError) throw error;
+      throw new AppError("faucet_failed", (error as Error)?.message?.slice(0, 280) ?? "Faucet failed.");
+    }
 
     const claim = {
       address: body.address,
       chainId: config.chainId,
       claimedAt: now(),
-      transactionId: `faucet-${body.address.slice(2, 10)}-${now()}`,
-      collateralTransactionId: `0x${"0".repeat(64)}` as `0x${string}`,
+      tokenAddress: config.loanAsset.address,
+      amountAtomic: faucet.amounts.loan,
+      transactionId: transfer.loanTransactionId,
+      collateralTransactionId: transfer.collateralTransactionId,
       cooldownEndsAt: now() + cooldown,
     };
     await store.insertFaucetClaim(claim);
     await store.putAudit("faucet", "claim", body.address.toLowerCase(), {
       address: body.address,
       chainId: config.chainId,
-      amount: loanAmount,
+      amount: faucet.amounts.loan,
+      collateralAmount: faucet.amounts.collateral,
+      transactionId: transfer.loanTransactionId,
+      collateralTransactionId: transfer.collateralTransactionId,
       at: now(),
     });
 
@@ -214,13 +232,14 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       network: config.network,
       loanAsset: {
         symbol: "iUSDC" as const,
-        amount: loanAmount,
-        transactionId: claim.transactionId,
+        kind: config.loanAsset.kind,
+        amount: faucet.amounts.loan,
+        transactionId: transfer.loanTransactionId,
       },
       collateralAsset: {
         symbol: "tWETH" as const,
-        amount: collateralAmount,
-        transactionId: claim.collateralTransactionId,
+        amount: faucet.amounts.collateral,
+        transactionId: transfer.collateralTransactionId,
       },
       native:
         config.network === "anvil-test"
@@ -238,6 +257,32 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     idempotency.complete("faucet", body.address, key, requestHash, 200, response);
     reply.code(200);
     return response;
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/balances/:address                                       */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/balances/:address", async (request, reply) => {
+    const address = parseWith(Address, (request.params as { address?: string }).address);
+    const loanToken = config.loanAsset.address;
+    const collateralToken = config.collateralAsset.address;
+    const zero = "0x0000000000000000000000000000000000000000";
+
+    const [native, loan, collateral, associated] = await Promise.all([
+      chain.nativeBalance(address),
+      loanToken === zero ? Promise.resolve(null) : chain.balanceOf(loanToken, address),
+      collateralToken === zero ? Promise.resolve(null) : chain.balanceOf(collateralToken, address),
+      config.loanAsset.kind === "hts" ? faucet.association(address) : Promise.resolve(true),
+    ]);
+
+    reply.header("cache-control", "no-store");
+    return {
+      address,
+      native: native ?? "0",
+      loan: loan ?? "0",
+      collateral: collateral ?? "0",
+      associated,
+    };
   });
 
   /* ---------------------------------------------------------------- */
