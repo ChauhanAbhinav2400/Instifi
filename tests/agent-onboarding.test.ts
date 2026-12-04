@@ -14,7 +14,7 @@ import {
 } from "../apps/agent/src/onboarding.ts";
 import { canonicalJson, policyHash } from "../apps/agent/src/policy.ts";
 import type { Address, Hex } from "../apps/agent/src/types.ts";
-import type { DigestReader, RuntimeDigestArgs } from "../apps/agent/src/chain.ts";
+import type { DigestReader, RuntimeDigestArgs } from "../apps/agent/src/execute.ts";
 import {
   CHAIN_TIME,
   MARKETPLACE,

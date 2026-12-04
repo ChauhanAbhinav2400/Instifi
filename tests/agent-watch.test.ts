@@ -253,7 +253,6 @@ test("policy_hash_change_stops_runtime", async () => {
   const reason = stopCondition({
     config: {
       apiUrl: "http://127.0.0.1:4000",
-      mcpUrl: "http://127.0.0.1:4000/mcp",
       rpcUrl: "http://127.0.0.1:8545",
       chainId: 296,
       registry: REGISTRY,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -114,7 +114,17 @@ test("logger_and_redact_hide_secret_fields", () => {
   assert.equal((redact({ seed: "abc" }) as Record<string, unknown>).seed, "[REDACTED]");
 });
 
-test("runtime_is_outbound_only", () => {
+function runtimeSources(): Record<string, string> {
+  const dir = fileURLToPath(new URL("../apps/agent/src/", import.meta.url));
+  return Object.fromEntries(
+    readdirSync(dir)
+      .filter((file) => file.endsWith(".ts"))
+      .sort()
+      .map((file) => [file, readFileSync(join(dir, file), "utf8")]),
+  );
+}
+
+test("runtime_has_no_inbound_server_imports", () => {
   const forbidden = [
     /createServer\s*\(/,
     /\.listen\s*\(/,
@@ -122,29 +132,38 @@ test("runtime_is_outbound_only", () => {
     /fastify\s*\(/,
     /Bun\.serve/,
     /new WebSocketServer/,
+    /from\s+"node:http"/,
+    /from\s+"node:net"/,
+    /from\s+"ws"/,
   ];
-  const files = [
-    "main.ts",
-    "config.ts",
-    "policy.ts",
-    "onboarding.ts",
-    "market.ts",
-    "engine.ts",
-    "execute.ts",
-    "decisions.ts",
-    "watch.ts",
-    "chain.ts",
-    "state.ts",
-    "http.ts",
-    "signer.ts",
-    "abi.ts",
-    "log.ts",
-    "types.ts",
-  ];
-  for (const file of files) {
-    const source = readFileSync(fileURLToPath(new URL(`../apps/agent/src/${file}`, import.meta.url)), "utf8");
+  const sources = runtimeSources();
+  assert.equal(sources["chain.ts"], undefined);
+  assert.equal(sources["http.ts"], undefined);
+  assert.equal(sources["abi.ts"], undefined);
+  for (const [file, source] of Object.entries(sources)) {
     for (const pattern of forbidden) {
       assert.doesNotMatch(source, pattern, `${file} contains ${pattern}`);
     }
   }
+});
+
+test("every_runtime_module_is_reachable_from_the_cli_entry", () => {
+  const sources = runtimeSources();
+  const seen = new Set(["main.ts"]);
+  const queue = ["main.ts"];
+  while (queue.length > 0) {
+    const source = sources[queue.pop() as string];
+    for (const match of source.matchAll(/from\s+"\.\/([^"]+)"/g)) {
+      const dependency = match[1];
+      if (sources[dependency] && !seen.has(dependency)) {
+        seen.add(dependency);
+        queue.push(dependency);
+      }
+    }
+  }
+  assert.deepEqual(
+    Object.keys(sources).filter((file) => !seen.has(file)),
+    [],
+    "orphan runtime modules",
+  );
 });
