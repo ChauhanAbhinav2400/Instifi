@@ -32,6 +32,7 @@ type HtsSidecar = {
   tokenId: string;
   evmAddress: `0x${string}`;
   treasury: string;
+  supplyType: "INFINITE";
   initialSupply: string;
   transactionId: string;
   createdAt: string;
@@ -86,18 +87,21 @@ async function createBusdc(only: boolean): Promise<void> {
     );
   }
 
+  const treasuryKey = parseKey(requireEnv("HTS_OPERATOR_PRIVATE_KEY"));
   const client = clientFor("HTS_OPERATOR_ACCOUNT_ID", "HTS_OPERATOR_PRIVATE_KEY");
   const treasury = AccountId.fromString(requireEnv("HTS_OPERATOR_ACCOUNT_ID"));
 
   try {
+    // Infinite supply plus a treasury supply key: the faucet can top the
+    // treasury up forever instead of running dry at a hard cap.
     const response = await new TokenCreateTransaction()
       .setTokenName("InstiFi Test USDC")
       .setTokenSymbol("iUSDC")
       .setDecimals(BUSDC_DECIMALS)
       .setTokenType(TokenType.FungibleCommon)
-      .setSupplyType(TokenSupplyType.Finite)
+      .setSupplyType(TokenSupplyType.Infinite)
       .setInitialSupply(BUSDC_SUPPLY)
-      .setMaxSupply(BUSDC_SUPPLY)
+      .setSupplyKey(treasuryKey.publicKey)
       .setTreasuryAccountId(treasury)
       .freezeWith(client)
       .execute(client);
@@ -116,6 +120,7 @@ async function createBusdc(only: boolean): Promise<void> {
       tokenId,
       evmAddress,
       treasury: treasury.toString(),
+      supplyType: "INFINITE",
       initialSupply: BUSDC_SUPPLY.toString(),
       transactionId: response.transactionId.toString(),
       createdAt: new Date().toISOString(),

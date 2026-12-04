@@ -1,5 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { AccountId, Client, PrivateKey, TransferTransaction } from "@hiero-ledger/sdk";
+import {
+  AccountId,
+  Client,
+  PrivateKey,
+  TokenMintTransaction,
+  TransferTransaction,
+} from "@hiero-ledger/sdk";
 import {
   createPublicClient,
   createWalletClient,
@@ -39,6 +45,8 @@ export interface Faucet {
 /** 10,000 iUSDC and 10 tWETH: enough to borrow, post collateral and repay once. */
 const LOAN_AMOUNT = "10000000000";
 const COLLATERAL_AMOUNT = "10000000000000000000";
+/** Keep at least this much iUSDC in the treasury; mint the shortfall on demand. */
+const TREASURY_FLOOR = 1_000_000n * 10n ** 6n;
 const MIRROR_TIMEOUT_MS = 8_000;
 
 const mockTokenAbi = parseAbi([
@@ -113,6 +121,11 @@ class HederaFaucet implements Faucet {
         { address },
       );
     }
+    // The token has infinite supply and the treasury holds the supply key, so
+    // top it up instead of ever running dry. A mint we cannot sign is not fatal
+    // here: the transfer below reports the real balance error.
+    await this.topUpTreasury().catch(() => undefined);
+
     // Mint the collateral first: it cannot drain the treasury, so a failure here
     // leaves nothing behind except a retryable claim.
     const collateralTransactionId = await this.mintCollateral(address);
@@ -137,6 +150,35 @@ class HederaFaucet implements Faucet {
         );
       }
       throw error;
+    }
+  }
+
+  private async treasuryBalance(): Promise<bigint> {
+    const body = await mirrorJson<{ tokens?: Array<{ token_id?: string; balance?: number }> }>(
+      this.options.mirrorUrl,
+      `/api/v1/accounts/${this.options.operatorAccountId}/tokens?limit=100`,
+    );
+    const entry = (body?.tokens ?? []).find((token) => token.token_id === this.options.tokenId);
+    return entry?.balance === undefined ? 0n : BigInt(entry.balance);
+  }
+
+  private async topUpTreasury(): Promise<void> {
+    const held = await this.treasuryBalance();
+    if (held >= TREASURY_FLOOR) return;
+
+    const client = Client.forTestnet();
+    try {
+      client.setOperator(
+        AccountId.fromString(this.options.operatorAccountId),
+        parseHederaKey(this.options.operatorKey),
+      );
+      const response = await new TokenMintTransaction()
+        .setTokenId(this.options.tokenId)
+        .setAmount(TREASURY_FLOOR - held)
+        .execute(client);
+      await response.getReceipt(client);
+    } finally {
+      client.close();
     }
   }
 
