@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { BaseError, type Abi, type Address, type Hex, type TransactionReceipt } from "viem";
+import { TX_CONFIRMATIONS, TX_WAIT_TIMEOUT_MS, describeWaitFailure } from "./confirm.ts";
 import { invalidate } from "../api/query.ts";
 import type { AppConfig } from "../api/types.ts";
 import { useToast } from "../ui/Toast.tsx";
@@ -107,6 +108,43 @@ export function useTx({ config }: TxContext) {
       const hashes: Hex[] = [];
       const receipts: TransactionReceipt[] = [];
 
+      /**
+       * Wait for one receipt and follow a replacement. A wallet speed-up or an
+       * external cancel replaces the hash, so watching only the original would
+       * hang until the timeout. A cancel ends the step instead of waiting for
+       * the cancellation transaction to look successful.
+       */
+      const confirm = async (hash: Hex): Promise<TransactionReceipt> => {
+        const controller = new AbortController();
+        let cancelled = false;
+        try {
+          return await publicClient.waitForTransactionReceipt({
+            hash,
+            confirmations: TX_CONFIRMATIONS,
+            timeout: TX_WAIT_TIMEOUT_MS,
+            // Hedera blocks land every ~2s; the default 4s poll makes a
+            // confirmed transaction look stuck for an extra beat.
+            pollingInterval: 1_000,
+            signal: controller.signal,
+            onReplaced: (replacement) => {
+              if (replacement.reason === "cancelled") {
+                cancelled = true;
+                controller.abort();
+                return;
+              }
+              setState((previous) => ({
+                ...previous,
+                hash: replacement.transaction.hash,
+                message: "The wallet replaced the transaction; waiting for the replacement.",
+              }));
+            },
+          });
+        } catch (error) {
+          if (cancelled) throw new Error("The transaction was cancelled in the wallet.");
+          throw error;
+        }
+      };
+
       try {
         for (let index = 0; index < plan.steps.length; index += 1) {
           const step = plan.steps[index];
@@ -140,9 +178,9 @@ export function useTx({ config }: TxContext) {
             hashes.push(hash);
             setState((previous) => ({ ...previous, phase: "pending", hash }));
 
-            const receipt = await publicClient.waitForTransactionReceipt({ hash });
+            const receipt = await confirm(hash);
             if (receipt.status !== "success") {
-              throw new Error("The transaction reverted on-chain.");
+              throw new Error(`The transaction reverted on-chain (${hash}).`);
             }
             receipts.push(receipt);
           } else {
@@ -161,9 +199,9 @@ export function useTx({ config }: TxContext) {
             });
             hashes.push(hash);
             setState((previous) => ({ ...previous, phase: "pending", hash }));
-            const receipt = await publicClient.waitForTransactionReceipt({ hash });
+            const receipt = await confirm(hash);
             if (receipt.status !== "success") {
-              throw new Error("The transaction reverted on-chain.");
+              throw new Error(`The transaction reverted on-chain (${hash}).`);
             }
             receipts.push(receipt);
           }
@@ -184,7 +222,15 @@ export function useTx({ config }: TxContext) {
         invalidate(
           plan.refresh?.length
             ? plan.refresh
-            : ["/api/market", "/api/loans", "/api/balances", "/api/agents", "/api/decisions", "/api/hcs"],
+            : [
+                "/api/market",
+                "/api/loans",
+                "/api/balances",
+                "/api/agents",
+                "/api/fleet",
+                "/api/decisions",
+                "/api/hcs",
+              ],
           { cancelRefetch: false },
         );
         toast.show({ tone: "success", message: plan.successMessage });
@@ -200,6 +246,23 @@ export function useTx({ config }: TxContext) {
         }
         return { hashes, receipts };
       } catch (error) {
+        const wait = describeWaitFailure(error);
+        if (wait.kind !== "unknown") {
+          // The transaction is not failed; the node just has not produced the
+          // receipt yet. Keep the hash visible instead of telling the user it
+          // reverted.
+          setState({
+            phase: "pending",
+            labels,
+            stepIndex: Math.max(hashes.length - 1, 0),
+            hash: hashes.length ? hashes[hashes.length - 1]! : null,
+            hashes,
+            error: null,
+            message: wait.message,
+          });
+          toast.show({ tone: "info", message: wait.message });
+          return null;
+        }
         const code = walletErrorCode(error);
         const message =
           code === 4001
