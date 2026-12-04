@@ -174,16 +174,27 @@ export function AgentPanel({
         : next === "RETIRED"
           ? "Agent retired. It can no longer submit offers."
           : "Agent activated.";
+    // setStatus only accepts ACTIVE and PAUSED; retiring has its own entry
+    // point. Sending RETIRED through setStatus reverts with InvalidStatus(3).
     const outcome = await statusTx.run({
       steps: [
-        {
-          kind: "contract",
-          label,
-          address: config.contracts.LenderAgentRegistry,
-          abi: registryAbi,
-          functionName: "setStatus",
-          args: [BigInt(agent.agentId), STATUS_ENUM[next]],
-        },
+        next === "RETIRED"
+          ? {
+              kind: "contract",
+              label,
+              address: config.contracts.LenderAgentRegistry,
+              abi: registryAbi,
+              functionName: "retireAgent",
+              args: [BigInt(agent.agentId)],
+            }
+          : {
+              kind: "contract",
+              label,
+              address: config.contracts.LenderAgentRegistry,
+              abi: registryAbi,
+              functionName: "setStatus",
+              args: [BigInt(agent.agentId), STATUS_ENUM[next]],
+            },
       ],
       refresh: ["/api/agents", "/api/fleet"],
       successMessage: success,
