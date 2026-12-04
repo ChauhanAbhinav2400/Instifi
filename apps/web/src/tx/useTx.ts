@@ -1,0 +1,222 @@
+import { useCallback, useRef, useState } from "react";
+import { BaseError, type Abi, type Address, type Hex, type TransactionReceipt } from "viem";
+import { invalidate } from "../api/query.ts";
+import type { AppConfig } from "../api/types.ts";
+import { useToast } from "../ui/Toast.tsx";
+import { useWallet } from "../wallet/WalletProvider.tsx";
+import {
+  publicClientFromConfig,
+  walletClientFromProvider,
+  walletErrorCode,
+  walletErrorMessage,
+} from "../wallet/chain.ts";
+
+export type TxStep =
+  | {
+      kind: "contract";
+      label: string;
+      address: Address;
+      abi: Abi;
+      functionName: string;
+      args?: readonly unknown[];
+      value?: bigint;
+      gasBufferBps?: number;
+    }
+  | {
+      kind: "send";
+      label: string;
+      to: Address;
+      value: bigint;
+      gasBufferBps?: number;
+    };
+
+export type TxPlan = {
+  steps: TxStep[];
+  refresh?: string[];
+  successMessage: string;
+  onConfirmed?: (
+    outcome: { hashes: Hex[]; receipts: TransactionReceipt[] },
+  ) => void | Promise<void>;
+};
+
+export type TxPhase = "idle" | "preflight" | "wallet" | "pending" | "confirmed" | "failed";
+
+export type TxState = {
+  phase: TxPhase;
+  labels: string[];
+  stepIndex: number;
+  hash: Hex | null;
+  hashes: Hex[];
+  error: string | null;
+  message: string | null;
+};
+
+const IDLE: TxState = {
+  phase: "idle",
+  labels: [],
+  stepIndex: 0,
+  hash: null,
+  hashes: [],
+  error: null,
+  message: null,
+};
+
+export type TxContext = {
+  config: AppConfig;
+};
+
+export function useTx({ config }: TxContext) {
+  const wallet = useWallet();
+  const toast = useToast();
+  const [state, setState] = useState<TxState>(IDLE);
+  const running = useRef(false);
+
+  const reset = useCallback(() => setState(IDLE), []);
+
+  const run = useCallback(
+    async (plan: TxPlan): Promise<{ hashes: Hex[]; receipts: TransactionReceipt[] } | null> => {
+      if (running.current) return null;
+      if (!wallet.account) {
+        const message = "Connect a wallet before sending a transaction.";
+        setState({ ...IDLE, phase: "failed", error: message });
+        toast.show({ tone: "error", message, persistent: true });
+        return null;
+      }
+      if (wallet.chainId !== config.chainId) {
+        const message = `Wrong network. Switch to ${config.networkLabel} (${config.chainId}) before signing.`;
+        setState({ ...IDLE, phase: "failed", error: message });
+        toast.show({ tone: "error", message, persistent: true });
+        return null;
+      }
+
+      running.current = true;
+      const labels = plan.steps.map((step) => step.label);
+      setState({
+        phase: "preflight",
+        labels,
+        stepIndex: 0,
+        hash: null,
+        hashes: [],
+        error: null,
+        message: null,
+      });
+
+      const publicClient = publicClientFromConfig(config);
+      const walletClient = walletClientFromProvider(wallet.account);
+      const hashes: Hex[] = [];
+      const receipts: TransactionReceipt[] = [];
+
+      try {
+        for (let index = 0; index < plan.steps.length; index += 1) {
+          const step = plan.steps[index];
+          setState((previous) => ({ ...previous, phase: "preflight", stepIndex: index, error: null }));
+
+          if (step.kind === "contract") {
+            const simulation = await publicClient.simulateContract({
+              account: wallet.account,
+              address: step.address,
+              abi: step.abi,
+              functionName: step.functionName,
+              args: step.args ?? [],
+              value: step.value,
+            } as never);
+
+            const estimate = await publicClient.estimateContractGas({
+              account: wallet.account,
+              address: step.address,
+              abi: step.abi,
+              functionName: step.functionName,
+              args: step.args ?? [],
+              value: step.value,
+            } as never);
+
+            setState((previous) => ({ ...previous, phase: "wallet", stepIndex: index }));
+            const hash = await walletClient.writeContract({
+              ...simulation.request,
+              account: wallet.account,
+              gas: (estimate * BigInt(step.gasBufferBps ?? 12_000)) / 10_000n,
+            } as never);
+            hashes.push(hash);
+            setState((previous) => ({ ...previous, phase: "pending", hash }));
+
+            const receipt = await publicClient.waitForTransactionReceipt({ hash });
+            if (receipt.status !== "success") {
+              throw new Error("The transaction reverted on-chain.");
+            }
+            receipts.push(receipt);
+          } else {
+            const estimate = await publicClient.estimateGas({
+              account: wallet.account,
+              to: step.to,
+              value: step.value,
+            });
+            setState((previous) => ({ ...previous, phase: "wallet", stepIndex: index }));
+            const hash = await walletClient.sendTransaction({
+              account: wallet.account,
+              chain: null,
+              to: step.to,
+              value: step.value,
+              gas: (estimate * BigInt(step.gasBufferBps ?? 13_000)) / 10_000n,
+            });
+            hashes.push(hash);
+            setState((previous) => ({ ...previous, phase: "pending", hash }));
+            const receipt = await publicClient.waitForTransactionReceipt({ hash });
+            if (receipt.status !== "success") {
+              throw new Error("The transaction reverted on-chain.");
+            }
+            receipts.push(receipt);
+          }
+        }
+
+        setState({
+          phase: "confirmed",
+          labels,
+          stepIndex: labels.length,
+          hash: hashes.length ? hashes[hashes.length - 1] : null,
+          hashes,
+          error: null,
+          message: "Confirmed on-chain.",
+        });
+        if (plan.refresh?.length) invalidate(plan.refresh);
+        toast.show({ tone: "success", message: plan.successMessage });
+        try {
+          await plan.onConfirmed?.({ hashes, receipts });
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Confirmed on-chain, but refreshing the projection failed.";
+          setState((previous) => ({ ...previous, error: message }));
+          toast.show({ tone: "error", message, persistent: true });
+        }
+        return { hashes, receipts };
+      } catch (error) {
+        const code = walletErrorCode(error);
+        const message =
+          code === 4001
+            ? "You rejected the wallet request. Nothing was sent."
+            : error instanceof BaseError
+              ? error.shortMessage
+              : error instanceof Error
+                ? error.message
+                : walletErrorMessage(error);
+        setState({
+          phase: "failed",
+          labels,
+          stepIndex: Math.max(hashes.length, 0),
+          hash: hashes.length ? hashes[hashes.length - 1] : null,
+          hashes,
+          error: message,
+          message: null,
+        });
+        toast.show({ tone: "error", message, persistent: true });
+        return null;
+      } finally {
+        running.current = false;
+      }
+    },
+    [config, toast, wallet.account, wallet.chainId],
+  );
+
+  return { state, run, reset, busy: state.phase === "preflight" || state.phase === "wallet" || state.phase === "pending" };
+}
