@@ -106,6 +106,21 @@ test("an empty database hydrates from the deployed contracts", async () => {
   await api.close();
 });
 
+test("the sync converges an existing row to the on-chain status", async () => {
+  const chain = chainWithState();
+  const api = await emptyApi(chain);
+  await syncFromChain(api.ctx);
+  assert.equal((await api.ctx.store.getAgent("1"))?.status, "ACTIVE");
+
+  // The operator retires the agent on chain; the row must follow.
+  chain.agents.set("1", { ...chain.agents.get("1")!, status: 3 });
+  const result = await syncFromChain(api.ctx);
+  assert.equal(result.agents, 1);
+  assert.equal((await api.ctx.store.getAgent("1"))?.status, "RETIRED");
+
+  await api.close();
+});
+
 test("a second sync is a no-op and never duplicates rows", async () => {
   const chain = chainWithState();
   const api = await emptyApi(chain);

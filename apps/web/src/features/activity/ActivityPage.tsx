@@ -218,7 +218,15 @@ function HcsCard({ message, explorerUrl }: { message: HcsMessage; explorerUrl?: 
           <p className="feed-meta">
             {message.requestId ? (
               <>
-                request <Link to={`/marketplace/${message.requestId}`}>#{message.requestId}</Link> ·{" "}
+                request{" "}
+                {message.verified ? (
+                  <Link to={`/marketplace/${message.requestId}`}>#{message.requestId}</Link>
+                ) : (
+                  <span title="This message is not matched to a request in this database">
+                    #{message.requestId} (not in this deployment)
+                  </span>
+                )}{" "}
+                ·{" "}
               </>
             ) : null}
             {message.agentId ? `agent ${message.agentId} · ` : ""}
@@ -226,7 +234,7 @@ function HcsCard({ message, explorerUrl }: { message: HcsMessage; explorerUrl?: 
           </p>
         </div>
         <Badge tone={message.verified ? "success" : "warning"}>
-          {message.verified ? "HCS verified reference" : "Awaiting consensus publication"}
+          {message.verified ? "HCS verified reference" : "Not matched to a stored decision"}
         </Badge>
       </div>
 
