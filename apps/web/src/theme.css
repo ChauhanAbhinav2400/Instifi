@@ -192,16 +192,17 @@ code,
 }
 
 code {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--cream);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
   border-radius: 2px;
   padding: 1px 5px;
   font-size: 12px;
 }
 
 ::selection {
-  background: var(--sunshine);
-  color: var(--on-yellow);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 :focus-visible {
@@ -287,8 +288,8 @@ code {
 }
 
 .nav-link:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
   text-decoration: none;
 }
 
@@ -335,8 +336,8 @@ code {
 }
 
 .nav-menu .nav-link:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
 }
 
 .nav-menu .nav-link[aria-current="page"] {
@@ -413,8 +414,8 @@ code {
 }
 
 .theme-toggle:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
   transform: none;
 }
 
@@ -430,8 +431,8 @@ code {
 }
 
 .icon-text-button:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
 }
 
 /* ---------- Page, heading band, footer stripe ---------- */
@@ -531,8 +532,8 @@ code {
 }
 
 .footer-link:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
   text-decoration: none;
 }
 
@@ -874,8 +875,8 @@ code {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
 }
 
 .btn-ghost {
@@ -885,8 +886,8 @@ code {
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
 }
 
 .btn-danger {
@@ -918,8 +919,8 @@ code {
 }
 
 .btn-link:hover:not(:disabled) {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
   transform: none;
   text-decoration-color: var(--ink);
 }
@@ -1807,8 +1808,8 @@ code {
   flex: none;
   border: 2px solid var(--color-border);
   border-radius: 0;
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
   font-family: var(--display);
   font-size: 18px;
   line-height: 1;
@@ -2118,8 +2119,8 @@ code {
 }
 
 .dialog-close:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
 }
 
 .dialog .nav-link {
@@ -2131,8 +2132,8 @@ code {
 }
 
 .dialog .nav-link:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
 }
 
 .dialog .nav-link[aria-current="page"] {
@@ -2374,8 +2375,8 @@ dt,
 }
 
 .resource-links a:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
 }
 
 /* keep the theme toggle usable but out of the way of the block nav */
@@ -2898,8 +2899,8 @@ body::before,
 .nav-overlay-badge {
   padding: 2px 6px;
   border: 2px solid var(--ink);
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
   font-family: var(--mono);
   font-size: 11px;
   line-height: 16px;
@@ -3304,8 +3305,8 @@ a.hero-tile:hover {
 }
 
 :root[data-theme="dark"] .footer-link:hover {
-  background: var(--yellow);
-  color: var(--on-yellow);
+  background: var(--primary-tint);
+  color: var(--ink);
 }
 
 :root[data-theme="dark"] :is(.footer-meta, .footer-bottom, .footer-address .copy-value, .footer-address button, .footer-address span) {
