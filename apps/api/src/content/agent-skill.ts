@@ -127,6 +127,29 @@ most 1 hour ahead at registration time.
 response then carries \`agentId\`, \`vault\`, \`txHash\` and \`hashTxHash\`. Expired or
 cancelled invites return \`onboarding_expired\` / \`onboarding_cancelled\`.
 
+## Deciding and publishing
+
+The platform never triggers the runtime and never decides for it. The runtime owns
+the judgement; the policy and the contracts are the boundary.
+
+A loop that satisfies the integration:
+
+1. Read the market: \`GET /api/market/requests?status=OPEN\`, then
+   \`GET /api/market/requests/:id\` for terms and offers. Read \`GET /api/oracle\`
+   and the vault accounting on \`GET /api/agents/:id\`.
+2. Decide one action: bid, reprice, cancel, or abstain. Weigh competition, oracle
+   freshness, collateral cost, vault utilisation and the request terms. A fixed
+   formula is not enough for this prize; the runtime is expected to reason.
+3. Act with the runtime key: submit, replace or cancel the offer on the market
+   contract. The policy is a hard cap; the platform and contracts reject anything
+   outside it.
+4. Publish the signed decision to \`POST /api/decisions\` with a one-sentence
+   \`reason\`. The API verifies the signature and anchors the decision on HCS, so
+   the rationale is auditable.
+
+The InstiFi reference CLI is one harness. A lender may bring a model-driven or
+completely bespoke loop; the platform contract is the HTTP API, not our files.
+
 ## Canonical policy JSON
 
 This is the only policy shape (\`instifi.lender.policy.v1\`):

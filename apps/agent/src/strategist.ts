@@ -88,12 +88,13 @@ function contextOf(policy: Policy, facts: EvaluationFacts, baseline: EngineDecis
 export async function decideWithStrategy(input: {
   policy: Policy;
   facts: EvaluationFacts;
-  strategy: "rules" | "smart";
   model: ModelConfig | null;
   fetchImpl?: typeof fetch;
 }): Promise<StrategyResult> {
   const baseline = evaluate(input.policy, input.facts);
-  if (input.strategy !== "smart" || !input.model) {
+  // No model configured: the guards alone decide. This is a safety fallback for
+  // a harness that has no model yet, never a selectable "rules mode".
+  if (!input.model) {
     return { decision: baseline, source: "rules" };
   }
   if (baseline.kind === "ABSTAIN") {

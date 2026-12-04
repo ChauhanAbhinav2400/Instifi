@@ -49,41 +49,39 @@ rules-only keccak256 hash is what gets pinned to the on-chain agent record.
    and persisted after confirmation. A restart reconciles pending receipts and
    blocks a second action for the same intent.
 
-## Strategies
+## Decision model
 
-The runtime decides in one of two modes:
+Every tick is a smart decision. The runtime reads the request, competing offers,
+oracle age and vault liquidity, and a model proposes an action (`SUBMIT`,
+`REPLACE`, `ABSTAIN`), an APR, an optional collateral and a one-sentence
+rationale. That proposal is then re-run through the deterministic guards:
+policy bounds, request maximums, LTV against the oracle, liquidity, utilisation,
+revision cap, cooldown and duplicate detection.
 
-- **`rules`** (default) — the deterministic engine in `src/engine.ts`. It applies
-  the policy, competition, oracle, liquidity and revision guards and prices from
-  the policy objective.
-- **`smart`** — a model proposes an action (`SUBMIT`, `REPLACE`, `ABSTAIN`), an
-  APR and an optional collateral, with a one-sentence rationale. The proposal is
-  then re-run through **the same** deterministic guards: policy bounds, LTV,
-  request maximums, oracle freshness, liquidity, utilization, revision cap and
-  cooldown. A proposal the guard rejects, a malformed answer, a timeout or an
-  HTTP failure falls back to the `rules` decision.
-
-So the model chooses *whether and where to compete*, but it can never bid outside
-the operator's policy or the platform's solvency rules. The rationale is written
-into the signed decision reason and, budget permitting, into the HCS envelope, so
-a judge can audit why the agent acted.
+There is no rule-only mode. A proposal the guards reject, a malformed answer, a
+timeout or an HTTP failure falls back to the guard's own decision, so the agent
+can never act outside the operator's policy, but the runtime refuses to start
+without the model settings:
 
 ```sh
-AGENT_STRATEGY=smart \
 MODEL_BASE_URL=https://openrouter.ai/api/v1 \
 MODEL_API_KEY=... \
 MODEL_NAME=... \
 instifi-agent watch
 ```
 
-The model must answer with a single JSON object:
+The model answers with a single JSON object:
 
 ```json
 {"action":"SUBMIT","aprBps":1100,"rationale":"thin competition and fresh oracle"}
 ```
 
-`AGENT_STRATEGY=smart` fails fast when the three model variables are missing, so
-a misconfigured demo cannot silently run rules and claim it was smart.
+The rationale is signed into the decision reason and, budget permitting, carried
+in the HCS envelope, so the judgement is auditable on chain.
+
+**This CLI is only one harness.** A lender can bring a model-driven or bespoke
+loop; the integration contract is `/agent-skill.md` and the HTTP API, not this
+repository.
 
 ## Environment
 

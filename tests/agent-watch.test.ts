@@ -265,7 +265,6 @@ test("policy_hash_change_stops_runtime", async () => {
       maxActionsPerHour: 30,
       pollIntervalSeconds: 15,
       logLevel: "info",
-      strategy: "rules",
       model: null,
       signer: { provider: "env", privateKey: RUNTIME_KEY },
     },

@@ -198,7 +198,6 @@ export async function runOnce(options: RunOnceOptions): Promise<TickResult> {
         const result = await decideWithStrategy({
           policy: options.policy,
           facts: requestFacts,
-          strategy: options.config.strategy,
           model: options.config.model,
         });
         if (result.source !== "rules") {

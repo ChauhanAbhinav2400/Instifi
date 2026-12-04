@@ -75,7 +75,7 @@ returns a fabricated transaction id.
 | `packages/chain` | Manifest loading, viem clients, reads and signing helpers |
 | `apps/api` | Fastify API, PostgreSQL store, migrations, HCS mirror, MCP surface |
 | `apps/web` | React console: marketplace, loans, lender dashboard, onboarding, diagnostics |
-| `apps/agent` | Optional reference runtime CLI; deterministic `rules` strategy or a guarded model-backed `smart` strategy |
+| `apps/agent` | Optional reference runtime CLI; smart decisions bounded by deterministic guards |
 | `scripts/` | Compile, deploy, asset creation, funding and migration entrypoints |
 | `deployments/` | Committed evidence for the current testnet deployment |
 
