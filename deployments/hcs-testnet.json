@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "instifi.hcs",
+  "chainId": 296,
+  "publisher": "0xb9fe1f590693bf63f0e132b96fb32b45bd875fba",
+  "topics": {
+    "market": "0.0.11721844",
+    "decisions": "0.0.11721847",
+    "economics": "0.0.11721848"
+  },
+  "transactions": {
+    "market": "0.0.11624437@1796349375.370791910",
+    "decisions": "0.0.11624437@1796349375.206012087",
+    "economics": "0.0.11624437@1796349374.548785931"
+  },
+  "createdAt": "2026-12-04T01:56:19.515Z",
+  "complete": true
+}

@@ -1,0 +1,282 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildApi } from "../apps/api/src/server.ts";
+import { AppError } from "../apps/api/src/errors.ts";
+import type { Faucet, FaucetTransfer } from "../apps/api/src/faucet.ts";
+import {
+  ADDR,
+  CLOCK,
+  FakeChain,
+  agentRecord,
+  loanRecord,
+  requestRecord,
+  seededStore,
+  testConfig,
+} from "./api-support.ts";
+
+async function makeApi() {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    loans: [loanRecord()],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  return { api, clock, store, chain };
+}
+
+test("brief-compatible market prepare aliases carry the resource id in the body", async () => {
+  const { api, clock } = await makeApi();
+  const offer = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/offer",
+    headers: { "content-type": "application/json" },
+    payload: {
+      requestId: "42",
+      agentId: "7",
+      aprBps: 950,
+      collateral: "2200000000000000000",
+      expiresAt: clock.t + 3_600,
+    },
+  });
+  assert.equal(offer.statusCode, 200);
+  assert.equal(offer.json().action, "market.submitOffer");
+  assert.equal(offer.json().tx.functionName, "submitOffer");
+
+  const cancel = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/cancel",
+    headers: { "content-type": "application/json" },
+    payload: { requestId: "42", borrower: ADDR(0xb1) },
+  });
+  assert.equal(cancel.statusCode, 200);
+  assert.equal(cancel.json().action, "market.cancelRequest");
+
+  const missingRequest = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/offer",
+    headers: { "content-type": "application/json" },
+    payload: { agentId: "7", aprBps: 950, collateral: "1", expiresAt: clock.t + 100 },
+  });
+  assert.equal(missingRequest.statusCode, 400);
+  assert.equal(missingRequest.json().error.code, "invalid_request");
+  await api.close();
+});
+
+test("brief-compatible loan prepare aliases resolve the loan from the body", async () => {
+  const { api } = await makeApi();
+  const repay = await api.app.inject({
+    method: "POST",
+    url: "/api/loans/prepare/repay",
+    headers: { "content-type": "application/json" },
+    payload: { loanId: "11", payer: ADDR(0xb1) },
+  });
+  assert.equal(repay.statusCode, 200);
+  assert.equal(repay.json().action, "loan.payInstallment");
+  assert.equal(repay.json().loanId, "11");
+  assert.equal(repay.json().approvals[0].amount, repay.json().amount);
+
+  const notOverdue = await api.app.inject({
+    method: "POST",
+    url: "/api/loans/prepare/default",
+    headers: { "content-type": "application/json" },
+    payload: { loanId: "11", actor: ADDR(0xb2) },
+  });
+  assert.equal(notOverdue.statusCode, 409);
+  assert.equal(notOverdue.json().error.code, "not_overdue");
+
+  const healthy = await api.app.inject({
+    method: "POST",
+    url: "/api/loans/prepare/liquidate",
+    headers: { "content-type": "application/json" },
+    payload: { loanId: "11", actor: ADDR(0xb2) },
+  });
+  assert.equal(healthy.statusCode, 409);
+  assert.equal(healthy.json().error.code, "liquidation_healthy");
+  await api.close();
+});
+
+test("faucet is idempotent, cooldown-bound, and network-labelled", async () => {
+  const { api, clock } = await makeApi();
+  const first = await api.app.inject({
+    method: "POST",
+    url: "/api/faucet",
+    headers: { "content-type": "application/json", "idempotency-key": "faucet-0001" },
+    payload: { address: ADDR(0xd1) },
+  });
+  assert.equal(first.statusCode, 200);
+  const body = first.json();
+  assert.equal(body.network, "anvil-test");
+  assert.equal(body.loanAsset.symbol, "iUSDC");
+  assert.equal(body.loanAsset.amount, "10000000000");
+  assert.equal(body.collateralAsset.amount, "10000000000000000000");
+  assert.equal(body.cooldownEndsAt, clock.t + 600);
+
+  const replay = await api.app.inject({
+    method: "POST",
+    url: "/api/faucet",
+    headers: { "content-type": "application/json", "idempotency-key": "faucet-0001" },
+    payload: { address: ADDR(0xd1) },
+  });
+  assert.equal(replay.statusCode, 200);
+  assert.equal(replay.headers["idempotent-replay"], "true");
+
+  const cooldown = await api.app.inject({
+    method: "POST",
+    url: "/api/faucet",
+    headers: { "content-type": "application/json", "idempotency-key": "faucet-0002" },
+    payload: { address: ADDR(0xd1) },
+  });
+  assert.equal(cooldown.statusCode, 429);
+  assert.equal(cooldown.json().error.code, "faucet_cooldown");
+  assert.ok(Number(cooldown.headers["retry-after"]) > 0);
+
+  const noKey = await api.app.inject({
+    method: "POST",
+    url: "/api/faucet",
+    headers: { "content-type": "application/json" },
+    payload: { address: ADDR(0xd2) },
+  });
+  assert.equal(noKey.statusCode, 400);
+  assert.equal(noKey.json().error.code, "idempotency_key_required");
+  await api.close();
+});
+
+test("the /api/v1 prefix mirrors the documented plan routes", async () => {
+  const { api, clock } = await makeApi();
+  const config = await api.app.inject({ method: "GET", url: "/api/v1/config" });
+  assert.equal(config.statusCode, 200);
+  const health = await api.app.inject({ method: "GET", url: "/api/v1/health" });
+  assert.equal(health.statusCode, 200);
+  const offer = await api.app.inject({
+    method: "POST",
+    url: "/api/v1/market/requests/42/prepare-offer",
+    headers: { "content-type": "application/json" },
+    payload: {
+      agentId: "7",
+      aprBps: 950,
+      collateral: "2200000000000000000",
+      expiresAt: clock.t + 3_600,
+    },
+  });
+  assert.equal(offer.statusCode, 200);
+  const loans = await api.app.inject({ method: "GET", url: "/api/v1/loans" });
+  assert.equal(loans.statusCode, 200);
+  await api.close();
+});
+test("plan onboarding paths are mounted under /api/v1/onboarding/invites", async () => {
+  const { api, clock } = await makeApi();
+  const prepare = await api.app.inject({
+    method: "POST",
+    url: "/api/v1/onboarding/invites/prepare",
+    headers: { "content-type": "application/json" },
+    payload: {
+      operator: ADDR(0xa1),
+      runtime: ADDR(0xa2),
+      vault: ADDR(0xa3),
+      profile: { name: "Northwind Credit", description: "", services: [] },
+      policy: {
+        schemaVersion: "instifi.lender.policy.v1",
+        objective: "preservation",
+        rules: {
+          minAprBps: 500,
+          maxAprBps: 2000,
+          maxPrincipal: "450000000",
+          minMonths: 1,
+          maxMonths: 12,
+          maxLtvBps: 5000,
+          maxUtilizationBps: 8000,
+          maxRevisions: 3,
+          repriceCooldownSeconds: 300,
+          minImprovementBps: 25,
+          offerValiditySeconds: 900,
+          oracleMaxAgeSeconds: 300,
+          validUntil: null,
+        },
+      },
+      deadline: clock.t + 900,
+    },
+  });
+  assert.equal(prepare.statusCode, 200);
+  assert.equal(prepare.json().canonicalization, "instifi.canonical-json.v1");
+
+  const queue = await api.app.inject({ method: "GET", url: "/api/v1/onboarding/invites" });
+  assert.equal(queue.statusCode, 200);
+  assert.ok(Array.isArray(queue.json().items));
+  await api.close();
+});
+
+test("balances report native, loan, collateral and association", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({
+    method: "GET",
+    url: `/api/balances/${ADDR(0xd1)}`,
+  });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.address, ADDR(0xd1));
+  assert.equal(body.native, "1000000000000000000");
+  assert.equal(body.loan, "1000000000000");
+  assert.equal(body.collateral, "1000000000000");
+  assert.equal(body.associated, true);
+
+  const invalid = await api.app.inject({ method: "GET", url: "/api/balances/not-an-address" });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.json().error.code, "invalid_request");
+  await api.close();
+});
+
+test("the faucet surfaces association failures and never invents ids", async () => {
+  const clock = { t: CLOCK };
+  const faucet: Faucet = {
+    kind: "hedera",
+    available: true,
+    reason: null,
+    amounts: { loan: "10000000000", collateral: "10000000000000000000" },
+    async association() {
+      return false;
+    },
+    async fund(): Promise<FaucetTransfer> {
+      throw new AppError("needs_association", "Associate iUSDC first.", {
+        tokenId: "0.0.1",
+        tokenAddress: ADDR(0xaa),
+      });
+    },
+  };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    faucet,
+    now: () => clock.t,
+  });
+
+  const claim = await api.app.inject({
+    method: "POST",
+    url: "/api/faucet",
+    headers: { "content-type": "application/json", "idempotency-key": "faucet-assoc" },
+    payload: { address: ADDR(0xd3) },
+  });
+  assert.equal(claim.statusCode, 409);
+  const body = claim.json();
+  assert.equal(body.error.code, "needs_association");
+  assert.equal(body.error.details.tokenId, "0.0.1");
+
+  const retry = await api.app.inject({
+    method: "POST",
+    url: "/api/faucet",
+    headers: { "content-type": "application/json", "idempotency-key": "faucet-assoc" },
+    payload: { address: ADDR(0xd3) },
+  });
+  assert.equal(retry.statusCode, 409);
+  assert.equal(retry.json().error.code, "needs_association");
+  await api.close();
+});

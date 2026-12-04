@@ -1,0 +1,669 @@
+import type { FastifyInstance } from "fastify";
+import { verifyMessage } from "viem";
+import { canonicalJson } from "../../../../packages/protocol/src/index.ts";
+import { AppError, parseWith } from "../errors.ts";
+import { hashBytes, hashCanonicalJson } from "../hashing.ts";
+import { IdempotencyStore } from "../idempotency.ts";
+import { newestFirst, paginate } from "../pagination.ts";
+import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, type DecisionView } from "../schemas.ts";
+import { decisionView, requireProductStore, type ServiceContext } from "../service.ts";
+import type { DecisionRecord } from "../types.ts";
+import { configuredTopics, decisionEnvelope, fitEnvelope } from "../hcs/envelope.ts";
+import { hcsMessageView } from "../hcs/view.ts";
+import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
+import { mirrorHealth } from "../db/hcs-mirror.ts";
+import { API_BASES, mount, mountPost } from "./surface.ts";
+
+export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContext): Promise<void> {
+  const { config, store, chain, faucet, dataStore, hcs, events, idempotency, now } = ctx;
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/config                                                  */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/config", async (_request, reply) => {
+    if (config.manifestError) {
+      throw new AppError("manifest_invalid", config.manifestError);
+    }
+    const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    const interval = chain.available ? await chain.loanInterval().catch(() => null) : null;
+    const grace = chain.available ? await chain.loanGrace().catch(() => null) : null;
+    const threshold = chain.available
+      ? await chain.liquidationThresholdBps().catch(() => null)
+      : null;
+    reply.header("cache-control", "public, max-age=30");
+    return {
+      name: "InstiFi" as const,
+      network: config.network,
+      chainId: config.chainId,
+      protocolVersion: "instifi.lender" as const,
+      publicOrigin: config.publicOrigin,
+      apiBase: config.apiBase,
+      capabilities: config.capabilities,
+      missingCapabilities: config.missingCapabilities,
+      contracts: config.contracts,
+      loanAsset: {
+        symbol: "iUSDC" as const,
+        decimals: 6 as const,
+        kind: config.loanAsset.kind,
+        tokenId: config.loanAsset.tokenId,
+        address: config.loanAsset.address,
+      },
+      collateralAsset: {
+        symbol: "tWETH" as const,
+        decimals: 18 as const,
+        address: config.collateralAsset.address,
+      },
+      oracle: {
+        kind: config.oracle.kind,
+        source: config.oracle.source,
+        maxAgeSeconds: config.oracle.maxAgeSeconds,
+        address: config.oracle.address,
+      },
+      topics: config.topics,
+      schedule: {
+        intervalSeconds: interval ?? config.schedule.intervalSeconds,
+        graceSeconds: grace ?? config.schedule.graceSeconds,
+        liquidationThresholdBps: threshold ?? config.schedule.liquidationThresholdBps,
+        maxInstallments: 36 as const,
+      },
+      indexer: {
+        cursor: block,
+        lagBlocks: 0,
+        healthy: config.manifestError === null,
+      },
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/health                                                  */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/health", async (_request, reply) => {
+    const health = await store.health();
+    const started = Date.now();
+    const rpcChainId = chain.available ? await chain.chainId().catch(() => null) : null;
+    const rpcBlock = chain.available ? await chain.blockNumber().catch(() => null) : null;
+    const rpcLatency = Date.now() - started;
+    const oracle = await chain.oracle().catch(() => null);
+    const ageSeconds = oracle?.updatedAt != null ? Math.max(0, now() - oracle.updatedAt) : null;
+    const hcsState = hcs?.status() ?? null;
+    const outboxState = dataStore
+      ? await outboxDiagnostics(dataStore).catch(() => null)
+      : null;
+
+    const rpcStatus = !chain.available
+      ? "not_configured"
+      : rpcChainId === null
+        ? "unavailable"
+        : "ok";
+    const databaseStatus = health.status === "ok" ? "ok" : "unavailable";
+
+    let status: "ok" | "degraded" | "unavailable" = "ok";
+    if (
+      config.manifestError ||
+      databaseStatus !== "ok" ||
+      (rpcChainId !== null && rpcChainId !== config.chainId)
+    ) {
+      status = "unavailable";
+    } else if (rpcStatus !== "ok" || (oracle !== null && !oracle.fresh)) {
+      status = "degraded";
+    }
+
+    const body = {
+      status,
+      version: "1.4.0",
+      uptimeSeconds: Math.max(0, Math.floor(process.uptime())),
+      checks: {
+        manifest: {
+          status: config.manifestError ? "invalid" : "ok",
+          chainId: config.chainId,
+          error: config.manifestError,
+        },
+        database: { status: databaseStatus, latencyMs: health.latencyMs },
+        rpc: {
+          status: rpcStatus,
+          chainId: rpcChainId,
+          blockNumber: rpcBlock,
+          latencyMs: rpcLatency,
+        },
+        indexer: { status: "ok", cursor: rpcBlock ?? "0", lagBlocks: 0, lastError: null },
+        outbox: { pending: outboxState?.ready ?? 0, oldestAgeSeconds: null },
+        hcs: {
+          configured: config.capabilities.hcs,
+          status: !config.capabilities.hcs
+            ? "not_configured"
+            : hcsState?.lastError
+              ? "degraded"
+              : hcsState?.lastIngestAt
+                ? "ok"
+                : "configured",
+          cursor: hcsState?.lastSequence ?? null,
+          error: hcsState?.lastError ?? null,
+        },
+        oracle: {
+          status: oracle?.fresh ? "ok" : "stale",
+          fresh: oracle?.fresh ?? false,
+          ageSeconds,
+        },
+        mcp: { status: "ok" },
+        sse: { clients: events.clientCount, droppedFrames: events.dropped },
+      },
+      missingCapabilities: config.missingCapabilities,
+    };
+
+    reply.code(status === "unavailable" ? 503 : 200);
+    return body;
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/stream                                                  */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/stream", async (request, reply) => {
+    const ip = request.ip || "unknown";
+    if (events.clientsFor(ip) >= 5) {
+      throw new AppError("rate_limited", "Too many concurrent SSE connections from this address.", {
+        retryAfterSeconds: 15,
+      });
+    }
+    const lastEventId =
+      typeof request.headers["last-event-id"] === "string"
+        ? request.headers["last-event-id"]
+        : undefined;
+    reply.hijack();
+    await events.attach(reply.raw, ip, lastEventId);
+    return reply;
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /api/faucet                                                 */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, API_BASES, "/faucet", async (request, reply) => {
+    const body = parseWith(FaucetBody, request.body);
+    const key = idempotency.requireKey(headerValue(request.headers["idempotency-key"]));
+    const requestHash = IdempotencyStore.requestHash(body);
+    const started = idempotency.start("faucet", body.address, key, requestHash);
+    if (started.kind === "replay") {
+      reply.header("idempotent-replay", "true");
+      reply.code(started.status);
+      return started.body;
+    }
+    idempotency.markPending("faucet", body.address, key, requestHash);
+
+    if (!config.capabilities.hts && config.network !== "anvil-test") {
+      idempotency.abandon("faucet", body.address, key);
+      throw new AppError("faucet_not_configured", "The faucet is not configured for this network.");
+    }
+
+    const existing = await store.getFaucetClaim(body.address);
+    const cooldown = 600;
+    if (existing && existing.cooldownEndsAt > now()) {
+      idempotency.abandon("faucet", body.address, key);
+      throw new AppError("faucet_cooldown", "This address claimed tokens within the cooldown window.", {
+        retryAfterSeconds: existing.cooldownEndsAt - now(),
+        cooldownEndsAt: existing.cooldownEndsAt,
+      });
+    }
+
+    if (!faucet.available) {
+      idempotency.abandon("faucet", body.address, key);
+      throw new AppError(
+        "faucet_not_configured",
+        faucet.reason ?? "The faucet is not configured for this network.",
+      );
+    }
+
+    let transfer;
+    try {
+      transfer = await faucet.fund(body.address);
+    } catch (error) {
+      idempotency.abandon("faucet", body.address, key);
+      if (error instanceof AppError) throw error;
+      throw new AppError("faucet_failed", (error as Error)?.message?.slice(0, 280) ?? "Faucet failed.");
+    }
+
+    const claim = {
+      address: body.address,
+      chainId: config.chainId,
+      claimedAt: now(),
+      tokenAddress: config.loanAsset.address,
+      amountAtomic: faucet.amounts.loan,
+      transactionId: transfer.loanTransactionId,
+      collateralTransactionId: transfer.collateralTransactionId,
+      cooldownEndsAt: now() + cooldown,
+    };
+    await store.insertFaucetClaim(claim);
+    await store.putAudit("faucet", "claim", body.address.toLowerCase(), {
+      address: body.address,
+      chainId: config.chainId,
+      amount: faucet.amounts.loan,
+      collateralAmount: faucet.amounts.collateral,
+      transactionId: transfer.loanTransactionId,
+      collateralTransactionId: transfer.collateralTransactionId,
+      at: now(),
+    });
+
+    const response = {
+      address: body.address,
+      network: config.network,
+      loanAsset: {
+        symbol: "iUSDC" as const,
+        kind: config.loanAsset.kind,
+        amount: faucet.amounts.loan,
+        transactionId: transfer.loanTransactionId,
+      },
+      collateralAsset: {
+        symbol: "tWETH" as const,
+        amount: faucet.amounts.collateral,
+        transactionId: transfer.collateralTransactionId,
+      },
+      native:
+        config.network === "anvil-test"
+          ? {
+              note: "Anvil test chain: native gas is pre-funded by the harness.",
+              url: "https://getfoundry.sh/anvil/",
+            }
+          : {
+              note: "HBAR cannot be minted by this app. Use the official Hedera faucet.",
+              url: "https://docs.hedera.com/learn/getting-started/testnet-faucet",
+            },
+      cooldownEndsAt: claim.cooldownEndsAt,
+    };
+
+    idempotency.complete("faucet", body.address, key, requestHash, 200, response);
+    reply.code(200);
+    return response;
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/balances/:address                                       */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/balances/:address", async (request, reply) => {
+    const address = parseWith(Address, (request.params as { address?: string }).address);
+    const loanToken = config.loanAsset.address;
+    const collateralToken = config.collateralAsset.address;
+    const zero = "0x0000000000000000000000000000000000000000";
+
+    const [native, loan, collateral, associated] = await Promise.all([
+      chain.nativeBalance(address),
+      loanToken === zero ? Promise.resolve(null) : chain.balanceOf(loanToken, address),
+      collateralToken === zero ? Promise.resolve(null) : chain.balanceOf(collateralToken, address),
+      config.loanAsset.kind === "hts" ? faucet.association(address) : Promise.resolve(true),
+    ]);
+
+    reply.header("cache-control", "no-store");
+    return {
+      address,
+      native: native ?? "0",
+      loan: loan ?? "0",
+      collateral: collateral ?? "0",
+      associated,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /api/decisions                                              */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, API_BASES, "/decisions", async (request, reply) => {
+    const body = parseWith(DecisionBody, request.body);
+    requireProductStore(ctx);
+    const key = idempotency.requireKey(headerValue(request.headers["idempotency-key"]));
+    const requestHash = IdempotencyStore.requestHash(body);
+    const started = idempotency.start("decisions", body.runtime, key, requestHash);
+    if (started.kind === "replay") {
+      reply.header("idempotent-replay", "true");
+      reply.code(started.status);
+      return started.body;
+    }
+    idempotency.markPending("decisions", body.runtime, key, requestHash);
+
+    try {
+      const { signature, ...unsigned } = body;
+      if (body.chainId !== config.chainId) {
+        throw new AppError(
+          "wrong_chain",
+          `Decision chainId ${body.chainId} does not match ${config.chainId}.`,
+        );
+      }
+      if (
+        config.contracts.LenderAgentRegistry &&
+        body.registry.toLowerCase() !== config.contracts.LenderAgentRegistry.toLowerCase()
+      ) {
+        throw new AppError(
+          "decision_unknown_agent",
+          "Decision registry does not match the deployment.",
+        );
+      }
+      if (Math.abs(now() - body.observedAt) > 300) {
+        throw new AppError(
+          "decision_window_expired",
+          "observedAt is outside the 300 second window.",
+        );
+      }
+
+      const agent = await store.getAgent(body.agentId);
+      if (!agent) {
+        throw new AppError("decision_unknown_agent", `Agent ${body.agentId} is not registered.`, {
+          agentId: body.agentId,
+        });
+      }
+      if (agent.status === "RETIRED") {
+        throw new AppError("decision_unknown_agent", `Agent ${body.agentId} is retired.`, {
+          agentId: body.agentId,
+        });
+      }
+      if (agent.runtime.toLowerCase() !== body.runtime.toLowerCase()) {
+        throw new AppError(
+          "decision_unknown_agent",
+          "Decision runtime does not match the registered agent.",
+        );
+      }
+      if (agent.policyHash && agent.policyHash.toLowerCase() !== body.policyHash.toLowerCase()) {
+        throw new AppError(
+          "decision_invalid_signature",
+          "Decision policyHash does not match the pinned policy.",
+        );
+      }
+
+      const canonical = canonicalJson(unsigned);
+      const decisionHash = hashCanonicalJson(unsigned);
+      const valid = await verifyMessage({
+        address: body.runtime,
+        message: canonical,
+        signature,
+      }).catch(() => false);
+      if (!valid) {
+        throw new AppError(
+          "decision_invalid_signature",
+          "Decision signature does not recover to the runtime.",
+        );
+      }
+
+      const existing = await store.findDecisionByHash(decisionHash);
+      if (existing) {
+        const response = {
+          decisionId: existing.decisionId,
+          decisionHash: existing.decisionHash,
+          status: "DUPLICATE_ACCEPTED" as const,
+          hcs: config.capabilities.hcs ? ("PENDING" as const) : ("NOT_CONFIGURED" as const),
+          receivedAt: existing.receivedAt,
+        };
+        idempotency.complete("decisions", body.runtime, key, requestHash, 200, response);
+        reply.code(200);
+        return response;
+      }
+      const sameId = await store.getDecision(body.decisionId);
+      if (sameId) {
+        throw new AppError(
+          "decision_duplicate",
+          "A different decision already uses this decisionId.",
+        );
+      }
+
+      const record: DecisionRecord = {
+        decisionId: body.decisionId,
+        decisionHash,
+        chainId: body.chainId,
+        registry: body.registry,
+        agentId: body.agentId,
+        runtime: body.runtime,
+        requestId: body.requestId,
+        kind: body.kind,
+        action: body.action,
+        terms: body.terms,
+        policyHash: body.policyHash,
+        oracle: body.oracle,
+        observedAt: body.observedAt,
+        txHash: body.txHash,
+        reason: body.reason,
+        signature,
+        signatureHash: hashBytes(signature),
+        receivedAt: now(),
+        source: "API",
+        hcs: null,
+      };
+      await store.insertDecision(record);
+      const agentRecord = await store.getAgent(record.agentId);
+      if (agentRecord) {
+        await store.upsertAgent({
+          ...agentRecord,
+          lastDecision: {
+            decisionId: record.decisionHash,
+            action: record.action,
+            requestId: record.requestId,
+            timestamp: record.observedAt,
+          },
+        });
+      }
+      events.publish("decision.recorded", {
+        decisionId: record.decisionId,
+        decisionHash: record.decisionHash,
+        agentId: record.agentId,
+        requestId: record.requestId,
+        kind: record.kind,
+        observedAt: record.observedAt,
+      });
+
+      // Anchor the decision on HCS. The row is committed first: a relay failure
+      // must not reject a decision the platform already accepted.
+      let hcsState: "PENDING" | "NOT_CONFIGURED" = "NOT_CONFIGURED";
+      if (dataStore && config.topics?.decisions) {
+        try {
+          const { message } = fitEnvelope(
+            decisionEnvelope({
+              chainId: config.chainId,
+              decisionId: record.decisionId,
+              decisionHash: record.decisionHash,
+              agentId: record.agentId,
+              runtime: record.runtime,
+              requestId: record.requestId ?? "",
+              action: record.action,
+              policyHash: record.policyHash ?? undefined,
+              observedAt: record.observedAt,
+              signature: record.signature,
+              terms: record.terms ?? undefined,
+              at: now(),
+            }),
+          );
+          await enqueueDecisionOutbox(dataStore, {
+            chainId: config.chainId,
+            decisionId: record.decisionId,
+            topicId: config.topics.decisions,
+            payload: JSON.parse(message) as Record<string, unknown>,
+          });
+          hcsState = "PENDING";
+        } catch (error) {
+          await store
+            .putAudit("hcs", "enqueue_failed", record.decisionId, {
+              message: (error as Error).message.slice(0, 280),
+            })
+            .catch(() => undefined);
+        }
+      }
+
+      const response = {
+        decisionId: record.decisionId,
+        decisionHash: record.decisionHash,
+        status: "RECORDED" as const,
+        hcs: hcsState,
+        receivedAt: record.receivedAt,
+      };
+      idempotency.complete("decisions", body.runtime, key, requestHash, 201, response);
+      reply.code(201);
+      return response;
+    } catch (error) {
+      idempotency.abandon("decisions", body.runtime, key);
+      throw error;
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/decisions                                               */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/decisions", async (request, reply) => {
+    const query = parseWith(DecisionsQuery, request.query);
+    requireProductStore(ctx);
+    const records = await store.listDecisions();
+    const filtered = records.filter((record) => {
+      if (query.agentId && record.agentId !== query.agentId) return false;
+      if (query.requestId && record.requestId !== query.requestId) return false;
+      if (query.kind && record.kind !== query.kind) return false;
+      return true;
+    });
+    const ordered = newestFirst(
+      filtered,
+      (record) => record.receivedAt,
+      (record) => record.decisionId,
+    );
+    const page = paginate(ordered, {
+      cursor: query.cursor,
+      scope: "decisions",
+      limit: query.limit,
+      id: (record) => record.decisionId,
+    });
+    const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    reply.header("cache-control", "no-store");
+    return {
+      items: page.items.map((record) => decisionView(record) as DecisionView),
+      nextCursor: page.nextCursor,
+      asOfBlock: block,
+      stale: false,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/hcs/activity                                            */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/hcs/activity", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    const topics = config.topics;
+    if (!topics) {
+      return {
+        network: config.network,
+        configured: false,
+        status: "not_configured" as const,
+        error: null,
+        lastSuccessAt: null,
+        topics: null,
+        cursors: [],
+        relay: { status: "not_configured" as const, pending: 0, lastPublishedAt: null, lastSequence: 0 },
+        messages: [],
+        nextCursor: null,
+      };
+    }
+    if (!dataStore) {
+      return {
+        network: config.network,
+        configured: true,
+        status: "degraded" as const,
+        error: { code: "not_configured", message: "The HCS mirror needs DATABASE_URL." },
+        lastSuccessAt: null,
+        topics,
+        cursors: [],
+        relay: { status: "not_configured" as const, pending: 0, lastPublishedAt: null, lastSequence: 0 },
+        messages: [],
+        nextCursor: null,
+      };
+    }
+
+    const bindings = configuredTopics(config);
+    const [health, outbox, rows] = await Promise.all([
+      mirrorHealth(
+        dataStore,
+        bindings.map((binding) => ({ chainId: config.chainId, topicId: binding.topicId })),
+      ),
+      outboxDiagnostics(dataStore).catch(() => null),
+      dataStore.listHcsMessages({ chainId: config.chainId, limit: 50 }),
+    ]);
+    const cursors = await Promise.all(
+      bindings.map(async (binding) => {
+        const cursor = await dataStore.getHcsCursor(config.chainId, binding.topicId);
+        return {
+          topic: binding.kind,
+          topicId: binding.topicId,
+          sequence: cursor?.sequenceNumber ?? "0",
+          status: cursor?.status ?? "GAP",
+          lastError: cursor?.lastError ?? null,
+        };
+      }),
+    );
+    const worker = hcs?.status() ?? null;
+    const degraded = !health.ok || worker?.lastError !== null;
+    const knownDecisions = new Set(
+      (await store.listDecisions()).map((decision) => decision.decisionHash.toLowerCase()),
+    );
+
+    return {
+      network: config.network,
+      configured: true,
+      status: degraded ? ("degraded" as const) : ("ok" as const),
+      error: worker?.lastError
+        ? { code: "hcs_degraded", message: worker.lastError }
+        : health.ok
+          ? null
+          : {
+              code: "hcs_degraded",
+              message: health.topics.find((topic) => topic.status !== "OK")?.lastError ?? "Mirror gap.",
+            },
+      lastSuccessAt: worker?.lastIngestAt ?? null,
+      topics,
+      cursors,
+      relay: {
+        status: worker?.relay ?? "idle",
+        pending: outbox?.ready ?? 0,
+        lastPublishedAt: worker?.lastPublishedAt ?? null,
+        lastSequence: Number(worker?.lastSequence ?? 0),
+      },
+      messages: rows.slice(-20).reverse().map((row) => hcsMessageView(row, knownDecisions)),
+      nextCursor: null,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/hcs/messages                                            */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/hcs/messages", async (request, reply) => {
+    const query = parseWith(HcsMessagesQuery, request.query);
+    reply.header("cache-control", "no-store");
+    if (!dataStore) {
+      throw new AppError("not_configured", "HCS messages need DATABASE_URL.");
+    }
+    const rows = await dataStore.listHcsMessages({
+      chainId: config.chainId,
+      ...(query.topic ? { topicKind: query.topic } : {}),
+      ...(query.after ? { afterSequence: query.after } : {}),
+      limit: query.limit,
+    });
+    const knownDecisions = new Set(
+      (await store.listDecisions()).map((decision) => decision.decisionHash.toLowerCase()),
+    );
+    return {
+      items: rows.map((row) => hcsMessageView(row, knownDecisions)),
+      nextCursor: rows.at(-1)?.sequenceNumber ?? query.after ?? null,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/economics                                               */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/economics", async (_request, reply) => {
+    requireProductStore(ctx);
+    reply.header("cache-control", "no-store");
+    return {
+      status: "INCOMPLETE" as const,
+      generatedAt: now(),
+      assets: [],
+      entries: [],
+      nextCursor: null,
+      disclosures: {
+        incomplete: true,
+        unknownCosts:
+          "Infrastructure and model costs are not independently reconciled on this deployment.",
+        balance: null,
+        runwayDays: null,
+      },
+    };
+  });
+}
+
+function headerValue(value: string | string[] | undefined): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}

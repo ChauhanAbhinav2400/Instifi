@@ -1,0 +1,738 @@
+import {
+  createPublicClient,
+  defineChain,
+  http,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem";
+import { AppError } from "./errors.ts";
+import type { ApiConfig } from "./config.ts";
+
+export interface OracleReading {
+  price: string | null;
+  updatedAt: number | null;
+  maxAgeSeconds: number;
+  fresh: boolean;
+  blockNumber: string;
+  error: string | null;
+}
+
+export interface ChainReads {
+  readonly available: boolean;
+  blockNumber(): Promise<string>;
+  chainId(): Promise<number | null>;
+  getRequest(requestId: string): Promise<Record<string, unknown> | null>;
+  getOffer(offerId: string): Promise<Record<string, unknown> | null>;
+  getRequestOfferIds(requestId: string): Promise<string[]>;
+  requestTermsHash(requestId: string): Promise<Hex | null>;
+  offerTermsHash(offerId: string): Promise<Hex | null>;
+  getLoan(loanId: string): Promise<Record<string, unknown> | null>;
+  getSchedule(loanId: string): Promise<Array<Record<string, unknown>>>;
+  nextDue(loanId: string): Promise<number | null>;
+  amountDue(loanId: string): Promise<string | null>;
+  outstanding(loanId: string): Promise<string | null>;
+  loanHealth(loanId: string): Promise<{ collateralValue: string; obligation: string; liquidatable: boolean } | null>;
+  getAgent(agentId: string): Promise<Record<string, unknown> | null>;
+  isEligible(agentId: string): Promise<boolean | null>;
+  agentIdOfWallet(wallet: Address): Promise<string | null>;
+  runtimeDigest(input: {
+    operator: Address;
+    runtime: Address;
+    agentId: string;
+    vault: Address;
+    metadataURIHash: Hex;
+    nonce: string;
+    deadline: number;
+  }): Promise<Hex | null>;
+  consentNonce(wallet: Address): Promise<string>;
+  metadataHashes(agentId: string): Promise<{ metadataHash: Hex; policyHash: Hex } | null>;
+  vaultAccounting(vault: Address): Promise<{
+    available: string;
+    reserved: string;
+    disbursed: string;
+    principalRepaid: string;
+    interestReceived: string;
+  } | null>;
+  poolLiquidity(): Promise<string | null>;
+  poolHaircutBps(): Promise<number | null>;
+  oracle(): Promise<OracleReading>;
+  transactionReceipt(txHash: Hex): Promise<{ status: "success" | "reverted"; blockNumber: string } | null>;
+  maxLtvBps(): Promise<number | null>;
+  minPrincipal(): Promise<string | null>;
+  maxPrincipal(): Promise<string | null>;
+  loanInterval(): Promise<number | null>;
+  loanGrace(): Promise<number | null>;
+  liquidationThresholdBps(): Promise<number | null>;
+  balanceOf(token: Address, account: Address): Promise<string | null>;
+  nativeBalance(account: Address): Promise<string | null>;
+  allowance(token: Address, owner: Address, spender: Address): Promise<string | null>;
+}
+
+const ERC20_ABI = [
+  { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "allowance", stateMutability: "view", inputs: [{ type: "address" }, { type: "address" }], outputs: [{ type: "uint256" }] },
+] as const;
+
+const CONTRACT_ABIS: Record<string, readonly unknown[]> = {
+  CreditMarketplace: [
+    {
+      type: "function",
+      name: "getRequest",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [
+        {
+          type: "tuple",
+          components: [
+            { type: "address", name: "borrower" },
+            { type: "uint32", name: "durationMonths" },
+            { type: "uint16", name: "maxAprBps" },
+            { type: "uint8", name: "status" },
+            { type: "uint8", name: "reserved" },
+            { type: "uint64", name: "createdAt" },
+            { type: "uint64", name: "expiresAt" },
+            { type: "uint64", name: "loanId" },
+            { type: "uint256", name: "principal" },
+            { type: "uint256", name: "maxMonthlyPayment" },
+            { type: "uint256", name: "maxCollateralAmount" },
+          ],
+        },
+      ],
+    },
+    {
+      type: "function",
+      name: "getOffer",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [
+        {
+          type: "tuple",
+          components: [
+            { type: "address", name: "vault" },
+            { type: "uint16", name: "aprBps" },
+            { type: "uint8", name: "installmentCount" },
+            { type: "uint8", name: "status" },
+            { type: "uint8", name: "reserved" },
+            { type: "uint64", name: "requestId" },
+            { type: "uint64", name: "agentId" },
+            { type: "uint64", name: "expiresAt" },
+            { type: "uint64", name: "createdAt" },
+            { type: "uint256", name: "emiAmount" },
+            { type: "uint256", name: "totalRepayment" },
+            { type: "uint256", name: "collateralAmountRequired" },
+          ],
+        },
+      ],
+    },
+    {
+      type: "function",
+      name: "getRequestOffers",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [{ type: "uint64[]" }],
+    },
+    {
+      type: "function",
+      name: "requestTermsHash",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [{ type: "bytes32" }],
+    },
+    {
+      type: "function",
+      name: "offerTermsHash",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [{ type: "bytes32" }],
+    },
+    { type: "function", name: "maxLtvBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+    { type: "function", name: "MIN_PRINCIPAL", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "MAX_PRINCIPAL", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  ],
+  InstallmentLoan: [
+    {
+      type: "function",
+      name: "getLoan",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [
+        {
+          type: "tuple",
+          components: [
+            { type: "address", name: "borrower" },
+            { type: "uint16", name: "aprBps" },
+            { type: "uint8", name: "installmentCount" },
+            { type: "uint8", name: "status" },
+            { type: "uint64", name: "startedAt" },
+            { type: "address", name: "vault" },
+            { type: "uint32", name: "paidCount" },
+            { type: "uint64", name: "requestId" },
+            { type: "uint256", name: "principal" },
+            { type: "uint256", name: "emiAmount" },
+            { type: "uint256", name: "totalRepayment" },
+            { type: "uint256", name: "collateralAmount" },
+            { type: "uint256", name: "principalPaid" },
+            { type: "uint256", name: "interestPaid" },
+            { type: "uint256", name: "paid" },
+            { type: "uint256", name: "recovery" },
+            { type: "uint256", name: "badDebt" },
+          ],
+        },
+      ],
+    },
+    {
+      type: "function",
+      name: "getSchedule",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [
+        {
+          type: "tuple[]",
+          components: [
+            { type: "uint256", name: "principal" },
+            { type: "uint256", name: "interest" },
+            { type: "uint64", name: "dueAt" },
+            { type: "uint64", name: "paidAt" },
+          ],
+        },
+      ],
+    },
+    { type: "function", name: "nextDue", stateMutability: "view", inputs: [{ type: "uint64" }], outputs: [{ type: "uint64" }] },
+    { type: "function", name: "amountDue", stateMutability: "view", inputs: [{ type: "uint64" }], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "outstanding", stateMutability: "view", inputs: [{ type: "uint64" }], outputs: [{ type: "uint256" }] },
+    {
+      type: "function",
+      name: "health",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [{ type: "uint256" }, { type: "uint256" }, { type: "bool" }],
+    },
+    { type: "function", name: "interval", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
+    { type: "function", name: "grace", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
+    {
+      type: "function",
+      name: "LIQUIDATION_THRESHOLD_BPS",
+      stateMutability: "view",
+      inputs: [],
+      outputs: [{ type: "uint16" }],
+    },
+  ],
+  LenderAgentRegistry: [
+    {
+      type: "function",
+      name: "getAgent",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [
+        {
+          type: "tuple",
+          components: [
+            { type: "address", name: "operator" },
+            { type: "address", name: "runtime" },
+            { type: "address", name: "vault" },
+            { type: "uint8", name: "status" },
+            { type: "uint64", name: "registeredAt" },
+            { type: "uint64", name: "updatedAt" },
+            { type: "string", name: "metadataURI" },
+          ],
+        },
+      ],
+    },
+    { type: "function", name: "isEligible", stateMutability: "view", inputs: [{ type: "uint64" }], outputs: [{ type: "bool" }] },
+    {
+      type: "function",
+      name: "agentIdOfWallet",
+      stateMutability: "view",
+      inputs: [{ type: "address" }],
+      outputs: [{ type: "uint64" }],
+    },
+    {
+      type: "function",
+      name: "runtimeDigest",
+      stateMutability: "view",
+      inputs: [
+        { type: "address" },
+        { type: "address" },
+        { type: "uint64" },
+        { type: "address" },
+        { type: "bytes32" },
+        { type: "uint256" },
+        { type: "uint64" },
+      ],
+      outputs: [{ type: "bytes32" }],
+    },
+    {
+      type: "function",
+      name: "consentNonce",
+      stateMutability: "view",
+      inputs: [{ type: "address" }],
+      outputs: [{ type: "uint256" }],
+    },
+  ],
+  MetadataRegistry: [
+    {
+      type: "function",
+      name: "hashesOf",
+      stateMutability: "view",
+      inputs: [{ type: "uint64" }],
+      outputs: [
+        {
+          type: "tuple",
+          components: [
+            { type: "bytes32", name: "metadataHash" },
+            { type: "bytes32", name: "policyHash" },
+            { type: "uint64", name: "updatedAt" },
+          ],
+        },
+      ],
+    },
+  ],
+  LenderVault: [
+    {
+      type: "function",
+      name: "accounting",
+      stateMutability: "view",
+      inputs: [],
+      outputs: [
+        { type: "uint256" },
+        { type: "uint256" },
+        { type: "uint256" },
+        { type: "uint256" },
+        { type: "uint256" },
+      ],
+    },
+  ],
+  LiquidationPool: [
+    { type: "function", name: "availableLiquidity", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "haircutBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+  ],
+  ChainlinkOracleAdapter: [
+    { type: "function", name: "freshPrice", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "price", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "updatedAt", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "maxAge", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "value", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "uint256" }] },
+  ],
+  FixedPriceOracle: [
+    { type: "function", name: "freshPrice", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "price", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "updatedAt", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "maxAge", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "value", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "uint256" }] },
+  ],
+};
+
+class UnavailableChain implements ChainReads {
+  readonly available = false;
+  private fail(): never {
+    throw new AppError("unavailable", "Chain RPC is not configured for this deployment.");
+  }
+  async blockNumber(): Promise<string> { return "0"; }
+  async chainId(): Promise<number | null> { return null; }
+  async getRequest(): Promise<Record<string, unknown> | null> { this.fail(); }
+  async getOffer(): Promise<Record<string, unknown> | null> { this.fail(); }
+  async getRequestOfferIds(): Promise<string[]> { return []; }
+  async requestTermsHash(): Promise<Hex | null> { return null; }
+  async offerTermsHash(): Promise<Hex | null> { return null; }
+  async getLoan(): Promise<Record<string, unknown> | null> { this.fail(); }
+  async getSchedule(): Promise<Array<Record<string, unknown>>> { return []; }
+  async nextDue(): Promise<number | null> { return null; }
+  async amountDue(): Promise<string | null> { return null; }
+  async outstanding(): Promise<string | null> { return null; }
+  async loanHealth(): Promise<{ collateralValue: string; obligation: string; liquidatable: boolean } | null> { return null; }
+  async getAgent(): Promise<Record<string, unknown> | null> { return null; }
+  async isEligible(): Promise<boolean | null> { return null; }
+  async agentIdOfWallet(): Promise<string | null> { return null; }
+  async runtimeDigest(): Promise<Hex | null> { return null; }
+  async consentNonce(): Promise<string> { return "0"; }
+  async metadataHashes(): Promise<{ metadataHash: Hex; policyHash: Hex } | null> { return null; }
+  async vaultAccounting(): Promise<{ available: string; reserved: string; disbursed: string; principalRepaid: string; interestReceived: string } | null> { return null; }
+  async poolLiquidity(): Promise<string | null> { return null; }
+  async poolHaircutBps(): Promise<number | null> { return null; }
+  async oracle(): Promise<OracleReading> {
+    return {
+      price: null,
+      updatedAt: null,
+      maxAgeSeconds: 3_600,
+      fresh: false,
+      blockNumber: "0",
+      error: "rpc_not_configured",
+    };
+  }
+  async transactionReceipt(): Promise<{ status: "success" | "reverted"; blockNumber: string } | null> { return null; }
+  async maxLtvBps(): Promise<number | null> { return null; }
+  async minPrincipal(): Promise<string | null> { return null; }
+  async maxPrincipal(): Promise<string | null> { return null; }
+  async loanInterval(): Promise<number | null> { return null; }
+  async loanGrace(): Promise<number | null> { return null; }
+  async liquidationThresholdBps(): Promise<number | null> { return null; }
+  async balanceOf(): Promise<string | null> { return null; }
+  async nativeBalance(): Promise<string | null> { return null; }
+  async allowance(): Promise<string | null> { return null; }
+}
+
+class ViemChain implements ChainReads {
+  readonly available = true;
+
+  constructor(
+    private readonly client: PublicClient,
+    private readonly contracts: Record<string, Address>,
+    private readonly oracleConfig: ApiConfig["oracle"],
+  ) {}
+
+  private address(name: string): Address | null {
+    return this.contracts[name] ?? null;
+  }
+
+  private async readContract(
+    contract: string,
+    fn: string,
+    args: readonly unknown[] = [],
+    addressOverride?: Address,
+  ): Promise<unknown> {
+    const address = addressOverride ?? this.address(contract);
+    if (!address) {
+      throw new AppError("not_configured", `Contract ${contract} is not present in the deployment manifest.`);
+    }
+    const abi = CONTRACT_ABIS[contract];
+    if (!abi) throw new AppError("not_configured", `No ABI registered for ${contract}.`);
+    try {
+      return await this.client.readContract({
+        address,
+        abi: abi as never,
+        functionName: fn,
+        args: args as never,
+      });
+    } catch (error) {
+      throw mapChainError(error);
+    }
+  }
+
+  async blockNumber(): Promise<string> {
+    return (await this.client.getBlockNumber()).toString();
+  }
+
+  async chainId(): Promise<number | null> {
+    try {
+      return await this.client.getChainId();
+    } catch {
+      return null;
+    }
+  }
+
+  async getRequest(requestId: string): Promise<Record<string, unknown> | null> {
+    const value = (await this.readContract("CreditMarketplace", "getRequest", [BigInt(requestId)])) as
+      | Record<string, unknown>
+      | null;
+    if (!value) return null;
+    return normalizeTuple(value);
+  }
+
+  async getOffer(offerId: string): Promise<Record<string, unknown> | null> {
+    const value = (await this.readContract("CreditMarketplace", "getOffer", [BigInt(offerId)])) as
+      | Record<string, unknown>
+      | null;
+    if (!value) return null;
+    return normalizeTuple(value);
+  }
+
+  async getRequestOfferIds(requestId: string): Promise<string[]> {
+    const ids = (await this.readContract("CreditMarketplace", "getRequestOffers", [
+      BigInt(requestId),
+    ])) as bigint[];
+    return ids.map((id) => id.toString());
+  }
+
+  async requestTermsHash(requestId: string): Promise<Hex | null> {
+    return (await this.readContract("CreditMarketplace", "requestTermsHash", [
+      BigInt(requestId),
+    ])) as Hex;
+  }
+
+  async offerTermsHash(offerId: string): Promise<Hex | null> {
+    return (await this.readContract("CreditMarketplace", "offerTermsHash", [BigInt(offerId)])) as Hex;
+  }
+
+  async getLoan(loanId: string): Promise<Record<string, unknown> | null> {
+    const value = (await this.readContract("InstallmentLoan", "getLoan", [BigInt(loanId)])) as
+      | Record<string, unknown>
+      | null;
+    if (!value) return null;
+    return normalizeTuple(value);
+  }
+
+  async getSchedule(loanId: string): Promise<Array<Record<string, unknown>>> {
+    const rows = (await this.readContract("InstallmentLoan", "getSchedule", [BigInt(loanId)])) as Array<
+      Record<string, unknown>
+    >;
+    return rows.map(normalizeTuple);
+  }
+
+  async nextDue(loanId: string): Promise<number | null> {
+    return Number(await this.readContract("InstallmentLoan", "nextDue", [BigInt(loanId)]));
+  }
+
+  async amountDue(loanId: string): Promise<string | null> {
+    return String(await this.readContract("InstallmentLoan", "amountDue", [BigInt(loanId)]));
+  }
+
+  async outstanding(loanId: string): Promise<string | null> {
+    return String(await this.readContract("InstallmentLoan", "outstanding", [BigInt(loanId)]));
+  }
+
+  async loanHealth(
+    loanId: string,
+  ): Promise<{ collateralValue: string; obligation: string; liquidatable: boolean } | null> {
+    const [collateralValue, obligation, liquidatable] = (await this.readContract(
+      "InstallmentLoan",
+      "health",
+      [BigInt(loanId)],
+    )) as [bigint, bigint, boolean];
+    return {
+      collateralValue: collateralValue.toString(),
+      obligation: obligation.toString(),
+      liquidatable,
+    };
+  }
+
+  async getAgent(agentId: string): Promise<Record<string, unknown> | null> {
+    const value = (await this.readContract("LenderAgentRegistry", "getAgent", [BigInt(agentId)])) as
+      | Record<string, unknown>
+      | null;
+    if (!value) return null;
+    return normalizeTuple(value);
+  }
+
+  async isEligible(agentId: string): Promise<boolean | null> {
+    return Boolean(await this.readContract("LenderAgentRegistry", "isEligible", [BigInt(agentId)]));
+  }
+
+  async agentIdOfWallet(wallet: Address): Promise<string | null> {
+    const id = (await this.readContract("LenderAgentRegistry", "agentIdOfWallet", [wallet])) as bigint;
+    return id === 0n ? null : id.toString();
+  }
+
+  async runtimeDigest(input: {
+    operator: Address;
+    runtime: Address;
+    agentId: string;
+    vault: Address;
+    metadataURIHash: Hex;
+    nonce: string;
+    deadline: number;
+  }): Promise<Hex | null> {
+    return (await this.readContract("LenderAgentRegistry", "runtimeDigest", [
+      input.operator,
+      input.runtime,
+      BigInt(input.agentId),
+      input.vault,
+      input.metadataURIHash,
+      BigInt(input.nonce),
+      BigInt(input.deadline),
+    ])) as Hex;
+  }
+
+  async consentNonce(wallet: Address): Promise<string> {
+    return String(await this.readContract("LenderAgentRegistry", "consentNonce", [wallet]));
+  }
+
+  async metadataHashes(agentId: string): Promise<{ metadataHash: Hex; policyHash: Hex } | null> {
+    if (!this.address("MetadataRegistry")) return null;
+    const value = (await this.readContract("MetadataRegistry", "hashesOf", [BigInt(agentId)])) as
+      | { metadataHash: Hex; policyHash: Hex }
+      | null;
+    if (!value) return null;
+    return { metadataHash: value.metadataHash, policyHash: value.policyHash };
+  }
+
+  async vaultAccounting(vault: Address): Promise<{
+    available: string;
+    reserved: string;
+    disbursed: string;
+    principalRepaid: string;
+    interestReceived: string;
+  } | null> {
+    const [available, reserved, disbursed, principalRepaid, interestReceived] = (await this.readContract(
+      "LenderVault",
+      "accounting",
+      [],
+      vault,
+    )) as [bigint, bigint, bigint, bigint, bigint];
+    return {
+      available: available.toString(),
+      reserved: reserved.toString(),
+      disbursed: disbursed.toString(),
+      principalRepaid: principalRepaid.toString(),
+      interestReceived: interestReceived.toString(),
+    };
+  }
+
+  async poolLiquidity(): Promise<string | null> {
+    if (!this.address("LiquidationPool")) return null;
+    return String(await this.readContract("LiquidationPool", "availableLiquidity"));
+  }
+
+  async poolHaircutBps(): Promise<number | null> {
+    if (!this.address("LiquidationPool")) return null;
+    return Number(await this.readContract("LiquidationPool", "haircutBps"));
+  }
+
+  async oracle(): Promise<OracleReading> {
+    const blockNumber = await this.blockNumber();
+    if (!this.oracleConfig.address || this.oracleConfig.address === "0x0000000000000000000000000000000000000000") {
+      return {
+        price: null,
+        updatedAt: null,
+        maxAgeSeconds: this.oracleConfig.maxAgeSeconds,
+        fresh: false,
+        blockNumber,
+        error: "oracle_not_configured",
+      };
+    }
+    try {
+      const [price, updatedAt, maxAge] = await Promise.all([
+        this.readContract(this.oracleConfig.contractName, "price", [], this.oracleConfig.address),
+        this.readContract(this.oracleConfig.contractName, "updatedAt", [], this.oracleConfig.address),
+        this.readContract(this.oracleConfig.contractName, "maxAge", [], this.oracleConfig.address),
+      ]);
+      const priceValue = String(price);
+      const updated = Number(updatedAt);
+      const maxAgeSeconds = Number(maxAge);
+      const now = Math.floor(Date.now() / 1000);
+      const age = updated > 0 ? Math.max(0, now - updated) : null;
+      const fresh = priceValue !== "0" && age !== null && age <= maxAgeSeconds;
+      return {
+        price: priceValue,
+        updatedAt: updated > 0 ? updated : null,
+        maxAgeSeconds,
+        fresh,
+        blockNumber,
+        error: fresh ? null : "oracle_stale",
+      };
+    } catch (error) {
+      return {
+        price: null,
+        updatedAt: null,
+        maxAgeSeconds: this.oracleConfig.maxAgeSeconds,
+        fresh: false,
+        blockNumber,
+        error: (error as Error).message,
+      };
+    }
+  }
+
+  async transactionReceipt(
+    txHash: Hex,
+  ): Promise<{ status: "success" | "reverted"; blockNumber: string } | null> {
+    try {
+      const receipt = await this.client.getTransactionReceipt({ hash: txHash });
+      return {
+        status: receipt.status === "success" ? "success" : "reverted",
+        blockNumber: receipt.blockNumber.toString(),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async maxLtvBps(): Promise<number | null> {
+    return Number(await this.readContract("CreditMarketplace", "maxLtvBps"));
+  }
+
+  async minPrincipal(): Promise<string | null> {
+    return String(await this.readContract("CreditMarketplace", "MIN_PRINCIPAL"));
+  }
+
+  async maxPrincipal(): Promise<string | null> {
+    return String(await this.readContract("CreditMarketplace", "MAX_PRINCIPAL"));
+  }
+
+  async loanInterval(): Promise<number | null> {
+    return Number(await this.readContract("InstallmentLoan", "interval"));
+  }
+
+  async loanGrace(): Promise<number | null> {
+    return Number(await this.readContract("InstallmentLoan", "grace"));
+  }
+
+  async liquidationThresholdBps(): Promise<number | null> {
+    return Number(await this.readContract("InstallmentLoan", "LIQUIDATION_THRESHOLD_BPS"));
+  }
+
+  async balanceOf(token: Address, account: Address): Promise<string | null> {
+    try {
+      return String(
+        await this.client.readContract({
+          address: token,
+          abi: ERC20_ABI,
+          functionName: "balanceOf",
+          args: [account],
+        }),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  async nativeBalance(account: Address): Promise<string | null> {
+    try {
+      return String(await this.client.getBalance({ address: account }));
+    } catch {
+      return null;
+    }
+  }
+
+  async allowance(token: Address, owner: Address, spender: Address): Promise<string | null> {
+    try {
+      return String(
+        await this.client.readContract({
+          address: token,
+          abi: ERC20_ABI,
+          functionName: "allowance",
+          args: [owner, spender],
+        }),
+      );
+    } catch {
+      return null;
+    }
+  }
+}
+
+function normalizeTuple(value: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    out[key] = typeof item === "bigint" ? item.toString() : item;
+  }
+  return out;
+}
+
+function mapChainError(error: unknown): AppError {
+  if (error instanceof AppError) return error;
+  const message = (error as Error)?.message ?? "Chain read failed.";
+  if (/revert|execution reverted/i.test(message)) {
+    return new AppError("simulation_reverted", message.slice(0, 300));
+  }
+  if (/timeout|ETIMEDOUT|ECONNREFUSED|fetch failed/i.test(message)) {
+    return new AppError("unavailable", "Chain RPC is unavailable.");
+  }
+  return new AppError("unavailable", message.slice(0, 300));
+}
+
+export function createChain(config: ApiConfig): ChainReads {
+  if (!config.rpcUrl) return new UnavailableChain();
+  const chain = defineChain({
+    id: config.chainId,
+    name: config.network === "hedera-testnet" ? "Hedera Testnet" : "Anvil Test",
+    nativeCurrency:
+      config.chainId === 296
+        ? { name: "HBAR", symbol: "HBAR", decimals: 18 }
+        : { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: { default: { http: [config.rpcUrl] } },
+  });
+  const client = createPublicClient({
+    chain,
+    transport: http(config.rpcUrl, { timeout: 15_000, retryCount: 1 }),
+  }) as PublicClient;
+  return new ViemChain(client, config.contracts, config.oracle);
+}
