@@ -1,0 +1,76 @@
+name: instifi
+
+# Production stack for a single VPS. Images come from GHCR; nothing is built
+# here. Copy deploy/env.vps.example to .env and fill it before `compose up`.
+#
+# The API and web containers share the external `ai-net` network because the
+# web image's nginx proxies /api to `api:4100` by service name.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-instifi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-instifi}
+    volumes:
+      - instifi-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-instifi} -d ${POSTGRES_DB:-instifi}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - ai-net
+
+  migrate:
+    image: ${INSTIFI_API_IMAGE:-ghcr.io/chauhanabhinav2400/instifi-api:latest}
+    command: ["pnpm", "db:migrate"]
+    restart: "no"
+    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - ai-net
+
+  api:
+    image: ${INSTIFI_API_IMAGE:-ghcr.io/chauhanabhinav2400/instifi-api:latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: "4100"
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+    ports:
+      - "${API_PUBLISH_PORT:-8585}:4100"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    networks:
+      - ai-net
+
+  web:
+    image: ${INSTIFI_WEB_IMAGE:-ghcr.io/chauhanabhinav2400/instifi-web:latest}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PUBLISH_PORT:-8686}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - ai-net
+
+volumes:
+  instifi-pgdata:
+
+networks:
+  ai-net:
+    external: true
