@@ -17,7 +17,10 @@ export interface HcsMessageView {
  * API shape for one mirrored HCS message. The console renders these directly,
  * and an agent following the topic through the API gets the same object.
  */
-export function hcsMessageView(row: HcsMessageRow): HcsMessageView {
+export function hcsMessageView(
+  row: HcsMessageRow,
+  knownDecisionHashes?: ReadonlySet<string>,
+): HcsMessageView {
   const payload = row.payload;
   return {
     id: `${row.topicId}:${row.sequenceNumber}`,
@@ -29,8 +32,10 @@ export function hcsMessageView(row: HcsMessageRow): HcsMessageView {
     ...(typeof payload.agentId === "string" ? { agentId: payload.agentId } : {}),
     ...(typeof payload.txHash === "string" ? { txHash: payload.txHash } : {}),
     payload,
-    // The envelope commits to a decision hash plus a wallet signature; both are
-    // present only for messages our relay wrote.
-    verified: typeof payload.decisionHash === "string" && typeof payload.signature === "string",
+    // The topic has no submit key, so anyone can post an envelope that looks
+    // signed. Only a decision hash the API itself verified and stored counts.
+    verified:
+      typeof payload.decisionHash === "string" &&
+      (knownDecisionHashes?.has(payload.decisionHash.toLowerCase()) ?? false),
   };
 }

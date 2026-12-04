@@ -215,14 +215,40 @@ test("a recorded decision is queued for HCS and the relay publishes it once", as
 test("hcs activity reports the mirrored cursor and stored messages", async () => {
   const dataStore = openMemoryStore();
   const clock = { t: CLOCK };
+  const store = seededStore({});
   const api = await buildApi({
     env: { NODE_ENV: "test" },
     config: configWithTopics(),
-    store: seededStore({}),
+    store,
     chain: new FakeChain(() => clock.t),
     dataStore,
     hcsWorkers: false,
     now: () => clock.t,
+  });
+
+  // A decision the API verified and stored is the only thing that makes a
+  // mirrored message trusted.
+  await store.insertDecision({
+    decisionId: "d2",
+    decisionHash: HASH(0x55),
+    chainId: 31337,
+    registry: ADDR(3),
+    agentId: "7",
+    runtime: ADDR(9),
+    requestId: "42",
+    kind: "OFFER_SUBMITTED",
+    action: "SUBMIT",
+    terms: null,
+    policyHash: HASH(0x22),
+    oracle: null,
+    observedAt: CLOCK,
+    txHash: null,
+    reason: "test",
+    signature: `0x${"ef".repeat(65)}`,
+    signatureHash: HASH(0x66),
+    receivedAt: CLOCK,
+    source: "API",
+    hcs: null,
   });
 
   await dataStore.insertHcsMessage({
@@ -244,24 +270,43 @@ test("hcs activity reports the mirrored cursor and stored messages", async () =>
     isChunked: false,
   });
 
+  await dataStore.insertHcsMessage({
+    chainId: 31337,
+    topicId: TOPICS.decisions,
+    sequenceNumber: "2",
+    topicKind: "decisions",
+    consensusTimestamp: "1796358179.770272608",
+    messageType: "decision.recorded",
+    messageHash: HASH(0x77),
+    payer: "0.0.11624437",
+    payload: {
+      type: "decision.recorded",
+      decisionId: "d2",
+      decisionHash: HASH(0x55),
+      signature: `0x${"ef".repeat(65)}`,
+      agentId: "7",
+    },
+    isChunked: false,
+  });
+
   const activity = await api.app.inject({ method: "GET", url: "/api/hcs/activity" });
   assert.equal(activity.statusCode, 200);
   const body = activity.json();
   assert.equal(body.status, "degraded");
   assert.equal(body.topics.decisions, TOPICS.decisions);
-  assert.equal(body.messages.length, 1);
-  assert.equal(body.messages[0].topic, "decisions");
-  assert.equal(body.messages[0].sequence, 1);
-  assert.equal(body.messages[0].kind, "decision.recorded");
+  assert.equal(body.messages.length, 2);
+  assert.equal(body.messages[0].sequence, 2);
   assert.equal(body.messages[0].verified, true);
+  assert.equal(body.messages[1].sequence, 1);
+  assert.equal(body.messages[1].verified, false, "a topic message without a stored decision is untrusted");
 
   const messages = await api.app.inject({
     method: "GET",
     url: "/api/hcs/messages?topic=decisions&limit=10",
   });
   assert.equal(messages.statusCode, 200);
-  assert.equal(messages.json().items.length, 1);
-  assert.equal(messages.json().nextCursor, "1");
+  assert.equal(messages.json().items.length, 2);
+  assert.equal(messages.json().nextCursor, "2");
 
   await api.close();
 });

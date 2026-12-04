@@ -587,6 +587,9 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     );
     const worker = hcs?.status() ?? null;
     const degraded = !health.ok || worker?.lastError !== null;
+    const knownDecisions = new Set(
+      (await store.listDecisions()).map((decision) => decision.decisionHash.toLowerCase()),
+    );
 
     return {
       network: config.network,
@@ -609,7 +612,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         lastPublishedAt: worker?.lastPublishedAt ?? null,
         lastSequence: Number(worker?.lastSequence ?? 0),
       },
-      messages: rows.slice(-20).reverse().map(hcsMessageView),
+      messages: rows.slice(-20).reverse().map((row) => hcsMessageView(row, knownDecisions)),
       nextCursor: null,
     };
   });
@@ -629,8 +632,11 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       ...(query.after ? { afterSequence: query.after } : {}),
       limit: query.limit,
     });
+    const knownDecisions = new Set(
+      (await store.listDecisions()).map((decision) => decision.decisionHash.toLowerCase()),
+    );
     return {
-      items: rows.map(hcsMessageView),
+      items: rows.map((row) => hcsMessageView(row, knownDecisions)),
       nextCursor: rows.at(-1)?.sequenceNumber ?? query.after ?? null,
     };
   });
