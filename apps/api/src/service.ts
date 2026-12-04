@@ -708,7 +708,16 @@ export async function expireIfNeeded(
   ctx: ServiceContext,
   record: OnboardingRecord,
 ): Promise<OnboardingRecord> {
-  if (record.status === "REGISTERED" || record.status === "CANCELLED") return record;
+  // EXPIRED must return here too: without it every read of an expired invite
+  // wrote the row again and republished the same onboarding.status frame, which
+  // the console treated as "something changed" and refetched on.
+  if (
+    record.status === "REGISTERED" ||
+    record.status === "CANCELLED" ||
+    record.status === "EXPIRED"
+  ) {
+    return record;
+  }
   if (ctx.now() < record.deadline) return record;
   const updated = await ctx.store.updateOnboarding(record.id, {
     status: "EXPIRED",
