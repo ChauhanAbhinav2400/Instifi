@@ -385,3 +385,44 @@ test("an already expired invite is not rewritten and republished on every read",
   assert.equal(second.status, "EXPIRED");
   assert.equal(published, 1);
 });
+
+test("the operator may leave the profile to the runtime", async () => {
+  const { api, clock } = await makeApi();
+  const deadline = clock.t + 900;
+  const body = prepareBody(deadline);
+  delete (body as Record<string, unknown>).profile;
+
+  const prepare = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite/prepare",
+    headers: jsonHeaders(),
+    payload: body,
+  });
+  assert.equal(prepare.statusCode, 200);
+  const prepared = prepare.json();
+  assert.match(prepared.profile.name, /^Agent 0x/);
+
+  const signature = await operator.signMessage({ message: prepared.message });
+  const invite = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite",
+    headers: jsonHeaders({ "idempotency-key": "invite-default-profile" }),
+    payload: { ...body, signature },
+  });
+  assert.equal(invite.statusCode, 201);
+  const record = invite.json();
+
+  const chosen = { name: "Runtime Chosen", description: "Picked by the runtime.", services: [] };
+  const joined = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/join`,
+    headers: jsonHeaders({ "idempotency-key": "join-default-profile" }),
+    payload: { runtime: runtime.address, profile: chosen },
+  });
+  assert.equal(joined.statusCode, 200);
+  assert.equal(joined.json().metadataHash, hashCanonicalJson(chosen));
+
+  const polled = await api.app.inject({ method: "GET", url: `/api/agents/onboard/${record.id}` });
+  assert.equal(polled.json().profile.name, "Runtime Chosen");
+  await api.close();
+});
