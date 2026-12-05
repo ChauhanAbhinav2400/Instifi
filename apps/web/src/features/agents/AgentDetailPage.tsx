@@ -9,7 +9,6 @@ import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
-import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { agentDescription, agentName, identityCopy } from "../shared/agentPresentation.ts";
 import { POLL } from "../../api/intervals.ts";
 
@@ -215,7 +214,7 @@ export default function AgentDetailPage() {
         >
           <ul className="feed">
             {recent.slice(0, 10).map((decision) => (
-              <SpotlightCard as="li" className="feed-card" key={decision.decisionId}>
+              <li className="feed-card" key={decision.decisionId}>
                 <div className="feed-head">
                   <div>
                     <p className="feed-title">
@@ -244,7 +243,7 @@ export default function AgentDetailPage() {
                     <p className="feed-detail-value">{decision.stage || "Not recorded"}</p>
                   </div>
                 </div>
-              </SpotlightCard>
+              </li>
             ))}
           </ul>
         </DataState>

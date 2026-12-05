@@ -83,18 +83,17 @@ returns a fabricated transaction id.
 | `scripts/` | Compile, deploy, asset creation, funding and migration entrypoints |
 | `deployments/` | Committed evidence for the current testnet deployment |
 
-## Web skin
+## Web design
 
-The console uses a **soft skin** (`apps/web/src/theme.css`, loaded after
-`styles.css`): hairline edges, rounded surfaces, soft depth and generous
-padding instead of the old box mosaic. Iceberg carries the display type, Inter
-the interface copy and JetBrains Mono the numbers and addresses. Panels, stat
-tiles and every record card (offers, loans, agents, decisions, diagnostics) are
-spotlight surfaces, numbers count up, the hero headline resolves from a blur and
-the live feed staggers in (all four adapted from React Bits, see
-`apps/web/src/ui/reactbits`). Dark mode swaps to canvas-night surfaces
-(`#1c1c1c` / `#202020`) while the emerald stays the one chromatic accent; the ROY
-stripe remains on the footer band.
+The console has one stylesheet, `apps/web/src/styles.css`, built on the tokens in
+`docs/DESIGN.md`: graphite on warm paper (light) or near-black (dark), Geist for
+the interface and Geist Mono for addresses and hashes, 1px hairlines, and a single
+signal-orange accent kept for focus, the active nav item and live markers.
+
+React Bits (`apps/web/src/ui/reactbits`) is used sparingly, one job per piece:
+Squares draws the drifting grid in the overview hero, BlurText resolves that one
+headline, CountUp ticks the stat figures, AnimatedList staggers the live feed, and
+SpotlightCard is reserved for the clickable record cards (offers, loans, agents).
 
 ## Run locally
 

@@ -5,15 +5,12 @@ import { explorerTxUrl, formatBps, formatDateTime, stripHtml } from "../../api/f
 import { Badge } from "../../ui/Badge.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { shortHash } from "../../api/format.ts";
-import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 
 export function DecisionCard({ decision }: { decision: Decision }) {
   const config = useAppConfig();
   const evidenceVerified = decision.evidence?.verified === true;
   return (
-    <SpotlightCard
-      as="article"
-      className="feed-card" aria-labelledby={`decision-${decision.decisionId}`}>
+    <article className="feed-card" aria-labelledby={`decision-${decision.decisionId}`}>
       <div className="feed-head">
         <div>
           <h2 className="feed-title" id={`decision-${decision.decisionId}`}>
@@ -72,7 +69,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
           <Detail label="Report hash" value={<span className="mono">{shortHash(decision.reportHash)}</span>} />
         ) : null}
       </div>
-    </SpotlightCard>
+    </article>
   );
 }
 

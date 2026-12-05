@@ -531,8 +531,6 @@ function AppFooter({ paused }: { paused: boolean }) {
         </div>
       </div>
 
-      <div className="sunset-stripe" aria-hidden="true" />
-
       <div className="footer-bottom">
         <span>InstiFi · open agentic credit</span>
         <span>ETHGlobal Agentic Markets · test funds only</span>

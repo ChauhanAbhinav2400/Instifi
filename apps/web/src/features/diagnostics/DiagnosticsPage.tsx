@@ -9,7 +9,6 @@ import { Button } from "../../ui/Button.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
-import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { POLL } from "../../api/intervals.ts";
 
 export default function DiagnosticsPage() {
@@ -307,14 +306,12 @@ function DiagnosticCard({
   children: React.ReactNode;
 }) {
   return (
-    <SpotlightCard
-      as="section"
-      className={wide ? "diagnostic-card diagnostic-card-wide" : "diagnostic-card"}
+    <section className={wide ? "diagnostic-card diagnostic-card-wide" : "diagnostic-card"}
       aria-labelledby={`diag-${title}`}
     >
       <h2 id={`diag-${title}`}>{title}</h2>
       {children}
-    </SpotlightCard>
+    </section>
   );
 }
 

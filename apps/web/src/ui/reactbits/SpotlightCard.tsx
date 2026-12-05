@@ -14,7 +14,7 @@ export function SpotlightCard({
   className = "",
   style,
   spotlightColor,
-  intensity = 0.14,
+  intensity = 0.07,
   size = 420,
   smoothing = 0.4,
   as: Tag = "div",
@@ -46,7 +46,7 @@ export function SpotlightCard({
 
     const state = { x: 0, y: 0, presence: 0 };
     const pointer = { x: 0, y: 0, active: false };
-    const tone = () => settings.current.spotlightColor ?? "var(--color-accent)";
+    const tone = () => settings.current.spotlightColor ?? "var(--accent)";
     let raf = 0;
     let last = 0;
     let alive = true;

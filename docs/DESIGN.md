@@ -1,184 +1,108 @@
 ---
-version: alpha
-name: "Mistral x OpenCode: Blockwork"
-description: "Blocky, vibrant red-orange-yellow, terminal-minimal. Mistral's single-voltage orange and sunshine ladder, set on OpenCode's cream/ink canvas, sharp geometry, Jersey 25 pixel display type over monospace text."
+version: 1
+name: "InstiFi console"
+description: "Quiet, institutional credit console. Graphite on warm paper, one signal-orange accent, Geist type, hairline structure."
 ---
 
-## 1. Concept
+# InstiFi console design
 
-Mistral supplies the heat: one saturated orange, a yellow ladder, a sunset stripe.
-OpenCode supplies the structure: cream canvas, near-black ink, monospace text, zero decorative rounding. Jersey 25 adds the pixel-blocky headline voice.
-Result: a flat, grid-locked, terminal-flavoured UI where color arrives in solid blocks, never gradients on controls, never soft shadows.
+## 1. Intent
+
+A lending console people trust with money. It should read like a well-made
+terminal for a desk, not a landing page. Hierarchy comes from type weight,
+spacing and hairlines. Colour is rare, so when it appears it means something.
 
 Rules of thumb:
 
-- Color lives in **blocks** (full-width bands, tiles, buttons), not in text decoration.
-- One loud color per viewport region. Orange is the voltage; yellow and red are supporting blocks.
-- Everything is rectangular. If it looks friendly, remove it.
+- One accent. Signal orange marks focus, the active nav item, live markers and
+  the hero grid's hover cell. It is never a button fill and never decoration.
+- Status colours (green, amber, red) appear only in badges, notes and alerts.
+- The lime block mark (`apps/web/public/favicon.svg`) is the only logo and icon.
+  It appears as-is beside the wordmark; never recolour it to the accent.
+- No glows, no gradients on controls, no offset "brutalist" shadows, no rainbow
+  stripes. Elevation exists only for floating layers (menus, dialogs, toasts).
 
-## 2. Color
+## 2. Tokens
 
-### Neutrals (OpenCode)
+All tokens live at the top of `apps/web/src/styles.css` and resolve through
+`light-dark()`. `<html data-theme>` forces a theme; otherwise the OS decides.
 
-| Token | Hex | Use |
-|---|---|---|
-| canvas | #fdfcfc | page background |
-| ink | #201d1d | text, borders, dark blocks |
-| ink-soft | #4a4545 | secondary text |
-| rule | #201d1d | all 2px borders (same as ink, borders are loud) |
-| cream | #fff8e0 | alt bands, form panels, footer (Mistral) |
-
-### ROY ramp (Mistral, one red added)
-
-| Token | Hex | Use |
-|---|---|---|
-| red | #e5271a | destructive, errors, rare emphasis block (added, not from Mistral) |
-| primary-deep | #cc3a05 | pressed / hover on primary |
-| primary | #fa520f | primary CTA, active tab, hero block |
-| amber | #ffa110 | secondary block, badges |
-| sunshine | #ffb83e | highlights, selected rows |
-| yellow | #ffd06a | soft block, tags, code-highlight bg |
-| on-primary | #ffffff | text on orange/red |
-| on-yellow | #201d1d | text on amber/yellow (never white) |
-
-### Rules
-
-- Text is always ink on canvas/cream/yellow, white on orange/red.
-- No gradients on UI. The only gradient allowed is the **sunset stripe** (section 8).
-- No second accent hue: no blue, green or purple. Status colors reuse the ramp (error = red, warning = amber, success = ink block with yellow check).
-
-## 3. Typography
-
-Pixel display + monospace text. Jersey 25 gives the blocky, arcade-scoreboard voice; the mono keeps it terminal-minimal.
-
-| Role | Font | Fallback |
-|---|---|---|
-| Display, headings, labels | **Jersey 25** (Google Fonts) | `"Silkscreen", "Press Start 2P", monospace` |
-| Body, UI text, code | **Berkeley Mono** (OpenCode) | `"JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace` |
-| Optional single hero word | PP Editorial Old (Mistral) | skip if unlicensed |
-
-Load Jersey 25: `https://fonts.googleapis.com/css2?family=Jersey+25&display=swap`
-
-Jersey 25 has **one weight (400)**. Never use bold or faux-bold on it; hierarchy comes from size, color blocks and uppercase. It is designed around a pixel grid, so it renders sharpest at larger, round sizes (24, 48, 72, 96). Avoid fractional sizes and set `font-smooth: never` / `-webkit-font-smoothing: none` on display text if it looks blurry.
-
-| Token | Font | Size / line | Use |
+| Token | Light | Dark | Use |
 |---|---|---|---|
-| display | Jersey 25 | 96 / 88 | hero headline, uppercase |
-| h1 | Jersey 25 | 56 / 56 | section titles |
-| h2 | Jersey 25 | 36 / 40 | block titles |
-| h3 | Jersey 25 | 24 / 28 | card titles |
-| label | Jersey 25 | 20 / 20, `letter-spacing: 0.04em`, uppercase | buttons, nav, badges, tabs |
-| body | Mono | 15 / 24, weight 400 | paragraphs |
-| body-strong | Mono | 15 / 24, weight 700 | emphasis inside body |
-| code | Mono | 13 / 20 | inline and block code |
+| `--bg` | `#f6f6f3` | `#0c0c0d` | page |
+| `--surface` | `#ffffff` | `#141415` | panels, cards, inputs |
+| `--surface-2` | `#f0efeb` | `#1b1b1d` | empty states, inset blocks, hover |
+| `--fg` | `#151514` | `#ededeb` | text, primary button fill |
+| `--fg-muted` | `#5e5d59` | `#a2a19c` | secondary text |
+| `--fg-subtle` | `#8b8a85` | `#6e6d69` | hints, captions |
+| `--line` | `#e4e3de` | `#242427` | every border and divider |
+| `--accent` | `#e2560b` | `#ff7a33` | focus, active, live |
+| `--success` / `--warning` / `--danger` | | | status only, each with a `-soft` tint |
 
-Mobile: display drops to 56, h1 to 40, labels stay 20. Max line length 72ch for body.
+Radius: controls 8px, cards 12px, hero 16px, badges 6px.
 
-## 4. Shape and Elevation
+## 3. Type
 
-- **Containers (cards, panels, tiles, inputs wrappers): radius 0.**
-- **Interactive elements (buttons, inputs, tags): radius 4px max** (OpenCode's two-value vocabulary).
-- Borders: **2px solid ink** on cards, inputs, buttons.
-- Elevation: none by default. Emphasis uses a **hard offset shadow**, no blur: `box-shadow: 6px 6px 0 #201d1d`. Hover on a tile shifts it `-2px,-2px` and grows the shadow to `8px 8px 0`.
-- Never use blur shadows, glassmorphism, or opacity tricks for depth.
+| Role | Font | Size |
+|---|---|---|
+| Hero headline | Geist 600, -0.04em | clamp 34–54px |
+| Page title (h1) | Geist 600, -0.025em | 28px |
+| Panel title | Geist 600 | 15px |
+| Body | Geist 400 | 14px / 1.55 |
+| Labels, hints | Geist 500 / 400 | 12–13px |
+| Stat figures | Geist 500, tabular-nums | 28px |
+| Addresses, hashes, amounts in tables | Geist Mono | 12–13.5px |
 
-## 5. Layout
+Never use mono for headings, and never letter-space body text.
 
-- 12-col grid, 1200px max width, 24px gutters. Base spacing unit 8px: 4, 8, 16, 24, 32, 48, 64, 96.
-- Sections are **full-bleed color bands** alternating canvas / cream / orange / ink, separated by a 2px ink rule.
-- Content inside a band sits on the grid; tiles butt up against each other with shared 2px borders (no gaps) when forming a block grid.
-- Hero: left-aligned display text on an orange block, with a 2x2 or 3x2 tile grid (ramp colors) beside or below it.
+## 4. Components
 
-## 6. Components
+- **Button.** Primary is solid `--fg` on `--bg` (ink button). Secondary is a
+  surface with a strong hairline. Ghost has no chrome. Danger is solid red. Link
+  is an underlined label. Height 36 (sm 30, lg 42).
+- **Panel.** Surface, 1px line, 12px radius, 20/24 padding. The header holds the
+  title, an optional one-line description and right-aligned actions (links get a
+  trailing arrow). Warning and danger panels tint the border and put a status dot
+  before the title; they do not fill the panel with colour.
+- **Stat strip.** Summary figures sit in one container split by hairlines, not as
+  four separate cards.
+- **Lists.** Rows split by hairlines. Selected rows get `--accent-soft` with a 2px
+  accent inset on the left.
+- **Empty, error and loading states.** A quiet `--surface-2` block with centred
+  text. Skeletons shimmer. Never draw dashed boxes.
+- **Alerts and notes.** Soft tone background, with the tone colour on the title
+  only. Inline notes are one line led by a 6px status dot.
+- **Badges.** Soft tone fill with tone text, 22px high, sentence or upper case as
+  the data gives it.
+- **Nav.** Plain text links. The active item gets `--fg` text and a 2px accent
+  bar on the bottom edge of the top bar.
 
-### Button
+## 5. React Bits
 
-- **Primary:** bg primary, text white, 2px ink border, radius 4, padding 12 x 20, label type. Hover: bg primary-deep. Active: translate 2px,2px and drop the offset shadow. Shadow at rest: `4px 4px 0 #201d1d`.
-- **Secondary:** bg canvas, text ink, 2px ink border. Hover: bg yellow.
-- **Ghost / link:** ink text, 2px underline in orange, hover fills underline to a yellow block behind text.
-- **Danger:** bg red, text white.
-- Disabled: bg cream, text ink-soft, dashed 2px border, no shadow.
+Adapted copies live in `apps/web/src/ui/reactbits`, without the `motion`
+dependency, and all respect `prefers-reduced-motion`. Use each for its one job
+only:
 
-### Input
+| Component | Where | Why |
+|---|---|---|
+| Squares | Overview hero background only | the one signature visual: a drifting hairline grid, masked to the right |
+| BlurText | Overview hero headline only | a single entrance moment |
+| CountUp | `StatTile` figures | numbers feel live |
+| AnimatedList | Live activity feed | new records stagger in |
+| SpotlightCard | Offer, loan and agent cards | a faint pointer light on clickable record cards |
 
-- bg canvas, 2px ink border, radius 4, mono text. Focus: border stays ink, add `4px 4px 0 #fa520f` shadow (no glow ring). Error: border red, helper text red, label prefixed with `!`.
+Do not add another effect without removing one. Do not use SpotlightCard on
+panels or static content.
 
-### Card / Tile
+## 6. Motion
 
-- radius 0, 2px ink border, padding 24. Variants by fill: canvas, cream, yellow, amber, orange, ink. Title in h3, one line of body, optional label badge top-left. Interactive tiles get the hard-shadow hover.
+120–180ms, `cubic-bezier(0.2, 0.7, 0.2, 1)`. Colour and border swaps on hover,
+1px press on buttons, a 6px rise for dialogs and toasts. No hover lift on cards,
+no parallax, no springs.
 
-### Badge / Tag
+## 7. Responsive
 
-- radius 0 or 4, 2px ink border, label type, fill from ramp. Status: `LIVE` = orange, `BETA` = yellow, `ERROR` = red, `DRAFT` = canvas.
-
-### Nav
-
-- Full-width bar on canvas, 2px ink bottom rule. Logo in Jersey 25. Links in label type. Active item: solid orange block behind text (white text), not an underline. CTA at far right is the primary button.
-
-### Tabs
-
-- Rectangular, joined, 2px ink borders. Active tab = orange fill, white text. Inactive = canvas.
-
-### Table
-
-- 2px ink outer border, 1px ink row rules, header row ink bg with canvas text, selected row sunshine bg, zebra optional with cream.
-
-### Code block
-
-- bg ink, text cream, 2px ink border, radius 0, 6px 6px 0 orange offset shadow. Inline code: yellow bg, ink text, radius 2.
-
-### Footer
-
-- Cream band, 2px ink top rule, link columns in label type, sunset stripe above the copyright line.
-
-## 7. Motion
-
-- Fast and mechanical: 120ms, `steps`-feeling ease (`cubic-bezier(0.2, 0, 0, 1)`).
-- Allowed: translate on hover/press, color swap, border-color swap, caret blink.
-- Not allowed: fades longer than 150ms, springs, parallax, scale-up zooms.
-
-## 8. Signature elements
-
-1. **Sunset stripe:** a 12px full-width band, hard-stop stacked blocks (no blending): red, orange, amber, sunshine, yellow in equal segments. Place above the footer and optionally under the hero.
-2. **Block grid hero:** tiles in ramp colors with one ink tile carrying a mono code snippet.
-3. **Prompt line:** section labels written like terminal prompts: `> features`, `> pricing`, in label type with an orange `>`.
-
-## 9. Do / Don't
-
-Do
-
-- Use solid color blocks and 2px ink borders.
-- Keep copy short; Jersey 25 uppercase for headings, mono for everything you read.
-- Let orange be the only thing that is truly loud on screen.
-
-Don't
-
-- Round containers, add blur shadows, or use gradients on controls.
-- Introduce blue/green/purple.
-- Put white text on yellow or amber.
-- Bold Jersey 25, or use it for body text or long paragraphs.
-- Use more than three ramp colors in one viewport.
-
-## 10. Responsive
-
-- Breakpoints: 640, 960, 1200.
-- Block grids collapse 3 -> 2 -> 1 columns; tiles keep borders and shadows.
-- Nav collapses to a hamburger opening a full-screen orange block with stacked label links.
-- Touch targets 44px minimum; display type scales to 40px on mobile.
-
-## 11. Agent prompt
-
-> Build the page strictly following DESIGN.md. Flat, blocky, red-orange-yellow on cream and ink, Jersey 25 for headings and labels over Berkeley Mono/JetBrains Mono body text, 2px ink borders, radius 0 on containers and 4px on controls, hard offset shadows only, orange as the single loud accent.
-
----
-
-## Implementation map (InstiFi)
-
-- Tokens, type scale and all component skins: `apps/web/src/theme.css` (loaded after
-  `styles.css`, so it is the authoritative layer).
-- Fonts and theme colour: `apps/web/index.html`, `apps/web/src/main.tsx`.
-- Nav, mobile overlay and footer blocks: `apps/web/src/app/AppShell.tsx`.
-- Hero block grid, prompt line and sunset stripe: `apps/web/src/features/overview/OverviewPage.tsx`,
-  `apps/web/src/ui/Panel.tsx`.
-- Hard rules enforced in code review: containers radius 0, controls radius 4,
-  no gradient outside `.sunset-stripe`, no blur shadows, no blue/green/purple.
+Breakpoints are 640, 960 and 1080. Below 960 the nav collapses into a
+full-screen list, split layouts stack, and the stat strip goes 2×2. Below 640
+forms go to one column, and the hero grid fades in from the bottom edge
+instead of the right.
