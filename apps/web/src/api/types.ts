@@ -353,6 +353,7 @@ export type Diagnostics = {
 export type ProjectionKind =
   | "market"
   | "loans"
+  | "balances"
   | "agents"
   | "onboarding"
   | "decisions"
