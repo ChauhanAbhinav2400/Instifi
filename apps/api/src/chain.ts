@@ -778,6 +778,15 @@ const STATIC_READS = new Set<string>([
   "loanGrace", "liquidationThresholdBps", "counts",
 ]);
 
+/**
+ * Reads a user watches right after a transaction. They keep a much shorter
+ * freshness window so invalidating `/api/balances` does not answer with the
+ * pre-transaction value from the cache.
+ */
+const SHORT_READS = new Set<string>([
+  "balanceOf", "allowance", "nativeBalance", "vaultAccounting", "poolLiquidity",
+]);
+
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 const HASHES_SET_TOPIC = keccak256(
@@ -852,7 +861,7 @@ function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
         }
 
         const readName = property;
-        const ttl = STATIC_READS.has(readName) ? 60_000 : ttlMs;
+        const ttl = STATIC_READS.has(readName) ? 60_000 : SHORT_READS.has(readName) ? 3_000 : ttlMs;
 
         const hit = cache.get(key);
         if (hit && now - hit.at < ttl) return hit.value;

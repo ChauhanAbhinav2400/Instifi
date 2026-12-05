@@ -262,6 +262,10 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       at: now(),
     });
 
+    // Balances are chain reads, so the indexer never sees this. Push the family
+    // explicitly; every console refetches its own address.
+    events.publish("projection", { kinds: ["balances"] });
+
     const response = {
       address: body.address,
       network: config.network,
