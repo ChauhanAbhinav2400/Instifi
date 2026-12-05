@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import type { AgentDetail, Decision, Offer } from "../../api/types.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { Link, useRouter } from "../../router.tsx";
@@ -93,18 +92,17 @@ export default function AgentDetailPage() {
 
   // The platform can see an offer on chain even when the runtime never
   // published the decision behind it. Surface that gap instead of guessing.
-  const undecidedOffers = useMemo(() => {
-    const covered = new Set(
-      recent
-        .filter((decision) => decision.action === "BID" || decision.action === "REPRICE")
-        .map((decision) => decision.requestId),
-    );
-    return (offers.data?.offers ?? []).filter(
-      (offer) =>
-        (offer.status === "RESERVED" || offer.status === "ACCEPTED") &&
-        !covered.has(offer.requestId),
-    );
-  }, [offers.data, recent]);
+  // Plain computation, not useMemo: this runs after early returns, and a hook
+  // here would change the hook order and crash the page ("Rendered more hooks").
+  const coveredRequests = new Set(
+    recent
+      .filter((decision) => decision.action === "BID" || decision.action === "REPRICE")
+      .map((decision) => decision.requestId),
+  );
+  const undecidedOffers = (offers.data?.offers ?? []).filter(
+    (offer) =>
+      (offer.status === "RESERVED" || offer.status === "ACCEPTED") && !coveredRequests.has(offer.requestId),
+  );
 
   return (
     <div className="stack stack-6">
