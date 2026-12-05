@@ -310,3 +310,16 @@ test("the oracle advertises the loan asset decimals", async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().decimals, 6);
 });
+
+test("liquidation summary reports the backstop and the oracle", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/liquidation/summary" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.pool, ADDR(6));
+  assert.equal(body.totalRecovered, "0");
+  assert.equal(body.totalBadDebt, "0");
+  assert.equal(body.liquidatedLoanCount, 0);
+  assert.equal(body.lastLiquidationAt, null);
+  assert.equal(typeof body.oracle.stale, "boolean");
+});
