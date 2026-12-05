@@ -13,7 +13,48 @@ import type { HcsMessageRow } from "../db/store.ts";
 import type { TopicKind } from "../db/hcs-mirror.ts";
 import { byteLength } from "./envelope.ts";
 
-const MIRROR_TIMEOUT_MS = 8_000;
+const MIRROR_TIMEOUT_MS = (() => {
+  const raw = Number(process.env.HCS_MIRROR_TIMEOUT_MS ?? "");
+  // A small VPS or a slow mirror route can exceed the old 8s budget; keep the
+  // default generous and let an operator override it.
+  return Number.isFinite(raw) && raw >= 1_000 ? raw : 15_000;
+})();
+
+/** Human-readable failure for one mirror request, without leaking the URL body. */
+export function describeMirrorFailure(url: string, error: unknown, timeoutMs: number): string {
+  const host = (() => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return "mirror";
+    }
+  })();
+  const timeout = (error as { name?: string })?.name === "TimeoutError";
+  const detail = timeout
+    ? `timed out after ${timeoutMs}ms`
+    : ((error as Error)?.message ?? "request failed");
+  return `mirror_unreachable: ${host} ${detail}`;
+}
+
+async function fetchMirror(url: string): Promise<Response> {
+  const attempt = () =>
+    fetch(url, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
+    }).catch((error: unknown) => {
+      throw new Error(describeMirrorFailure(url, error, MIRROR_TIMEOUT_MS));
+    });
+  try {
+    return await attempt();
+  } catch (error) {
+    // One retry for a transient timeout or socket reset; the worker backs off a
+    // whole topic on a real outage.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return attempt().catch(() => {
+      throw error;
+    });
+  }
+}
 
 export function parseHederaKey(value: string): PrivateKey {
   const trimmed = value.trim();
@@ -163,10 +204,7 @@ export async function fetchTopicMessages(input: {
   const after = input.afterSequence && input.afterSequence !== "0" ? `&sequencenumber=gt:${input.afterSequence}` : "";
   const url = `${base}/api/v1/topics/${input.topicId}/messages?limit=${input.limit ?? 100}&order=asc${after}`;
 
-  const response = await fetch(url, {
-    headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
-  });
+  const response = await fetchMirror(url);
   if (!response.ok) {
     throw new Error(`mirror_topic_lookup_failed: HTTP ${response.status} for ${input.topicId}`);
   }
