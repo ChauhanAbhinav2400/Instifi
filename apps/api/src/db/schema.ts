@@ -75,6 +75,7 @@ export const agents = pgTable(
     onboardingId: text("onboarding_id"),
     consentDeadline: chainTime("consent_deadline"),
     registeredAt: chainTime("registered_at"),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: ingestedAt("created_at"),
     updatedAt: ingestedAt("updated_at"),
   },

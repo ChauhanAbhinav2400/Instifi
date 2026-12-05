@@ -71,6 +71,8 @@ export interface AgentRecord {
   consentDeadline: number | null;
   registrationTxHash: Hex | null;
   lastDecision: LastDecision | null;
+  /** Unix seconds of the last signed heartbeat; null when never seen. */
+  lastSeenAt?: number | null;
   accounting: VaultAccounting | null;
 }
 

@@ -290,6 +290,8 @@ export function adaptAgentSummary(input: unknown): unknown {
         }
       : null,
     registeredAt: raw.registeredAt ?? null,
+    lastSeenAt: raw.lastSeenAt ?? null,
+    online: raw.online === true,
   };
 }
 

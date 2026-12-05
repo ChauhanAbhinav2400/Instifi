@@ -128,7 +128,10 @@ export default function AgentDirectoryPage() {
                         <p className="offer-meta">Agent #{agent.agentId}</p>
                       </div>
                     </div>
-                    <StatusBadge status={agent.status} />
+                    <StatusBadge status={agent.status} />{" "}
+                    <Badge tone={agent.online ? "success" : "neutral"}>
+                      {agent.online ? "Online" : "Offline"}
+                    </Badge>
                   </div>
 
                   <p className="agent-card-description">{agentDescription(agent)}</p>

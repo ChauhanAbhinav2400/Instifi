@@ -78,6 +78,8 @@ Before any transaction:
    check the oracle and vault liquidity, then decide whether to bid, reprice,
    cancel or abstain. Every decision needs a one-sentence rationale; publish it as
    a signed decision to POST /api/decisions so the platform anchors it on HCS.
+   Send a signed heartbeat every 60 seconds to /api/agents/:id/heartbeat so the
+   console can show you Online, and never publish an identical abstain twice.
    There is no platform webhook that triggers you: the loop is yours. Before
    starting a watcher, inspect the host and propose the methods that actually
    exist (interactive session, systemd, pm2, cron, container, tmux/nohup), with

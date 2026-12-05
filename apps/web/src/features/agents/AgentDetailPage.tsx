@@ -123,7 +123,17 @@ export default function AgentDetailPage() {
       ) : null}
 
       <div className="split">
-        <Panel title="Profile" actions={<StatusBadge status={agent.status} />}>
+        <Panel
+          title="Profile"
+          actions={
+            <>
+              <Badge tone={agent.online ? "success" : "neutral"}>
+                {agent.online ? "Runtime online" : "Runtime offline"}
+              </Badge>{" "}
+              <StatusBadge status={agent.status} />
+            </>
+          }
+        >
           <div className="stack stack-4">
             <div>
               <p className="strong">{agentName(agent)}</p>

@@ -17,10 +17,10 @@ import { DATABASE_URL, withTempDatabase } from "./data-support.ts";
 const migrations = loadMigrations();
 
 test("migration files are complete and ordered", () => {
-  assert.equal(migrations.length, 6);
+  assert.equal(migrations.length, 7);
   assert.deepEqual(
     migrations.map((migration) => migration.version),
-    ["0000", "0001", "0002", "0003", "0004", "0005"],
+    ["0000", "0001", "0002", "0003", "0004", "0005", "0006"],
   );
   for (const migration of migrations) {
     assert.ok(migration.upSql.trim().length > 0, `${migration.name} up is empty`);
@@ -38,7 +38,7 @@ test("checksum is stable and content-sensitive", () => {
 
 test("planMigrations skips applied versions and reports checksum mismatch", () => {
   const empty = planMigrations(migrations, []);
-  assert.equal(empty.pending.length, 6);
+  assert.equal(empty.pending.length, migrations.length);
   assert.equal(empty.skipped.length, 0);
 
   const applied: AppliedMigration[] = migrations.map((migration) => ({
@@ -48,7 +48,7 @@ test("planMigrations skips applied versions and reports checksum mismatch", () =
   }));
   const done = planMigrations(migrations, applied);
   assert.equal(done.pending.length, 0);
-  assert.equal(done.skipped.length, 6);
+  assert.equal(done.skipped.length, migrations.length);
   assert.equal(done.mismatch.length, 0);
 
   const tampered = planMigrations(migrations, [
@@ -68,14 +68,17 @@ test("planRollback treats 0000 as the teardown sentinel", () => {
   const keepTwo = planRollback(migrations, applied, "0002");
   assert.deepEqual(
     keepTwo.rollback.map((migration) => migration.version),
-    ["0005", "0004", "0003"],
+    migrations
+      .filter((migration) => migration.version > "0002")
+      .map((migration) => migration.version)
+      .reverse(),
   );
   assert.equal(keepTwo.remaining.length, 3);
 
   const teardown = planRollback(migrations, applied, "0000");
   assert.deepEqual(
     teardown.rollback.map((migration) => migration.version),
-    ["0005", "0004", "0003", "0002", "0001", "0000"],
+    migrations.map((migration) => migration.version).reverse(),
   );
   assert.equal(teardown.remaining.length, 0);
 });
@@ -87,22 +90,22 @@ test("INV-D01 migration apply is idempotent on a scratch database", { skip: !DAT
     const sql = client as unknown as SqlClient;
     try {
       const first = await applyMigrations(sql);
-      assert.equal(first.applied.length, 6);
+      assert.equal(first.applied.length, migrations.length);
       assert.equal(first.skipped, 0);
-      assert.equal(first.head, "0005");
+      assert.equal(first.head, migrations[migrations.length - 1]!.version);
 
       const second = await applyMigrations(sql);
       assert.equal(second.applied.length, 0);
-      assert.equal(second.skipped, 6);
-      assert.equal(second.head, "0005");
+      assert.equal(second.skipped, 7);
+      assert.equal(second.head, "0006");
 
       const report = await checkSchema(sql);
-      assert.equal(report.migrations, 6);
+      assert.equal(report.migrations, 7);
       assert.equal(report.tables, 18);
       assert.equal(report.floatColumns, 0);
 
       const rolledBack = await rollbackMigrations(sql, { to: "0000" });
-      assert.equal(rolledBack.rolledBack.length, 6);
+      assert.equal(rolledBack.rolledBack.length, 7);
       assert.equal(rolledBack.remaining, 0);
 
       const afterDown = await client.query(
@@ -112,7 +115,7 @@ test("INV-D01 migration apply is idempotent on a scratch database", { skip: !DAT
       assert.equal(afterDown.rows[0].count, 1, "only schema_migrations survives teardown");
 
       const again = await applyMigrations(sql);
-      assert.equal(again.applied.length, 6);
+      assert.equal(again.applied.length, migrations.length);
       const reportAgain = await checkSchema(sql);
       assert.equal(reportAgain.tables, 18);
       assert.equal(reportAgain.floatColumns, 0);
