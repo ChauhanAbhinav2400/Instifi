@@ -9,7 +9,6 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel } from "../../ui/Panel.tsx";
 import { SelectField } from "../../ui/Field.tsx";
-import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { AnimatedList } from "../../ui/reactbits/AnimatedList.tsx";
 import { DecisionCard } from "./DecisionCard.tsx";
 
@@ -213,7 +212,7 @@ function HcsStatusPanel({ activity, error }: { activity: HcsActivity | undefined
 function HcsCard({ message, explorerUrl }: { message: HcsMessage; explorerUrl?: string }) {
   const txUrl = message.txHash ? explorerTxUrl(explorerUrl, message.txHash) : null;
   return (
-    <SpotlightCard as="article" className="feed-card">
+    <article className="feed-card">
       <div className="feed-head">
         <div>
           <p className="feed-title">
@@ -284,6 +283,6 @@ function HcsCard({ message, explorerUrl }: { message: HcsMessage; explorerUrl?: 
       </div>
 
       <p className="hint">HCS establishes publication order; contracts determine financial state.</p>
-    </SpotlightCard>
+    </article>
   );
 }

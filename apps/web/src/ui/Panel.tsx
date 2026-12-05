@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { SpotlightCard } from "./reactbits/SpotlightCard.tsx";
 import { CountUp } from "./reactbits/CountUp.tsx";
 
 export function Panel({
@@ -23,8 +22,7 @@ export function Panel({
 }) {
   const headingId = id ? `${id}-heading` : undefined;
   return (
-    <SpotlightCard
-      as="section"
+    <section
       className={`panel${tone && tone !== "default" ? ` panel-${tone}` : ""}${className ? ` ${className}` : ""}`}
       id={id}
       aria-labelledby={title ? headingId : undefined}
@@ -44,7 +42,7 @@ export function Panel({
       ) : null}
       <div className="panel-body">{children}</div>
       {footer ? <footer className="panel-footer">{footer}</footer> : null}
-    </SpotlightCard>
+    </section>
   );
 }
 
@@ -59,16 +57,10 @@ export function PageHeading({
   actions?: ReactNode;
   eyebrow?: string;
 }) {
-  const prompt =
-    eyebrow ??
-    title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
   return (
     <header className="page-heading">
       <div>
-        <p className="eyebrow">{prompt}</p>
+        {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
         <h1>{title}</h1>
         {subtitle ? <p className="page-subtitle">{subtitle}</p> : null}
       </div>
@@ -91,7 +83,7 @@ export function StatTile({
   loading?: boolean;
 }) {
   return (
-    <SpotlightCard className="stat-tile">
+    <div className="stat-tile">
       <p className="stat-label">{label}</p>
       {loading ? (
         <span className="skeleton skeleton-value" aria-hidden="true" />
@@ -104,7 +96,7 @@ export function StatTile({
         </p>
       )}
       {hint ? <p className="stat-hint">{hint}</p> : null}
-    </SpotlightCard>
+    </div>
   );
 }
 
