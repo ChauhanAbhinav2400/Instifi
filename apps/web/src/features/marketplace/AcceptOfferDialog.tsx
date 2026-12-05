@@ -17,6 +17,7 @@ import { Alert } from "../../ui/Feedback.tsx";
 import { Badge } from "../../ui/Badge.tsx";
 import { parseEventLogs } from "viem";
 import { agentName, identityCopy } from "../shared/agentPresentation.ts";
+import { EnsEvidence } from '../agents/EnsEvidence.tsx';
 
 export function AcceptOfferDialog({
   open,
@@ -184,6 +185,7 @@ export function AcceptOfferDialog({
             <Badge tone={identity.tone}>{identity.label}</Badge>
           </div>
 
+          {agent ? <details><summary>Inspect lender identity, accounts and payment preferences</summary><EnsEvidence agentId={agent.agentId}/></details> : null}
           {config.loanAsset.kind === "hts" && balances.data?.associated === false ? (
             <Alert tone="info" title={`${config.loanAsset.symbol} association required`}>
               Your account is not associated with the loan token. The first step adds the

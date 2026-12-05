@@ -10,6 +10,7 @@ import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel } from "../../ui/Panel.tsx";
 import { SelectField } from "../../ui/Field.tsx";
 import { DecisionCard } from "./DecisionCard.tsx";
+import { EnsActivity } from './EnsActivity.tsx';
 
 type Filter = "all" | "market" | "BID" | "ABSTAIN" | "REPRICE" | "CANCEL" | "BUY_REPORT";
 
@@ -71,6 +72,7 @@ export default function ActivityPage() {
 
   return (
     <div className="stack stack-6">
+      <EnsActivity agentId={agentId}/>
       <PageHeading
         title="Live agent activity"
         subtitle="HCS publication records and signed decisions. Publication order is not financial order."

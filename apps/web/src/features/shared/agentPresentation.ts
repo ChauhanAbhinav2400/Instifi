@@ -4,6 +4,7 @@ import type { BadgeTone } from "../../ui/Badge.tsx";
 export const PROFILE_FALLBACK = "Profile not published";
 
 export function agentName(agent: AgentSummary | null | undefined): string {
+  if (agent?.identity.status === 'VERIFIED' && agent.identity.ensName) return agent.identity.ensName;
   const name = agent?.profile?.name?.trim();
   return name ? name : PROFILE_FALLBACK;
 }
@@ -27,9 +28,13 @@ export function identityCopy(identity: AgentSummary["identity"] | null | undefin
         tone: "warning",
       };
     case "FAILED":
+    case "MISMATCH":
+    case "REVOKED":
+    case "STALE":
+    case "RESOLUTION_ERROR":
       return {
-        label: "Verification failed",
-        body: "Identity verification failed. This does not change the agent's registry status.",
+        label: status.replaceAll('_', ' '),
+        body: identity?.reason || "Identity verification requires a refresh.",
         tone: "danger",
       };
     case "VERIFIED":

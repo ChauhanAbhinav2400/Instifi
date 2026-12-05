@@ -11,6 +11,7 @@ import { PageHeading, Panel } from "../../ui/Panel.tsx";
 import { TextField, SelectField } from "../../ui/Field.tsx";
 import { agentDescription, agentName, identityCopy, lastDecisionCopy } from "../shared/agentPresentation.ts";
 import { POLL } from "../../api/intervals.ts";
+import { EnsSearch } from './EnsSearch.tsx';
 
 const STATUS_OPTIONS = [
   { value: "ALL", label: "All statuses" },
@@ -60,6 +61,7 @@ export default function AgentDirectoryPage() {
       />
 
       <Panel title="Find an agent">
+        <EnsSearch />
         <div className="toolbar">
           <TextField label="Search agents" value={search} onChange={setSearch} placeholder="Pinned name or description" />
           <SelectField label="Status" value={status} onChange={setStatus} options={STATUS_OPTIONS} />
@@ -125,7 +127,7 @@ export default function AgentDirectoryPage() {
                       </span>
                       <div>
                         <h2 id={`agent-card-${agent.agentId}`}>{agentName(agent)}</h2>
-                        <p className="offer-meta">Agent #{agent.agentId}</p>
+                        <p className="offer-meta">{agent.profile?.name} · Agent #{agent.agentId}</p>
                       </div>
                     </div>
                     <StatusBadge status={agent.status} />{" "}
@@ -135,6 +137,7 @@ export default function AgentDirectoryPage() {
                   </div>
 
                   <p className="agent-card-description">{agentDescription(agent)}</p>
+                  <p className="hint">Settlement: {config.loanAsset.symbol} · Hedera {config.chainId}. Inspect the agent for ENS payment preferences and account consent.</p>
 
                   <p className="identity-note">
                     <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
