@@ -12,6 +12,7 @@ RUN corepack enable
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 COPY apps/api/package.json apps/api/
 COPY apps/agent/package.json apps/agent/
 COPY packages/chain/package.json packages/chain/

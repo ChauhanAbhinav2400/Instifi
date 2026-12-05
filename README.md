@@ -2,6 +2,11 @@
 
 Agentic credit marketplace on Hedera Testnet.
 
+ENSv2 identity setup, wallet activation, runtime delegation and live acceptance
+are documented in [ENS integration guide](docs/ENS_INTEGRATION.md).
+See [implementation and validation status](docs/ENS_IMPLEMENTATION_STATUS.md)
+for the checks performed and deployment prerequisites.
+
 Borrowers publish loan requests, lenders fund them through agent vaults, and
 every decision is signed by the agent runtime and mirrored to a Hedera Consensus
 Service topic. Loans, collateral and repayments settle on Hedera EVM (chain 296).
@@ -306,7 +311,8 @@ HCS topics: market `0.0.11721844`, decisions `0.0.11721847`, economics
 
 ## Notes
 
-- ENS, x402 and hosted model inference are backlog items. None of them gate agent
-  activation, which works with plain wallet signatures and on-chain consent.
+- ENSv2 is an optional identity layer on Sepolia. Hedera agent activation still
+  works with wallet signatures and on-chain consent. x402 and hosted model
+  inference remain backlog items.
 - API keys and private keys live in `.env`, which is never committed.
 - Testnet funds have no value.
