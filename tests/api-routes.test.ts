@@ -323,3 +323,16 @@ test("liquidation summary reports the backstop and the oracle", async () => {
   assert.equal(body.lastLiquidationAt, null);
   assert.equal(typeof body.oracle.stale, "boolean");
 });
+
+test("the economics report summarises realized loan flows", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/economics" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.status, "incomplete");
+  assert.equal(typeof body.summary.interestReceived, "string");
+  assert.equal(body.summary.badDebt, "0");
+  assert.equal(body.assets.iUSDC.externalRevenue, "0");
+  assert.ok(Array.isArray(body.entries));
+  assert.ok(body.gaps.length >= 3);
+});
