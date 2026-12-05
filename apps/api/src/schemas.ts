@@ -91,6 +91,10 @@ export const JoinBody = z
 
 export const ConsentBody = z.object({ signature: Signature }).strict();
 
+export const HeartbeatBody = z
+  .object({ observedAt: UnixSeconds, signature: Signature })
+  .strict();
+
 export const ConfirmBody = z
   .object({
     txHash: Bytes32,
@@ -251,6 +255,8 @@ export const AgentSummary = z
     metadataHash: Bytes32.nullable(),
     policyHash: Bytes32.nullable(),
     registeredAt: UnixSeconds.nullable(),
+    lastSeenAt: UnixSeconds.nullable().optional(),
+    online: z.boolean().optional(),
     lastDecision: z
       .object({
         decisionId: Bytes32,

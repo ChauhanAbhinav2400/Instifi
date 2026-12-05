@@ -5,7 +5,7 @@ import { AppError, parseWith } from "../errors.ts";
 import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
-import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, type DecisionView } from "../schemas.ts";
+import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, HeartbeatBody, type DecisionView } from "../schemas.ts";
 import { decisionView, readOracle, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
@@ -13,6 +13,8 @@ import { hcsMessageView } from "../hcs/view.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
+import { decisionQuotaVerdict, isDuplicateAbstain } from "../decision-limits.ts";
+import { HEARTBEAT_MIN_INTERVAL_SECONDS, heartbeatMessage } from "../agent-heartbeat.ts";
 
 const RATE = (max: number): RouteShorthandOptions => ({
   config: { rateLimit: { max, timeWindow: "1 minute" } },
@@ -325,6 +327,48 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   });
 
   /* ---------------------------------------------------------------- */
+  /* POST /api/agents/:id/heartbeat                                   */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, API_BASES, "/agents/:id/heartbeat", async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = parseWith(HeartbeatBody, request.body);
+    requireProductStore(ctx);
+    const agent = await store.getAgent(params.id);
+    if (!agent) {
+      throw new AppError("agent_not_found", `Agent ${params.id} was not found.`, { agentId: params.id });
+    }
+    if (Math.abs(now() - body.observedAt) > 300) {
+      throw new AppError("invalid_request", "Heartbeat observedAt is outside the 300 second window.");
+    }
+    const message = heartbeatMessage({
+      agentId: agent.agentId,
+      chainId: config.chainId,
+      runtime: agent.runtime,
+      observedAt: body.observedAt,
+    });
+    const valid = await verifyMessage({
+      address: agent.runtime,
+      message,
+      signature: body.signature,
+    }).catch(() => false);
+    if (!valid) {
+      throw new AppError(
+        "heartbeat_invalid_signature",
+        "Heartbeat signature does not recover to the agent runtime.",
+      );
+    }
+
+    const last = agent.lastSeenAt ?? null;
+    if (last !== null && body.observedAt - last < HEARTBEAT_MIN_INTERVAL_SECONDS) {
+      reply.code(200);
+      return { agentId: agent.agentId, online: true, lastSeenAt: last, accepted: false };
+    }
+    await store.recordAgentSeen({ chainId: config.chainId, agentId: agent.agentId, at: body.observedAt });
+    reply.code(200);
+    return { agentId: agent.agentId, online: true, lastSeenAt: body.observedAt, accepted: true };
+  });
+
+  /* ---------------------------------------------------------------- */
   /* POST /api/decisions                                              */
   /* ---------------------------------------------------------------- */
   mountPost(app, API_BASES, "/decisions", async (request, reply) => {
@@ -402,6 +446,39 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         );
       }
 
+      const receivedAt = now();
+      // Collapse an identical abstain: it commits to nothing new and would
+      // spend a message fee every tick.
+      if (body.action === "ABSTAIN") {
+        const latest = await store.latestDecisionFor(body.agentId);
+        if (isDuplicateAbstain(latest, body, receivedAt)) {
+          const response = {
+            decisionId: latest!.decisionId,
+            decisionHash: latest!.decisionHash,
+            status: "DEDUPED" as const,
+            hcs: config.capabilities.hcs ? ("PENDING" as const) : ("NOT_CONFIGURED" as const),
+            receivedAt: latest!.receivedAt,
+            deduped: true,
+          };
+          idempotency.complete("decisions", body.runtime, key, requestHash, 200, response);
+          reply.code(200);
+          return response;
+        }
+      }
+
+      const hourAgo = receivedAt - 3_600;
+      const [total, abstains] = await Promise.all([
+        store.countDecisionsSince({ agentId: body.agentId, since: hourAgo }),
+        store.countDecisionsSince({ agentId: body.agentId, since: hourAgo, action: "ABSTAIN" }),
+      ]);
+      const quota = decisionQuotaVerdict({ total, abstains, action: body.action });
+      if (quota) {
+        throw new AppError("rate_limited", quota.message, {
+          agentId: body.agentId,
+          retryAfterSeconds: quota.retryAfterSeconds,
+        });
+      }
+
       const existing = await store.findDecisionByHash(decisionHash);
       if (existing) {
         const response = {
@@ -441,7 +518,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         reason: body.reason,
         signature,
         signatureHash: hashBytes(signature),
-        receivedAt: now(),
+        receivedAt,
         source: "API",
         hcs: null,
       };

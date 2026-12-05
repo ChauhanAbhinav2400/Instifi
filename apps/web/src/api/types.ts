@@ -141,6 +141,9 @@ export type AgentSummary = {
     txHash?: Address;
   } | null;
   registeredAt: Timestamp | null;
+  /** Last signed heartbeat, and whether it is inside the liveness window. */
+  lastSeenAt?: Timestamp | null;
+  online?: boolean;
 };
 
 export type AgentDetail = AgentSummary & { recentDecisions: Decision[] };

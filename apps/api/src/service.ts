@@ -1,5 +1,6 @@
 import { terms as financeTerms } from "../../../packages/protocol/src/index.ts";
 import { AppError } from "./errors.ts";
+import { isOnline } from "./agent-heartbeat.ts";
 import type { Faucet } from "./faucet.ts";
 import type { Store } from "./db/index.ts";
 import type { HcsWorkers } from "./hcs/worker.ts";
@@ -210,6 +211,8 @@ export async function agentSummaryOf(ctx: ServiceContext, record: AgentRecord): 
     metadataHash: record.metadataHash,
     policyHash: record.policyHash,
     registeredAt: record.registeredAt,
+    lastSeenAt: record.lastSeenAt ?? null,
+    online: isOnline(record.lastSeenAt, ctx.now()),
     lastDecision: record.lastDecision,
     identity,
     identityConfigured: identity.configured,

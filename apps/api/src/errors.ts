@@ -14,6 +14,7 @@ const REGISTRY = {
   join_signature_invalid: [401, false],
   consent_signature_invalid: [401, false],
   decision_invalid_signature: [401, false],
+  heartbeat_invalid_signature: [401, false],
   forbidden: [403, false],
   runtime_mismatch: [403, false],
   agent_ineligible: [403, false],

@@ -128,3 +128,42 @@ test("decision uploads reject a wrong signer and a duplicate decisionId", async 
   assert.equal(duplicate.json().error.code, "decision_duplicate");
   await api.close();
 });
+
+test("an identical abstain inside five minutes is not stored again", async () => {
+  const { api, clock } = await makeApi();
+  const post = async (reason: string) => {
+    const envelope = unsigned({
+      decisionId: randomUUID(),
+      kind: "ABSTAINED",
+      action: "ABSTAIN",
+      requestId: null,
+      terms: null,
+      observedAt: clock.t,
+      reason,
+    });
+    const signature = await runtime.signMessage({ message: canonicalJson(envelope) });
+    return api.app.inject({
+      method: "POST",
+      url: "/api/decisions",
+      headers: { "content-type": "application/json", "idempotency-key": randomUUID() },
+      payload: { ...envelope, signature },
+    });
+  };
+
+  const first = await post("no open request");
+  assert.equal(first.statusCode, 201);
+  const stored = await api.ctx.store.listDecisions();
+  assert.equal(stored.length, 1);
+
+  clock.t += 60;
+  const second = await post("no open request");
+  assert.equal(second.statusCode, 200);
+  assert.equal(second.json().deduped, true);
+  assert.equal(second.json().decisionId, first.json().decisionId);
+  assert.equal((await api.ctx.store.listDecisions()).length, 1);
+
+  clock.t += 60;
+  const changed = await post("oracle stale");
+  assert.equal(changed.statusCode, 201);
+  assert.equal((await api.ctx.store.listDecisions()).length, 2);
+});
