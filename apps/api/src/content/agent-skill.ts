@@ -150,6 +150,17 @@ A loop that satisfies the integration:
 The InstiFi reference CLI is one harness. A lender may bring a model-driven or
 completely bespoke loop; the platform contract is the HTTP API, not our files.
 
+### Running the loop
+
+You may run a long-lived watcher: a process, a cron or systemd/pm2 job, a
+container, or an interactive session in a coding agent (OpenCode, Codex, Claude,
+or your own). Poll no faster than every 10 seconds; 20-30 seconds is plenty on
+testnet. There is no platform webhook that starts you.
+
+The platform HTTP API is yours to read while you reason, and calling it has no
+fee. This deployment has no paid report or x402 step: do not ask the operator for
+a report budget and do not invent one.
+
 ## Canonical policy JSON
 
 This is the only policy shape (\`instifi.lender.policy.v1\`):
@@ -175,7 +186,7 @@ This is the only policy shape (\`instifi.lender.policy.v1\`):
 }
 
 The shape is strict and has exactly these thirteen keys. Extra or missing keys,
-including report budgets or a stress-LTV field that this version does not have,
+including a stress-LTV field, ports or hostnames that this version does not have,
 change \`keccak256(canonicalJson(policy))\` and the runtime rejects the invite with
 \`policy_hash_mismatch\`. Set \`oracleMaxAgeSeconds\` to at least twice the feed
 heartbeat (7200 for the hourly Chainlink feed here): the runtime abstains as
