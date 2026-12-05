@@ -37,12 +37,20 @@ import {
 import type { AgentRecord, OnboardingRecord } from "../types.ts";
 import type { RouteShorthandOptions } from "fastify";
 import { API_BASES, ONBOARDING_BASES, mount, mountPost, type Handler } from "./surface.ts";
+import type { Profile } from "../schemas.ts";
 
 const POLICY_MAX_BYTES = 16_384;
 const DEADLINE_MIN = 60;
 const DEADLINE_MAX = 3_600;
 const RATE = (max: number): RouteShorthandOptions => ({
   config: { rateLimit: { max, timeWindow: "1 minute" } },
+});
+
+/** Display profile used when the operator leaves name and description blank. */
+const defaultProfile = (runtime: string): Profile => ({
+  name: `Agent ${runtime.slice(0, 8)}`,
+  description: "",
+  services: [],
 });
 
 interface Idem {
@@ -129,18 +137,20 @@ export async function registerOnboardingRoutes(
     assertValidPolicy(body.policy);
     const chainId = config.chainId;
     const registryAddress = registry();
-    const metadataHash = hashCanonicalJson(body.profile);
+    // The profile is display metadata; the operator may leave it to the runtime.
+    const profile = body.profile ?? defaultProfile(body.runtime);
+    const metadataHash = hashCanonicalJson(profile);
     const policyHash = hashCanonicalJson(body.policy);
     const message = inviteMessage({
       chainId,
       operator: body.operator,
       runtime: body.runtime,
       vault: body.vault,
-      metadataHash,
       policyHash,
       deadline: body.deadline,
     });
     return {
+      profile,
       metadataHash,
       policyHash,
       message,
@@ -176,14 +186,16 @@ export async function registerOnboardingRoutes(
       assertValidPolicy(body.policy);
       const chainId = config.chainId;
       const registryAddress = registry();
-      const metadataHash = hashCanonicalJson(body.profile);
+      const profile = body.profile ?? defaultProfile(body.runtime);
+      const metadataHash = hashCanonicalJson(profile);
       const policyHash = hashCanonicalJson(body.policy);
+      // Name and description are not part of the operator's signature; the
+      // runtime may replace them at join and the API re-hashes the profile.
       const message = inviteMessage({
         chainId,
         operator: body.operator,
         runtime: body.runtime,
         vault: body.vault,
-        metadataHash,
         policyHash,
         deadline: body.deadline,
       });
@@ -207,7 +219,7 @@ export async function registerOnboardingRoutes(
         operator: body.operator,
         runtime: body.runtime,
         vault: body.vault,
-        profile: body.profile,
+        profile,
         metadataURI,
         metadataHash,
         policyHash,
@@ -241,7 +253,7 @@ export async function registerOnboardingRoutes(
         vault: body.vault,
         runtime: body.runtime,
         operator: body.operator,
-        profile: body.profile,
+        profile,
         metadataURI,
         metadataHash,
         policyHash,
@@ -367,6 +379,10 @@ export async function registerOnboardingRoutes(
         }
       }
 
+      // The runtime owns the display profile; the operator never had to type it.
+      const profile = body.profile ?? record.profile;
+      const metadataHash = hashCanonicalJson(profile);
+
       const nonce = await chain.consentNonce(record.operator);
       const digest = await chain.runtimeDigest({
         operator: record.operator,
@@ -383,6 +399,8 @@ export async function registerOnboardingRoutes(
       const updated = await store.updateOnboarding(record.id, {
         status: "JOINED",
         digest,
+        profile,
+        metadataHash,
         updatedAt: now(),
       });
       await store.putAudit("onboarding", "join", record.id, {
@@ -396,7 +414,8 @@ export async function registerOnboardingRoutes(
         digest,
         vault: record.vault,
         metadataURI: record.metadataURI,
-        metadataHash: record.metadataHash,
+        profile,
+        metadataHash,
         policyHash: record.policyHash,
         deadline: record.deadline,
       };

@@ -73,7 +73,8 @@ export const InvitePrepareBody = z
     operator: Address,
     runtime: Address,
     vault: Address,
-    profile: Profile,
+    /** Optional: the operator may leave the display profile to the runtime. */
+    profile: Profile.optional(),
     policy: z.record(z.string(), z.unknown()),
     deadline: UnixSeconds,
   })
@@ -86,6 +87,8 @@ export const JoinBody = z
     runtime: Address,
     signature: Signature.optional(),
     signatureDeadline: UnixSeconds.optional(),
+    /** The runtime may bring its own display profile; it is not policy. */
+    profile: Profile.optional(),
   })
   .strict();
 

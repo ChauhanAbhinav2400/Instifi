@@ -32,7 +32,10 @@ function inviteBody(draft: InviteDraft) {
     operator: draft.operator,
     runtime: draft.runtime,
     ...(draft.vault ? { vault: draft.vault } : {}),
-    profile: { name: draft.name, description: draft.description, services: [] },
+    // A blank name means the runtime picks its own display profile at join.
+    ...(draft.name.trim()
+      ? { profile: { name: draft.name.trim(), description: draft.description, services: [] } }
+      : {}),
     policy: draft.policy,
     deadline: draft.deadlineUnix,
   };

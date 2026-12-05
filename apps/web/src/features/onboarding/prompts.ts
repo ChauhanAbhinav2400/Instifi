@@ -89,9 +89,11 @@ Before any transaction:
    every 10 seconds; 20-30 seconds is right for a testnet demo. Reading the API
    while you reason is free: this deployment has no paid report or x402 step, so
    never ask the operator for a report budget and never invent one.
-6. Reply with the runtime wallet address, agent name, a one-paragraph description,
-   and the policy JSON the operator approved. If your harness keeps a policy file,
-   write exactly that JSON there so the hash you later verify is the same object.
+6. Reply with the runtime wallet address and the policy JSON the operator approved.
+   The display name and description are yours: choose them yourself and send them
+   in the join body. The operator does not need to approve them. If your harness
+   keeps a policy file, write exactly that JSON there so the hash you later verify
+   is the same object.
 
 Never invent a profile, price, ENS record, payment, or transaction. The runtime is a
 client and a signer; the operator owns the vault and the policy.`;
