@@ -17,10 +17,10 @@ import { DATABASE_URL, withTempDatabase } from "./data-support.ts";
 const migrations = loadMigrations();
 
 test("migration files are complete and ordered", () => {
-  assert.equal(migrations.length, 7);
+  assert.equal(migrations.length, 8);
   assert.deepEqual(
     migrations.map((migration) => migration.version),
-    ["0000", "0001", "0002", "0003", "0004", "0005", "0006"],
+    ["0000", "0001", "0002", "0003", "0004", "0005", "0006", "0007"],
   );
   for (const migration of migrations) {
     assert.ok(migration.upSql.trim().length > 0, `${migration.name} up is empty`);
