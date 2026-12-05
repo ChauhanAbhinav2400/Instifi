@@ -175,22 +175,39 @@ test("registry logs reach the agent row the decision check reads", async () => {
   } as Log;
 
   await seedIndexerCursor(store, { chainId, deploymentBlock: "100" });
+  const retired = {
+    address: registry,
+    topics: encodeEventTopics({
+      abi: agentAbi,
+      eventName: "AgentStatusChanged",
+      args: { agentId: 4n },
+    }),
+    data: encodeAbiParameters([{ type: "uint8" }], [3]),
+    blockNumber: 102n,
+    blockHash,
+    transactionHash: txHash,
+    transactionIndex: 0,
+    logIndex: 0,
+    removed: false,
+  } as Log;
+
   const events = decodeContractLogs({
     chainId,
-    logs: [registered, hashes],
+    logs: [registered, hashes, retired],
     contracts: { LenderAgentRegistry: registry, MetadataRegistry: metadata },
     blockTimes: new Map([
       ["100", 1_700_000_000],
       ["101", 1_700_000_030],
+      ["102", 1_700_000_060],
     ]),
   });
-  assert.equal(events.length, 2);
+  assert.equal(events.length, 3);
 
   await ingestEventBatch(store, {
     chainId,
     events,
     from: "100",
-    to: "101",
+    to: "102",
     marketTopicId: null,
   });
 
@@ -199,5 +216,6 @@ test("registry logs reach the agent row the decision check reads", async () => {
   assert.equal(agent?.runtimeAddress, runtime);
   assert.equal(agent?.metadataHash, metadataHash);
   assert.equal(agent?.policyHash, policyHash);
+  assert.equal(agent?.status, "RETIRED");
   await store.close();
 });
