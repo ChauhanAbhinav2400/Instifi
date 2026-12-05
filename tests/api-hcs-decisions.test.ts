@@ -17,8 +17,19 @@ import {
 } from "./api-support.ts";
 
 const runtime = privateKeyToAccount(RUNTIME_KEY);
+function boundChain(){const chain=new FakeChain(()=>CLOCK);chain.agents.set("7", {...agentRecord({runtime:runtime.address}),status:1} as never);chain.metadata.set("7",{metadataHash:HASH(1),policyHash:HASH(0x22)});return chain;}
 const TOPIC = "0.0.1002";
 const CONSENSUS = "1796358178.770272608";
+
+test('HCS self-signature cannot impersonate another registry, runtime or policy',async()=>{
+  for(const overrides of [{registry:ADDR(99)},{chainId:296},{policyHash:HASH(99)},{agentId:'999'}]){
+    const chain=boundChain();const apiStore=seededStore({agents:[agentRecord({runtime:runtime.address})]});const {message}=await signedMessage(overrides);
+    assert.equal((await hydrateDecisionMessages({apiStore,chain,messages:[message],chainId:31337,registry:ADDR(3),now:()=>CLOCK})).inserted,0);
+  }
+  const chain=boundChain();chain.agents.get('7')!.runtime=ADDR(99);
+  const {message}=await signedMessage();
+  assert.equal((await hydrateDecisionMessages({apiStore:seededStore({}),chain,messages:[message],chainId:31337,registry:ADDR(3),now:()=>CLOCK})).inserted,0);
+});
 
 function decisionBody(overrides: Record<string, unknown> = {}) {
   return {
@@ -76,7 +87,7 @@ async function signedMessage(overrides: Record<string, unknown> = {}) {
 
 test("a valid signed full message inserts a decision with HCS metadata", async () => {
   const apiStore = seededStore({ agents: [agentRecord({ runtime: runtime.address })] });
-  const chain = new FakeChain(() => CLOCK);
+  const chain = boundChain();
   const { body, signature, message } = await signedMessage();
 
   const result = await hydrateDecisionMessages({
@@ -84,6 +95,7 @@ test("a valid signed full message inserts a decision with HCS metadata", async (
     chain,
     messages: [message],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
   assert.deepEqual(result, { inserted: 1, skipped: 0 });
@@ -113,7 +125,7 @@ test("a valid signed full message inserts a decision with HCS metadata", async (
 
 test("replaying the same HCS message inserts nothing", async () => {
   const apiStore = seededStore({ agents: [agentRecord({ runtime: runtime.address })] });
-  const chain = new FakeChain(() => CLOCK);
+  const chain = boundChain();
   const { message } = await signedMessage();
 
   const first = await hydrateDecisionMessages({
@@ -121,6 +133,7 @@ test("replaying the same HCS message inserts nothing", async () => {
     chain,
     messages: [message],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
   const replay = await hydrateDecisionMessages({
@@ -128,6 +141,7 @@ test("replaying the same HCS message inserts nothing", async () => {
     chain,
     messages: [message],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
 
@@ -138,7 +152,7 @@ test("replaying the same HCS message inserts nothing", async () => {
 
 test("a tampered body is skipped", async () => {
   const apiStore = seededStore({ agents: [agentRecord({ runtime: runtime.address })] });
-  const chain = new FakeChain(() => CLOCK);
+  const chain = boundChain();
   const { body, signature, message } = await signedMessage();
 
   const tampered = { ...body, reason: "tampered_reason" };
@@ -152,6 +166,7 @@ test("a tampered body is skipped", async () => {
     chain,
     messages: [message],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
   assert.equal(result.inserted, 0);
@@ -166,7 +181,7 @@ test("a tampered body is skipped", async () => {
 
 test("a body whose hash does not match the committed hash is skipped", async () => {
   const apiStore = seededStore({ agents: [agentRecord({ runtime: runtime.address })] });
-  const chain = new FakeChain(() => CLOCK);
+  const chain = boundChain();
   const { body, message } = await signedMessage();
 
   (message.payload as Record<string, unknown>).decisionHash = HASH(0x44);
@@ -176,6 +191,7 @@ test("a body whose hash does not match the committed hash is skipped", async () 
     chain,
     messages: [message],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
   assert.equal(result.inserted, 0);
@@ -184,7 +200,7 @@ test("a body whose hash does not match the committed hash is skipped", async () 
 
 test("a compact message without a body is skipped", async () => {
   const apiStore = seededStore({ agents: [agentRecord({ runtime: runtime.address })] });
-  const chain = new FakeChain(() => CLOCK);
+  const chain = boundChain();
   const body = decisionBody();
 
   const result = await hydrateDecisionMessages({
@@ -204,6 +220,7 @@ test("a compact message without a body is skipped", async () => {
       }),
     ],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
 
@@ -213,7 +230,7 @@ test("a compact message without a body is skipped", async () => {
 
 test("a malformed signature is skipped", async () => {
   const apiStore = seededStore({ agents: [agentRecord({ runtime: runtime.address })] });
-  const chain = new FakeChain(() => CLOCK);
+  const chain = boundChain();
   const body = decisionBody();
 
   const result = await hydrateDecisionMessages({
@@ -231,6 +248,7 @@ test("a malformed signature is skipped", async () => {
       }),
     ],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
 
@@ -240,7 +258,7 @@ test("a malformed signature is skipped", async () => {
 
 test("a missing agent row is hydrated from the chain using the numeric status", async () => {
   const apiStore = seededStore({});
-  const chain = new FakeChain(() => CLOCK);
+  const chain = boundChain();
   chain.agents.set("7", {
     agentId: "7",
     operator: ADDR(0xa1),
@@ -258,6 +276,7 @@ test("a missing agent row is hydrated from the chain using the numeric status", 
     chain,
     messages: [message],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
   assert.equal(result.inserted, 1);
@@ -271,7 +290,8 @@ test("a missing agent row is hydrated from the chain using the numeric status", 
 
 test("an agent the chain cannot supply is skipped and retried later", async () => {
   const apiStore = seededStore({});
-  const chain = new FakeChain(() => CLOCK);
+  const chain = boundChain();
+  chain.agents.clear();
   const { body, message } = await signedMessage();
 
   const first = await hydrateDecisionMessages({
@@ -279,6 +299,7 @@ test("an agent the chain cannot supply is skipped and retried later", async () =
     chain,
     messages: [message],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
   assert.equal(first.inserted, 0);
@@ -299,6 +320,7 @@ test("an agent the chain cannot supply is skipped and retried later", async () =
     chain,
     messages: [message],
     chainId: 31337,
+    registry: ADDR(3),
     now: () => CLOCK,
   });
   assert.equal(retry.inserted, 1);

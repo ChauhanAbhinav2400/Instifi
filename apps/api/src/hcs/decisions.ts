@@ -1,4 +1,5 @@
 import { verifyMessage } from "viem";
+import { decisionBinding } from '../../../../packages/chain/src/decision-binding.ts';
 import { canonicalJson } from "../../../../packages/protocol/src/index.ts";
 import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { agentStatus } from "../service.ts";
@@ -12,7 +13,8 @@ import type { Address, AgentRecord, DecisionRecord } from "../types.ts";
  *
  * The decisions topic is unauthenticated: anyone can write a message that looks
  * like a decision. A message only becomes a stored row when its body recomputes
- * to the advertised hash and its EIP-191 signature recovers to `body.runtime`.
+ * to the advertised hash, its EIP-191 signature recovers to `body.runtime`, and
+ * live registry reads bind the chain, registry, agent, current runtime and policy.
  * Compact messages carry only a commitment and no body, so they are skipped on
  * purpose: there is nothing to verify locally, and faking a row from them would
  * make `verified` a lie. The API that published them keeps the full record.
@@ -22,6 +24,7 @@ export async function hydrateDecisionMessages(input: {
   chain: ChainReads;
   messages: HcsMessageRow[];
   chainId: number;
+  registry: string;
   now: () => number;
 }): Promise<{ inserted: number; skipped: number }> {
   let inserted = 0;
@@ -46,6 +49,7 @@ async function hydrateOne(
     apiStore: ApiStore;
     chain: ChainReads;
     chainId: number;
+    registry: string;
     now: () => number;
   },
   message: HcsMessageRow,
@@ -60,7 +64,8 @@ async function hydrateOne(
   if (!signature || !body) return null;
   // The body names its chain; a decision signed for another deployment must not
   // be replayed onto this topic.
-  if (typeof body.chainId === "number" && body.chainId !== input.chainId) return null;
+  if (body.chainId !== input.chainId) return null;
+  if (!await decisionBinding(body,{chainId:input.chainId,registry:input.registry,getAgent:id=>input.chain.getAgent(id),getPolicyHash:async id=>(await input.chain.metadataHashes(id))?.policyHash ?? null}))return null;
 
   const decisionHash = hashCanonicalJson(body);
   if (typeof payload.decisionHash === "string") {

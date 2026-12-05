@@ -18,6 +18,8 @@ import { acquireStateLock, loadState, saveState, stateFilePath, type AgentState 
 import { runOnce, runWatch } from "./watch.ts";
 import { HcsFollower } from "./hcs-follow.ts";
 import type { Address, Policy } from "./types.ts";
+import { createPublicClient, http, parseAbi } from 'viem';
+import { decisionBinding } from '../../../packages/chain/src/decision-binding.ts';
 
 type Mode = "init" | "setup" | "join" | "watch" | "once" | "status" | "help";
 
@@ -437,6 +439,19 @@ function createHcsFollower(
     throw new ConfigError("--follow hcs requires HCS_MARKET_TOPIC_ID or HCS_DECISIONS_TOPIC_ID");
   }
   return new HcsFollower({
+    binding: async body => {
+      const rpc=requireRpc(config);
+      const response=await fetch(`${config.apiUrl.replace(/\/$/,'').replace(/\/api$/,'')}/api/config`,{signal:AbortSignal.timeout(config.httpTimeoutMs)});
+      if(!response.ok)return false;
+      const deployment=await response.json() as {chainId:number;contracts:Record<string,Address>};
+      if(deployment.chainId!==rpc.chainId||deployment.contracts.LenderAgentRegistry?.toLowerCase()!==rpc.registry.toLowerCase()||!deployment.contracts.MetadataRegistry)return false;
+      const client=createPublicClient({transport:http(config.rpcUrl!)});
+      if(await client.getChainId()!==config.chainId)return false;
+      const reader=new ChainReader(rpc);
+      return decisionBinding(body,{chainId:rpc.chainId,registry:rpc.registry,getAgent:async id=>await reader.getAgent(id) as unknown as Record<string,unknown>|null,getPolicyHash:async id=>{
+        return await client.readContract({address:deployment.contracts.MetadataRegistry,abi:parseAbi(['function policyHashOf(uint64 agentId) view returns (bytes32)']),functionName:'policyHashOf',args:[BigInt(id)]});
+      }});
+    },
     mirrorUrl: config.hcsMirrorUrl,
     marketTopicId: config.hcsMarketTopicId,
     decisionsTopicId: config.hcsDecisionsTopicId,

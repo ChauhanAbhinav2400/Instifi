@@ -11,7 +11,9 @@ import type { Logger } from "./log.ts";
  * The platform API remains the source of request details: this module only turns
  * consensus messages into a trigger. A market event wakes the normal tick; a
  * decision is trusted only when its body re-hashes and the EIP-191 signature
- * recovers to the runtime named in that body. The compact `instifi.hcs.v1`
+ * recovers to the runtime named in that body AND the configured registry binding
+ * callback validates its current runtime, policy, chain and registry. Without
+ * that callback, a signature alone never counts as verified. The compact `instifi.hcs.v1`
  * envelope carries a commitment, not the body, so it cannot be verified from the
  * topic alone and is treated as an untrusted hint.
  */
@@ -219,6 +221,8 @@ export type HcsFollowerOptions = {
   timeoutMs?: number;
   limit?: number;
   verify?: VerifyDecisionSignature;
+  /** Required to promote a signature-valid decision to registry-bound evidence. */
+  binding?: (body:Record<string,unknown>)=>Promise<boolean>;
   save?: (state: AgentState) => void;
 };
 
@@ -280,6 +284,7 @@ export class HcsFollower {
             continue;
           }
           const verified = await verifyDecisionMessage(message.payload, this.options.verify);
+          if(verified.ok && (!this.options.binding || !await this.options.binding(verified.body).catch(()=>false))){result.decisionsRejected++;continue;}
           if (verified.ok) {
             result.decisionsVerified++;
             result.activity = true;
