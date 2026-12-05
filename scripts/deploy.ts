@@ -26,10 +26,8 @@ import {
   type NetworkKey,
 } from "./lib/common.ts";
 
-// Local demo: an installment every five minutes and a one-minute grace, so
-// an overdue payment can be tested without warping time.
 const LOCAL_INTERVAL = 300n;
-const LOCAL_GRACE = 60n;
+const LOCAL_GRACE = 3600n;
 const LOCAL_ORACLE_MAX_AGE = 3600;
 const TESTNET_INTERVAL = 30n * 24n * 60n * 60n;
 const TESTNET_GRACE = 3n * 24n * 60n * 60n;

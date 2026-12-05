@@ -103,9 +103,6 @@ async function main(): Promise<void> {
       CORS_ORIGINS: WEB_URL,
       SIGNER_PROVIDER: "env",
       ALLOW_RAW_KEYS: "1",
-      // Match LOCAL_INTERVAL / LOCAL_GRACE in scripts/deploy.ts.
-      LOAN_INTERVAL_SECONDS: "300",
-      LOAN_GRACE_SECONDS: "60",
     };
 
     console.log("demo: starting api");
