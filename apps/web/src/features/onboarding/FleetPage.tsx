@@ -18,6 +18,7 @@ import { OnboardDialog } from "./OnboardDialog.tsx";
 import { useOperatorVaults } from "./useOperatorVaults.ts";
 import { agentName } from "../shared/agentPresentation.ts";
 import { POLL } from "../../api/intervals.ts";
+import { EnsNamespace } from '../agents/EnsNamespace.tsx';
 
 export default function FleetPage() {
   const config = useAppConfig();
@@ -80,6 +81,7 @@ export default function FleetPage() {
           requires the operator wallet.
         </Alert>
       ) : null}
+      <Panel title="ENS namespace"><EnsNamespace /></Panel>
 
       <Panel
         title="Who does what"
@@ -197,7 +199,8 @@ export default function FleetPage() {
                 </div>
                 <div className="cluster">
                   <StatusBadge status={agent.status} />
-                  <Link to={`/agents/${agent.agentId}`}>View</Link>
+                  <Link to={`/agents/${agent.agentId}`}>Manage ENS / view agent</Link>
+                  <span>{agent.identity.ensName || 'ENS not attached'} · {agent.identity.status}</span>
                 </div>
               </div>
             ))}

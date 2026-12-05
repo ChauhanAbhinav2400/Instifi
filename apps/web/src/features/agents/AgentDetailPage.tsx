@@ -11,6 +11,8 @@ import { Alert } from "../../ui/Feedback.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { agentDescription, agentName, identityCopy } from "../shared/agentPresentation.ts";
 import { POLL } from "../../api/intervals.ts";
+import { EnsEvidence } from './EnsEvidence.tsx';
+import { EnsControls } from './EnsControls.tsx';
 
 export default function AgentDetailPage() {
   const config = useAppConfig();
@@ -82,6 +84,8 @@ export default function AgentDetailPage() {
             Back to directory
           </Link>
         </Panel>
+        <EnsEvidence agentId={agent.agentId} />
+        <EnsControls agentId={agent.agentId} operator={agent.operator} runtime={agent.runtime} ensName={agent.identity.ensName} retired />
       </div>
     );
   }
@@ -116,6 +120,8 @@ export default function AgentDetailPage() {
         }
       />
 
+      <EnsEvidence agentId={agent.agentId} />
+      <EnsControls agentId={agent.agentId} operator={agent.operator} runtime={agent.runtime} ensName={agent.identity.ensName} />
       {!agent.profile?.name?.trim() ? (
         <p className="inline-note">
           The pinned profile is missing. The platform will not invent a name.

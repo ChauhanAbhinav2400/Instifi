@@ -80,7 +80,7 @@ export type Health = {
   reasons: Array<{ code: string; message: string }>;
 };
 
-export type IdentityStatus = "VERIFIED" | "UNVERIFIED" | "FAILED" | "NOT_CONFIGURED";
+export type IdentityStatus = "VERIFIED" | "UNVERIFIED" | "FAILED" | "NOT_CONFIGURED" | "PENDING" | "STALE" | "MISMATCH" | "REVOKED" | "RESOLUTION_ERROR";
 export type AgentStatus = "ACTIVE" | "PAUSED" | "RETIRED";
 
 export type VaultAccounting = {
