@@ -10,6 +10,7 @@ broadcast/
 .runtime/
 .instifi/
 tmp/
+deployments/archive/
 coverage/
 deployments/local.json
 deployments/local.progress.json
