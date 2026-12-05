@@ -106,6 +106,8 @@ async function main(): Promise<void> {
       // Match LOCAL_INTERVAL / LOCAL_GRACE in scripts/deploy.ts.
       LOAN_INTERVAL_SECONDS: "300",
       LOAN_GRACE_SECONDS: "60",
+      // Anvil account 0 from the default mnemonic; mints the local mocks.
+      FAUCET_PRIVATE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
     };
 
     console.log("demo: starting api");

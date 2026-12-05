@@ -369,7 +369,7 @@ function FaucetButton() {
   const [needsAssociation, setNeedsAssociation] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (config.network !== "hedera-testnet" || !wallet.account) return null;
+  if ((config.network !== "hedera-testnet" && config.network !== "anvil-test") || !wallet.account) return null;
 
   const claim = async () => {
     if (!wallet.account) return;
