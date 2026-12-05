@@ -548,6 +548,10 @@ code {
   gap: 10px;
 }
 
+.cluster-tight {
+  gap: 8px;
+}
+
 .split {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
@@ -2730,6 +2734,35 @@ h1, h2, h3, h4, .brand-mark, .panel-title, .page-heading h1, .dialog-header h2, 
 .badge-danger {
   background: var(--color-danger-soft);
   color: var(--color-danger);
+}
+
+.badge-liveness {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.badge-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--color-fg-subtle);
+}
+
+.badge-liveness.is-online {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.badge-liveness.is-online .badge-dot {
+  background: var(--color-success);
+}
+
+.badge-liveness.is-offline {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border);
+  color: var(--color-fg-muted);
 }
 
 .test-funds-notice {
