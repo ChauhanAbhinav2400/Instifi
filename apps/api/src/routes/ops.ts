@@ -9,6 +9,7 @@ import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, He
 import { decisionView, readOracle, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
+import { CONTRACT_ABIS } from "../content/contracts.ts";
 import { hcsMessageView } from "../hcs/view.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
@@ -86,8 +87,24 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   mount(app, API_BASES, "/oracle", async (_request, reply) => {
     const view = await readOracle(ctx);
     reply.header("cache-control", "public, max-age=5");
-    // The console adapter reads an atomic price, its decimals and a stale flag.
-    return { ...view, decimals: 18, stale: !view.fresh };
+    // The adapter normalises the feed to the loan asset's decimals, so LTV is
+    // collateral(18) * price / 1e18 = value in iUSDC base units.
+    return { ...view, decimals: config.loanAsset.decimals, stale: !view.fresh };
+  });
+
+  mount(app, API_BASES, "/contracts/abi", async (_request, reply) => {
+    reply.header("cache-control", "public, max-age=300");
+    return { chainId: config.chainId, contracts: CONTRACT_ABIS };
+  });
+
+  mount(app, API_BASES, "/contracts/abi/:name", async (request, reply) => {
+    const params = request.params as { name: string };
+    const abi = (CONTRACT_ABIS as Record<string, unknown>)[params.name];
+    if (!abi) {
+      throw new AppError("not_found", `No ABI is published for ${params.name}.`);
+    }
+    reply.header("cache-control", "public, max-age=300");
+    return { chainId: config.chainId, name: params.name, abi };
   });
 
   mount(app, API_BASES, "/health", async (_request, reply) => {

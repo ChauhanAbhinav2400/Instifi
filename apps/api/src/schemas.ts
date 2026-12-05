@@ -94,6 +94,10 @@ export const JoinBody = z
 
 export const ConsentBody = z.object({ signature: Signature }).strict();
 
+export const RegistrationTxBody = z
+  .object({ txHash: Bytes32, agentId: PositiveId, vault: Address })
+  .strict();
+
 export const HeartbeatBody = z
   .object({ observedAt: UnixSeconds, signature: Signature })
   .strict();

@@ -40,7 +40,7 @@ test("the oracle route returns the same reading the runtime evaluates", async ()
   assert.equal(body.price, chain.price);
   assert.equal(body.fresh, true);
   assert.equal(body.stale, false);
-  assert.equal(body.decimals, 18);
+  assert.equal(body.decimals, 6);
   assert.equal(typeof body.maxAgeSeconds, "number");
 });
 
@@ -291,4 +291,22 @@ test("the faucet surfaces association failures and never invents ids", async () 
   assert.equal(retry.statusCode, 409);
   assert.equal(retry.json().error.code, "needs_association");
   await api.close();
+});
+
+test("contract ABIs are published for external runtimes", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/contracts/abi" });
+  assert.equal(response.statusCode, 200);
+  const abi = response.json().contracts.CreditMarketplace as Array<{ name?: string }>;
+  assert.ok(abi.some((item) => item.name === "submitOffer"));
+  assert.ok(abi.some((item) => item.name === "replaceOffer"));
+  const single = await api.app.inject({ method: "GET", url: "/api/contracts/abi/CreditMarketplace" });
+  assert.equal(single.json().name, "CreditMarketplace");
+});
+
+test("the oracle advertises the loan asset decimals", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/oracle" });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().decimals, 6);
 });

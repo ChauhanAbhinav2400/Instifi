@@ -182,6 +182,15 @@ test("onboarding happy path: prepare -> invite -> join -> consent -> registered"
     now: clock.t,
   });
 
+  const registrationTx = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/registration-tx`,
+    headers: jsonHeaders({ "idempotency-key": "registration-tx-0001" }),
+    payload: { txHash, agentId: "7", vault: VAULT },
+  });
+  assert.equal(registrationTx.statusCode, 200);
+  assert.equal(registrationTx.json().txHash, txHash);
+
   const confirm = await api.app.inject({
     method: "POST",
     url: `/api/agents/onboard/${record.id}/confirm`,

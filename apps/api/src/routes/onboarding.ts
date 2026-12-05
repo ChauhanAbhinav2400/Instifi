@@ -15,6 +15,7 @@ import {
   InvitePrepareBody,
   JoinBody,
   OnboardingListQuery,
+  RegistrationTxBody,
   PositiveId,
 } from "../schemas.ts";
 import {
@@ -36,6 +37,7 @@ import {
 } from "../signatures.ts";
 import type { AgentRecord, OnboardingRecord } from "../types.ts";
 import type { RouteShorthandOptions } from "fastify";
+import { getAddress } from "viem";
 import { API_BASES, ONBOARDING_BASES, mount, mountPost, type Handler } from "./surface.ts";
 import type { Profile } from "../schemas.ts";
 
@@ -364,13 +366,24 @@ export async function registerOnboardingRoutes(
       if (body.signature) {
         const deadline = body.signatureDeadline ?? record.deadline;
         assertSignatureDeadline(now(), deadline);
-        const message = joinMessage({
-          chainId: record.chainId,
-          id: record.id,
-          runtime: record.runtime,
-          deadline,
-        });
-        const valid = await recoversTo(message, body.signature, record.runtime);
+        // The runtime may sign with a checksummed address and the invite's own
+        // deadline. Accept both canonical forms instead of failing a valid
+        // signature over address casing alone.
+        const messages = new Set<string>();
+        for (const runtimeForm of [record.runtime.toLowerCase() as `0x${string}`, getAddress(record.runtime)]) {
+          for (const candidate of new Set([deadline, record.deadline])) {
+            messages.add(
+              joinMessage({ chainId: record.chainId, id: record.id, runtime: runtimeForm, deadline: candidate }),
+            );
+          }
+        }
+        let valid = false;
+        for (const message of messages) {
+          if (await recoversTo(message, body.signature, record.runtime)) {
+            valid = true;
+            break;
+          }
+        }
         if (!valid) {
           throw new AppError(
             "join_signature_invalid",
@@ -425,6 +438,54 @@ export async function registerOnboardingRoutes(
       return response;
     } catch (error) {
       abandon("onboarding.join", idem);
+      throw error;
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/:id/registration-tx                         */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, ONBOARDING_BASES, "/:id/registration-tx", async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = parseWith(RegistrationTxBody, request.body);
+    const idem = begin(request, reply, "onboarding.registration-tx", params.id, body);
+    if (idem.replay !== null) return idem.replay;
+    try {
+      const record = await requireRecord(params.id);
+      if (record.status !== "CONSENTED") {
+        throw new AppError(
+          "invalid_state_transition",
+          `registration-tx requires CONSENTED, current status is ${record.status}.`,
+        );
+      }
+      if (!sameAddress(record.vault, body.vault)) {
+        throw new AppError("registration_mismatch", "Vault does not match the invite.");
+      }
+      requireChain(chain.available);
+      const onchain = await chain.getAgent(body.agentId);
+      if (!onchain || !sameAddress(String(onchain.runtime), record.runtime)) {
+        throw new AppError("registration_mismatch", "Registration runtime does not match the invite.");
+      }
+      // Persist the hash as soon as registerAgent confirms. If pinning hashes is
+      // skipped, the console can still retry instead of losing the transaction.
+      await store.updateOnboarding(record.id, {
+        agentId: body.agentId,
+        vault: body.vault,
+        txHash: body.txHash,
+        updatedAt: now(),
+      });
+      const response = {
+        id: record.id,
+        status: record.status,
+        agentId: body.agentId,
+        vault: body.vault,
+        txHash: body.txHash,
+      };
+      finish("onboarding.registration-tx", idem, 200, response);
+      reply.code(200);
+      return response;
+    } catch (error) {
+      abandon("onboarding.registration-tx", idem);
       throw error;
     }
   });
