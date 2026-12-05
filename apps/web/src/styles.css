@@ -167,11 +167,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: 21px; font-weight: 700; letter-spacing: -0.04em; color: var(--color-fg);
 }
 .brand-mark::before {
-  content: ""; width: 28px; height: 28px; border-radius: 10px; flex: none;
-  background:
-    radial-gradient(circle at 30% 28%, #fff9 0 12%, transparent 40%),
-    linear-gradient(135deg, var(--color-accent), var(--color-accent-2));
-  box-shadow: var(--shadow-accent);
+  content: ""; width: 28px; height: 28px; flex: none;
+  background: url("/favicon.svg") center / contain no-repeat;
 }
 .brand-sub { display: none; }
 
