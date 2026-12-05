@@ -56,6 +56,18 @@ const offerStatus = z.enum([
 const loanStatus = z.enum(["ACTIVE", "REPAID", "DEFAULTED", "LIQUIDATED"]);
 const agentStatus = z.enum(["PENDING", "ACTIVE", "PAUSED", "RETIRED"]);
 
+/** The registry emits the enum as uint8; the projections store names. */
+const AGENT_STATUS_BY_INDEX: Record<number, "PENDING" | "ACTIVE" | "PAUSED" | "RETIRED"> = {
+  0: "PENDING",
+  1: "ACTIVE",
+  2: "PAUSED",
+  3: "RETIRED",
+};
+
+const agentStatusFromChain = z
+  .union([agentStatus, z.number().int().min(0).max(3), z.string().regex(/^[0-3]$/).transform(Number)])
+  .transform((value) => (typeof value === "string" && !/^[0-3]$/.test(value) ? value : AGENT_STATUS_BY_INDEX[Number(value)]!));
+
 const requestCreated = z
   .object({
     requestId: atomicValue,
@@ -195,7 +207,7 @@ const agentRegistered = z
   .strict();
 
 const agentStatusChanged = z
-  .object({ agentId: atomicValue, status: agentStatus })
+  .object({ agentId: atomicValue, status: agentStatusFromChain })
   .strict();
 
 const runtimeRotated = z
