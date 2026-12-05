@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ensName, IDENTITY_STATES } from '../../../packages/ens/src/standards.ts';
 
 export const Atomic = z
   .string()
@@ -63,6 +64,7 @@ export const Profile = z
     description: z.string().max(2_000).default(""),
     services: z.array(Service).max(20),
     x402Support: z.boolean().optional(),
+    ensName: z.string().max(255).refine(value => { try { return ensName(value) === value; } catch { return false; } }, 'ENS name must be normalized').optional(),
   })
   .strict();
 
@@ -269,12 +271,13 @@ export const AgentSummary = z
     identity: z
       .object({
         configured: z.boolean(),
-        status: z.enum(["VERIFIED", "UNVERIFIED", "NOT_CONFIGURED"]),
+        status: z.enum(IDENTITY_STATES),
+        ensName: z.string().nullable().optional(),
         reason: z.string().nullable(),
       })
       .strict(),
     identityConfigured: z.boolean(),
-    identityStatus: z.enum(["VERIFIED", "UNVERIFIED", "NOT_CONFIGURED"]),
+    identityStatus: z.enum(IDENTITY_STATES),
     vaultAccounting: VaultAccountingView,
   })
   .strict();

@@ -31,6 +31,7 @@ import type {
 } from "./schemas.ts";
 
 export interface ServiceContext {
+  ens?: import('./ens/service.ts').EnsService;
   config: ApiConfig;
   store: ApiStore;
   chain: ChainReads;
@@ -187,7 +188,8 @@ export function identityOf(ctx: ServiceContext) {
 }
 
 export async function agentSummaryOf(ctx: ServiceContext, record: AgentRecord): Promise<AgentSummary> {
-  const identity = identityOf(ctx);
+  const evidence = ctx.ens && ctx.config.ensEnabled ? await ctx.ens.verifier.verify(record.agentId).catch(() => null) : null;
+  const identity = evidence ? {configured:evidence.configured,status:evidence.status,ensName:evidence.ensName,reason:evidence.reason} : identityOf(ctx);
   // The registry is the source of truth for status. A row written before a
   // registration fix, or by an older deploy, must not keep reporting PENDING.
   const onchain = ctx.chain.available

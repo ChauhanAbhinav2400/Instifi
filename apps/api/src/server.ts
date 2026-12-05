@@ -24,6 +24,8 @@ import { registerMarketRoutes } from "./routes/market.ts";
 import { registerLoanRoutes } from "./routes/loans.ts";
 import { registerOpsRoutes } from "./routes/ops.ts";
 import { registerMcpRoutes } from "./routes/mcp.ts";
+import { registerEnsRoutes } from './routes/ens.ts';
+import { EnsService } from './ens/service.ts';
 import { AGENT_SKILL_MD } from "./content/agent-skill.ts";
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -241,6 +243,8 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     return AGENT_SKILL_MD;
   });
 
+  ctx.ens = new EnsService(ctx, env);
+  await registerEnsRoutes(app, ctx);
   await registerOpsRoutes(app, ctx);
   await registerOnboardingRoutes(app, ctx);
   await registerMarketRoutes(app, ctx);

@@ -153,7 +153,7 @@ export function loadConfig(options: LoadConfigOptions = {}): ApiConfig {
     };
   })();
 
-  const ensEnabled = env.ENS_ENABLED === "1";
+  const ensEnabled = ["1", "true"].includes(env.ENS_ENABLED ?? "");
   const capabilities: Capabilities = {
     hts: loanAssetKind === "hts",
     hcs: topics !== null,
