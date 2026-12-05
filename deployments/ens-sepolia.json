@@ -1,0 +1,164 @@
+{
+  "chainId": 11155111,
+  "revision": "5026725d2a927f84de3a3a34b5bfe6cb92ae7cbb",
+  "source": "https://github.com/ensdomains/contracts-v2/tree/5026725d2a927f84de3a3a34b5bfe6cb92ae7cbb/contracts/deployments/sepolia",
+  "universalResolver": "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe",
+  "contracts": {
+    "VerifiableFactory": {
+      "address": "0xda70306c98e97ece36f997a21368e53298572991",
+      "codeHash": "0x2a7df71e60cc096d05d6f912bb5f866443c69754ab585a55f66f3f6a3f89b68f",
+      "normalizedCodeHash": "0x2a7df71e60cc096d05d6f912bb5f866443c69754ab585a55f66f3f6a3f89b68f",
+      "codeLength": 1524,
+      "immutableRanges": [
+        {
+          "length": 32,
+          "start": 168
+        },
+        {
+          "length": 32,
+          "start": 806
+        }
+      ]
+    },
+    "UserRegistryImpl": {
+      "address": "0x9bd8a88719068d09ecee662f36c0e3856708366a",
+      "codeHash": "0xe8606f130d1a19716802ee730eab77680b75ab39e7dd34a08d9a5d811887e910",
+      "normalizedCodeHash": "0xe8606f130d1a19716802ee730eab77680b75ab39e7dd34a08d9a5d811887e910",
+      "codeLength": 18982,
+      "immutableRanges": [
+        {
+          "length": 32,
+          "start": 9313
+        },
+        {
+          "length": 32,
+          "start": 9354
+        },
+        {
+          "length": 32,
+          "start": 9756
+        },
+        {
+          "length": 32,
+          "start": 2228
+        },
+        {
+          "length": 32,
+          "start": 10149
+        },
+        {
+          "length": 32,
+          "start": 2177
+        },
+        {
+          "length": 32,
+          "start": 4320
+        }
+      ]
+    },
+    "PermissionedResolverImpl": {
+      "address": "0x115eb53f0c60696633855f90b138178fb40b2b2c",
+      "codeHash": "0x230d1165b00f1b366b59fb2c1a351087610846d183d4b49ef39d6dd87b327f63",
+      "normalizedCodeHash": "0x230d1165b00f1b366b59fb2c1a351087610846d183d4b49ef39d6dd87b327f63",
+      "codeLength": 15608,
+      "immutableRanges": [
+        {
+          "length": 32,
+          "start": 8284
+        },
+        {
+          "length": 32,
+          "start": 8325
+        },
+        {
+          "length": 32,
+          "start": 8727
+        }
+      ]
+    },
+    "UniversalResolverV2": {
+      "address": "0x24e1d8e068620b647ca097f961a61055f4f42d72",
+      "codeHash": "0x21f93000d1663c815b13df78569573d70a8c6ddfdac74bbf7d157d9ea9f549f1",
+      "normalizedCodeHash": "0x21f93000d1663c815b13df78569573d70a8c6ddfdac74bbf7d157d9ea9f549f1",
+      "codeLength": 18792,
+      "immutableRanges": [
+        {
+          "length": 32,
+          "start": 9116
+        },
+        {
+          "length": 32,
+          "start": 489
+        },
+        {
+          "length": 32,
+          "start": 825
+        },
+        {
+          "length": 32,
+          "start": 1304
+        },
+        {
+          "length": 32,
+          "start": 2761
+        },
+        {
+          "length": 32,
+          "start": 3572
+        },
+        {
+          "length": 32,
+          "start": 5702
+        },
+        {
+          "length": 32,
+          "start": 1155
+        },
+        {
+          "length": 32,
+          "start": 4641
+        },
+        {
+          "length": 32,
+          "start": 612
+        },
+        {
+          "length": 32,
+          "start": 3144
+        }
+      ]
+    },
+    "ETHRegistry": {
+      "address": "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4",
+      "codeHash": "0xa2bc002e4d17398ab8fcb9c52553dd2f736f41f5abc21b17078ae2b6714c9ef7",
+      "normalizedCodeHash": "0xa2bc002e4d17398ab8fcb9c52553dd2f736f41f5abc21b17078ae2b6714c9ef7",
+      "codeLength": 16000,
+      "immutableRanges": [
+        {
+          "length": 32,
+          "start": 1621
+        },
+        {
+          "length": 32,
+          "start": 7995
+        }
+      ]
+    },
+    "RootRegistry": {
+      "address": "0xb458d6a3a77919449d03e7a6903c26827c1ec43f",
+      "codeHash": "0xa2bc002e4d17398ab8fcb9c52553dd2f736f41f5abc21b17078ae2b6714c9ef7",
+      "normalizedCodeHash": "0xa2bc002e4d17398ab8fcb9c52553dd2f736f41f5abc21b17078ae2b6714c9ef7",
+      "codeLength": 16000,
+      "immutableRanges": [
+        {
+          "length": 32,
+          "start": 1621
+        },
+        {
+          "length": 32,
+          "start": 7995
+        }
+      ]
+    }
+  }
+}
