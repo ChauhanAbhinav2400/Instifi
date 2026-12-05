@@ -16,7 +16,12 @@
     "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "test:data": "tsx --test --test-concurrency=1 tests/data-*.test.ts",
     "typecheck": "tsc --noEmit",
-    "build": "pnpm typecheck && vite build --config apps/web/vite.config.ts"
+    "build": "pnpm typecheck && vite build --config apps/web/vite.config.ts",
+    "ens:diagnose": "tsx scripts/ens/diagnose.ts",
+    "ens:namespace": "tsx scripts/ens/namespace.ts",
+    "ens:consent": "tsx scripts/ens/consent.ts",
+    "ens:runtime": "tsx scripts/ens/runtime.ts",
+    "ens:acceptance": "tsx scripts/ens/acceptance.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.0",
@@ -25,6 +30,7 @@
     "@modelcontextprotocol/sdk": "^1.24.0",
     "@openzeppelin/contracts": "5.1.0",
     "@tanstack/react-query": "^5.108.4",
+    "@wonderland/interop-addresses": "^0.8.1",
     "dotenv": "^17.2.0",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.2.0",
@@ -35,6 +41,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.15.6",
     "@types/react": "^18.3.0",
@@ -43,5 +50,10 @@
     "tsx": "^4.20.0",
     "typescript": "^5.7.0",
     "vite": "^6.0.0"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "@wonderland/interop-addresses@0.8.1": "patches/interop-addresses-lazy-network.patch"
+    }
   }
 }

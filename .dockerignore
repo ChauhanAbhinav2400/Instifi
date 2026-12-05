@@ -2,6 +2,7 @@
 .gitignore
 .github
 node_modules
+.pnpm-store
 **/node_modules
 
 # Build output and local tooling caches

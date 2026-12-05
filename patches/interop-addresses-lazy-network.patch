@@ -1,0 +1,23 @@
+diff --git a/dist/src/name/shortnameToChainId.js b/dist/src/name/shortnameToChainId.js
+--- a/dist/src/name/shortnameToChainId.js
++++ b/dist/src/name/shortnameToChainId.js
+@@ -25,9 +25,7 @@ const fetchShortnameToChainId = async () => {
+         return {};
+     }
+ };
+-const shortnameToChainIdMap = process.env.NODE_ENV !== "test"
+-    ? fetchShortnameToChainId()
+-    : Promise.resolve(DEFAULT_CHAIN_SHORTNAME_MAP);
++let shortnameToChainIdMap;
+ /**
+  * Resolves a chain shortname to its chain ID.
+  *
+@@ -41,5 +39,8 @@ const shortnameToChainIdMap = process.env.NODE_ENV !== "test"
+  * ```
+  */
+ export const shortnameToChainId = async (shortName) => {
++    shortnameToChainIdMap ??= process.env.NODE_ENV !== "test"
++        ? fetchShortnameToChainId()
++        : Promise.resolve(DEFAULT_CHAIN_SHORTNAME_MAP);
+     return (await shortnameToChainIdMap)[shortName];
+ };
