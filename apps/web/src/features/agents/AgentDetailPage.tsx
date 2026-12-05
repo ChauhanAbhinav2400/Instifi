@@ -2,13 +2,14 @@ import type { AgentDetail, Decision, Offer } from "../../api/types.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { Link, useRouter } from "../../router.tsx";
 import { useApiQuery } from "../../api/query.ts";
-import { formatDateTime, formatToken, shortAddress, shortHash } from "../../api/format.ts";
-import { Badge, StatusBadge } from "../../ui/Badge.tsx";
+import { formatDateTime, formatRelative, formatToken, shortAddress, shortHash } from "../../api/format.ts";
+import { Badge, OnlineBadge, StatusBadge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
+import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { agentDescription, agentName, identityCopy } from "../shared/agentPresentation.ts";
 import { POLL } from "../../api/intervals.ts";
 
@@ -126,12 +127,10 @@ export default function AgentDetailPage() {
         <Panel
           title="Profile"
           actions={
-            <>
-              <Badge tone={agent.online ? "success" : "neutral"}>
-                {agent.online ? "Runtime online" : "Runtime offline"}
-              </Badge>{" "}
+            <div className="cluster cluster-tight">
+              <OnlineBadge online={agent.online} label={agent.online ? "Runtime online" : "Runtime offline"} />
               <StatusBadge status={agent.status} />
-            </>
+            </div>
           }
         >
           <div className="stack stack-4">
@@ -161,6 +160,12 @@ export default function AgentDetailPage() {
                 { term: "Runtime", value: <CopyValue value={agent.runtime} display={shortAddress(agent.runtime, 6)} label="Copy runtime address" /> },
                 { term: "Vault", value: <CopyValue value={agent.vault} display={shortAddress(agent.vault, 6)} label="Copy vault address" /> },
                 { term: "Registered", value: formatDateTime(agent.registeredAt) },
+                {
+                  term: "Last heartbeat",
+                  value: agent.lastSeenAt
+                    ? `${formatRelative(agent.lastSeenAt)} · ${formatDateTime(agent.lastSeenAt)}`
+                    : "No heartbeat yet",
+                },
               ]}
             />
           </div>
@@ -210,7 +215,7 @@ export default function AgentDetailPage() {
         >
           <ul className="feed">
             {recent.slice(0, 10).map((decision) => (
-              <li className="feed-card" key={decision.decisionId}>
+              <SpotlightCard as="li" className="feed-card" key={decision.decisionId}>
                 <div className="feed-head">
                   <div>
                     <p className="feed-title">
@@ -239,7 +244,7 @@ export default function AgentDetailPage() {
                     <p className="feed-detail-value">{decision.stage || "Not recorded"}</p>
                   </div>
                 </div>
-              </li>
+              </SpotlightCard>
             ))}
           </ul>
         </DataState>

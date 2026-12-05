@@ -21,6 +21,7 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel, DefinitionList } from "../../ui/Panel.tsx";
 import { StatusBadge } from "../../ui/Badge.tsx";
+import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { ProgressMeter } from "../../ui/ProgressMeter.tsx";
 import { TxProgress } from "../../ui/TxProgress.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
@@ -388,7 +389,9 @@ function LoanCard({
   }, [loan.collateral, loan.outstandingObligation, oracle]);
 
   return (
-    <article className="loan-card" aria-labelledby={`loan-${loan.loanId}-title`}>
+    <SpotlightCard
+      as="article"
+      className="loan-card" aria-labelledby={`loan-${loan.loanId}-title`}>
       <div className="loan-head">
         <div>
           <h2 className="loan-principal" id={`loan-${loan.loanId}-title`}>
@@ -517,7 +520,7 @@ function LoanCard({
       {loan.status === "LIQUIDATED" ? (
         <p className="status-note">Liquidated. Recovery and bad debt are recorded; no further payment is accepted.</p>
       ) : null}
-    </article>
+    </SpotlightCard>
   );
 }
 

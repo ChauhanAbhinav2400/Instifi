@@ -4,11 +4,12 @@ import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { Link } from "../../router.tsx";
 import { useApiQuery } from "../../api/query.ts";
 import { formatToken, shortAddress } from "../../api/format.ts";
-import { Badge, StatusBadge } from "../../ui/Badge.tsx";
+import { Badge, OnlineBadge, StatusBadge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel } from "../../ui/Panel.tsx";
 import { TextField, SelectField } from "../../ui/Field.tsx";
+import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { agentDescription, agentName, identityCopy, lastDecisionCopy } from "../shared/agentPresentation.ts";
 import { POLL } from "../../api/intervals.ts";
 
@@ -51,7 +52,7 @@ export default function AgentDirectoryPage() {
     <div className="stack stack-6">
       <PageHeading
         title="Agent directory"
-        subtitle="Pinned profiles and signed decisions. Registry status is the only liveness signal."
+        subtitle="Pinned profiles, runtime liveness, and signed decisions. Registry status stays the on-chain source of truth."
         actions={
           <Link className="btn btn-primary btn-md" to="/fleet">
             Register an agent
@@ -117,7 +118,9 @@ export default function AgentDirectoryPage() {
             const identity = identityCopy(agent.identity);
             return (
               <li key={agent.agentId}>
-                <article className="agent-card" aria-labelledby={`agent-card-${agent.agentId}`}>
+                <SpotlightCard
+                  as="article"
+                  className="agent-card" aria-labelledby={`agent-card-${agent.agentId}`}>
                   <div className="cluster-between">
                     <div className="lender-identity">
                       <span className="avatar" aria-hidden="true">
@@ -128,10 +131,10 @@ export default function AgentDirectoryPage() {
                         <p className="offer-meta">Agent #{agent.agentId}</p>
                       </div>
                     </div>
-                    <StatusBadge status={agent.status} />{" "}
-                    <Badge tone={agent.online ? "success" : "neutral"}>
-                      {agent.online ? "Online" : "Offline"}
-                    </Badge>
+                    <div className="cluster cluster-tight">
+                      <StatusBadge status={agent.status} />
+                      <OnlineBadge online={agent.online} />
+                    </div>
                   </div>
 
                   <p className="agent-card-description">{agentDescription(agent)}</p>
@@ -166,7 +169,7 @@ export default function AgentDirectoryPage() {
                       Inspect
                     </Link>
                   </div>
-                </article>
+                </SpotlightCard>
               </li>
             );
           })}
@@ -174,8 +177,9 @@ export default function AgentDirectoryPage() {
       </DataState>
 
       <p className="hint">
-        A card shows only the pinned profile, registry status, identity state, vault liquidity, and
-        the last signed decision. It does not show a per-agent runtime address status.
+        A card shows the pinned profile, registry status, runtime liveness, identity state, vault
+        liquidity, and the last signed decision. Online means a signed heartbeat arrived inside the
+        liveness window; registry status remains the on-chain truth.
       </p>
     </div>
   );

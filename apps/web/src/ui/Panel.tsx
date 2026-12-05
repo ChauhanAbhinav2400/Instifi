@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { SpotlightCard } from "./reactbits/SpotlightCard.tsx";
+import { CountUp } from "./reactbits/CountUp.tsx";
 
 export function Panel({
   title,
@@ -21,7 +23,8 @@ export function Panel({
 }) {
   const headingId = id ? `${id}-heading` : undefined;
   return (
-    <section
+    <SpotlightCard
+      as="section"
       className={`panel${tone && tone !== "default" ? ` panel-${tone}` : ""}${className ? ` ${className}` : ""}`}
       id={id}
       aria-labelledby={title ? headingId : undefined}
@@ -41,7 +44,7 @@ export function Panel({
       ) : null}
       <div className="panel-body">{children}</div>
       {footer ? <footer className="panel-footer">{footer}</footer> : null}
-    </section>
+    </SpotlightCard>
   );
 }
 
@@ -88,18 +91,20 @@ export function StatTile({
   loading?: boolean;
 }) {
   return (
-    <div className="stat-tile">
+    <SpotlightCard className="stat-tile">
       <p className="stat-label">{label}</p>
       {loading ? (
         <span className="skeleton skeleton-value" aria-hidden="true" />
       ) : (
         <p className="stat-value">
-          <span className="stat-number">{value}</span>
+          <span className="stat-number">
+            {typeof value === "number" ? <CountUp to={value} /> : value}
+          </span>
           {unit ? <span className="stat-unit">{unit}</span> : null}
         </p>
       )}
       {hint ? <p className="stat-hint">{hint}</p> : null}
-    </div>
+    </SpotlightCard>
   );
 }
 
