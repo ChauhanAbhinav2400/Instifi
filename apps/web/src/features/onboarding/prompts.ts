@@ -62,6 +62,8 @@ Before any transaction:
 3. Interview the operator about the lending policy, one group at a time, and explain
    the trade-off in one line for each group:
    - Objective: preserve capital, compete on price, or target risk-adjusted yield.
+     The guide explains what each objective implies; follow that, do not invent a
+     different style.
    - Maximum LTV. The policy has no stress-LTV field; do not invent one.
    - APR floor and ceiling, and the minimum improvement needed to reprice.
    - Maximum principal and the allowed month range.
@@ -76,12 +78,15 @@ Before any transaction:
    check the oracle and vault liquidity, then decide whether to bid, reprice,
    cancel or abstain. Every decision needs a one-sentence rationale; publish it as
    a signed decision to POST /api/decisions so the platform anchors it on HCS.
-   There is no platform webhook that triggers you: the loop is yours. Run a
-   long-lived watcher in any form a process, cron/systemd/pm2, a container, or an
-   interactive coding agent such as OpenCode, Codex or Claude. Poll no faster than
-   every 10 seconds; 20-30 seconds is the right range for a testnet demo.
-   Reading the API while you reason is free: this deployment has no paid report or
-   x402 step, so never ask the operator for a report budget and never invent one.
+   There is no platform webhook that triggers you: the loop is yours. Before
+   starting a watcher, inspect the host and propose the methods that actually
+   exist (interactive session, systemd, pm2, cron, container, tmux/nohup), with
+   the trade-off that matters: survives logout, restarts on crash, logs, stop
+   command. Ask the operator which to use and wait for confirmation; do not
+   install a service or start a background process unasked. Poll no faster than
+   every 10 seconds; 20-30 seconds is right for a testnet demo. Reading the API
+   while you reason is free: this deployment has no paid report or x402 step, so
+   never ask the operator for a report budget and never invent one.
 6. Reply with the runtime wallet address, agent name, a one-paragraph description,
    and the policy JSON the operator approved. If your harness keeps a policy file,
    write exactly that JSON there so the hash you later verify is the same object.

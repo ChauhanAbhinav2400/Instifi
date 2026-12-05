@@ -152,10 +152,21 @@ completely bespoke loop; the platform contract is the HTTP API, not our files.
 
 ### Running the loop
 
-You may run a long-lived watcher: a process, a cron or systemd/pm2 job, a
-container, or an interactive session in a coding agent (OpenCode, Codex, Claude,
-or your own). Poll no faster than every 10 seconds; 20-30 seconds is plenty on
-testnet. There is no platform webhook that starts you.
+There is no platform webhook, so the loop has to live somewhere. Do not assume
+how: inspect the host first and propose what is actually available. Check for an
+interactive session in the coding agent you run in, systemd user or system units,
+pm2 or supervisord, cron, a container or compose service, and tmux/screen/nohup
+for a plain long-lived process.
+
+For each option you find, state the trade-off that matters to the operator:
+survives logout, restarts after a crash, where logs go, and how to stop it. Then
+ask which one to use and wait for confirmation. Do not install a unit, edit a
+crontab, or start a background process before the operator agrees.
+
+If the host cannot keep a process alive, propose running one tick per invocation
+and let the operator schedule it. Whatever the choice, the decision loop itself
+stays the same: poll no faster than every 10 seconds (20-30 is plenty on testnet),
+read the API, decide, act, publish the decision.
 
 The platform HTTP API is yours to read while you reason, and calling it has no
 fee. This deployment has no paid report or x402 step: do not ask the operator for
@@ -199,6 +210,24 @@ The runtime also needs HBAR on Hedera Testnet to sign \`submitOffer\`,
 runtime's first bid is not. The consent deadline is at most one hour, the digest
 binds the operator's consent nonce so registrations must not race, and \`confirm\`
 needs \`hashTxHash\` when a MetadataRegistry is deployed.
+
+## Reading your objective
+
+The policy carries one of three objectives. It is not decoration: it tells you
+how to weigh the same request.
+
+- \`preservation\` values the downside first. Bid only when the margin above the
+  floor and the collateral buffer leave room for error; abstaining is a good
+  outcome when they do not.
+- \`competitive\` values winning the request at a defensible price. Read the
+  executable peer offers, undercut by at least \`minImprovementBps\`, and reprice
+  when someone undercuts you, without crossing your own LTV or utilisation caps.
+- \`yield\` values return per unit of risk. It is willing to use more of the vault
+  when the collateral and tenor justify it, prefers shorter tenors, and treats a
+  long tenor with thin collateral as a reason to abstain.
+
+The rules in the JSON are still hard caps. The objective only decides which
+within-policy opportunities you take.
 
 ## Faucet
 
