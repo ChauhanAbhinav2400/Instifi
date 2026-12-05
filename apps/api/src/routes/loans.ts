@@ -35,6 +35,32 @@ export async function registerLoanRoutes(app: FastifyInstance, ctx: ServiceConte
   const pool = config.contracts.LiquidationPool;
   const zero = "0x0000000000000000000000000000000000000000";
 
+  /* ---------------------------------------------------------------- */
+  /* GET /liquidation/summary                                         */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/liquidation/summary", async () => {
+    requireProductStore(ctx);
+    const loans = await store.listLoans();
+    const liquidated = loans.filter((loan) => loan.status === "LIQUIDATED");
+    const totalRecovered = liquidated
+      .reduce((sum, loan) => sum + (loan.recovery ? toBig(loan.recovery) : 0n), 0n)
+      .toString();
+    const totalBadDebt = liquidated
+      .reduce((sum, loan) => sum + (loan.badDebt ? toBig(loan.badDebt) : 0n), 0n)
+      .toString();
+    const oracle = await readOracle(ctx).catch(() => null);
+    return {
+      pool: pool ?? null,
+      totalRecovered,
+      totalBadDebt,
+      liquidatedLoanCount: liquidated.length,
+      // The projection does not carry a liquidation timestamp; the loans page
+      // treats null as "None" instead of inventing one.
+      lastLiquidationAt: null,
+      oracle: oracle ? { stale: !oracle.fresh, ageSeconds: oracle.ageSeconds ?? 0 } : null,
+    };
+  });
+
   const prepareRepay = async (loanId: string, body: z.infer<typeof PrepareRepayBody>) => {
     const record = await loadLoanRecord(ctx, loanId);
     if (record.status !== "ACTIVE") {
@@ -254,13 +280,17 @@ export async function registerLoanRoutes(app: FastifyInstance, ctx: ServiceConte
         (toBig(record.outstandingObligation) * 10_000n) / toBig(collateralValueRaw) >
           BigInt(config.schedule.liquidationThresholdBps));
     const reason =
-      record.status === "DEFAULTED"
-        ? "defaulted"
-        : oracle === null || !oracle.fresh
-          ? "oracle_stale"
-          : liquidatable
-            ? "undercollateralized"
-            : "healthy";
+      record.status === "REPAID"
+        ? "repaid"
+        : record.status === "LIQUIDATED"
+          ? "liquidated"
+          : record.status === "DEFAULTED"
+            ? "defaulted"
+            : oracle === null || !oracle.fresh
+              ? "oracle_stale"
+              : liquidatable
+                ? "undercollateralized"
+                : "healthy";
     reply.header("cache-control", "public, max-age=5");
     const loan = toLoanView(ctx, record);
     return {

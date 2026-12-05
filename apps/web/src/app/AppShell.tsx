@@ -369,17 +369,23 @@ function FaucetButton() {
   const [needsAssociation, setNeedsAssociation] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (config.network !== "hedera-testnet" || !wallet.account) return null;
+  if ((config.network !== "hedera-testnet" && config.network !== "anvil-test") || !wallet.account) return null;
 
   const claim = async () => {
     if (!wallet.account) return;
     setBusy(true);
     setError(null);
     try {
-      await api.post("/api/faucet", { address: wallet.account });
+      const claimed = await api.post<{
+        native?: { symbol?: string; amount?: string };
+      }>("/api/faucet", { address: wallet.account });
+      const gas =
+        claimed.native?.amount && claimed.native.symbol
+          ? ` and ${formatToken(claimed.native.amount, 18, claimed.native.symbol)} for gas`
+          : "";
       toast.show({
         tone: "success",
-        message: `Claimed 10,000 test ${config.loanAsset.symbol} and 10 ${config.collateralAsset.symbol}.`,
+        message: `Claimed 10,000 test ${config.loanAsset.symbol} and 10 ${config.collateralAsset.symbol}${gas}.`,
       });
       invalidate(["/api/balances", "/api/oracle"]);
       setNeedsAssociation(false);

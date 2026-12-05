@@ -310,3 +310,51 @@ test("the oracle advertises the loan asset decimals", async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().decimals, 6);
 });
+
+test("liquidation summary reports the backstop and the oracle", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/liquidation/summary" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.pool, ADDR(6));
+  assert.equal(body.totalRecovered, "0");
+  assert.equal(body.totalBadDebt, "0");
+  assert.equal(body.liquidatedLoanCount, 0);
+  assert.equal(body.lastLiquidationAt, null);
+  assert.equal(typeof body.oracle.stale, "boolean");
+});
+
+test("the economics report summarises realized loan flows", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/economics" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.status, "incomplete");
+  assert.equal(typeof body.summary.interestReceived, "string");
+  assert.equal(body.summary.badDebt, "0");
+  assert.equal(body.assets.iUSDC.externalRevenue, "0");
+  assert.ok(Array.isArray(body.entries));
+  assert.ok(body.gaps.length >= 3);
+});
+
+test("a liquidated loan reports why it is no longer liquidatable", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    loans: [loanRecord({ status: "LIQUIDATED", recovery: "1", badDebt: "2" })],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({ method: "GET", url: "/api/loans/11" });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().liquidation.reason, "liquidated");
+  assert.equal(response.json().liquidation.liquidatable, false);
+  await api.close();
+});

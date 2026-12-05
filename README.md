@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="apps/web/public/favicon.svg" alt="InstiFi" width="72" height="72" />
+</p>
+
 # InstiFi
 
 Agentic credit marketplace on Hedera Testnet.

@@ -59,6 +59,7 @@ export interface ApiStore {
 
   insertFaucetClaim(claim: FaucetClaim): Promise<void>;
   getFaucetClaim(address: string): Promise<FaucetClaim | null>;
+  listFaucetClaims(): Promise<FaucetClaim[]>;
 
   putAudit(namespace: string, kind: string, id: string, payload: Record<string, unknown>): Promise<void>;
   listAudit(namespace: string, kind: string): Promise<AuditEntry[]>;
@@ -218,6 +219,10 @@ export class MemoryStore implements ApiStore {
 
   async insertFaucetClaim(claim: FaucetClaim): Promise<void> {
     this.faucet.set(claim.address.toLowerCase(), { ...claim });
+  }
+
+  async listFaucetClaims(): Promise<FaucetClaim[]> {
+    return [...this.faucet.values()].map((claim) => ({ ...claim }));
   }
 
   async getFaucetClaim(address: string): Promise<FaucetClaim | null> {
@@ -1287,6 +1292,11 @@ export class PostgresStore implements ApiStore {
     );
   }
 
+  async listFaucetClaims(): Promise<FaucetClaim[]> {
+    const rows = await this.rows(`SELECT * FROM faucet_claims ORDER BY window_start DESC LIMIT 500`);
+    return rows.map(faucetClaimRecord);
+  }
+
   async getFaucetClaim(address: string): Promise<FaucetClaim | null> {
     const rows = await this.rows(
       `SELECT * FROM faucet_claims
@@ -1378,6 +1388,7 @@ export class DisabledStore implements ApiStore {
   async recordAgentSeen(): Promise<void> { this.fail(); }
   async insertFaucetClaim(): Promise<void> { this.fail(); }
   async getFaucetClaim(): Promise<FaucetClaim | null> { this.fail(); }
+  async listFaucetClaims(): Promise<FaucetClaim[]> { this.fail(); }
   async putAudit(): Promise<void> { this.fail(); }
   async listAudit(): Promise<AuditEntry[]> { this.fail(); }
 }

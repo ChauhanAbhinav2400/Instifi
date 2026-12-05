@@ -10,6 +10,7 @@ import { decisionView, readOracle, requireProductStore, type ServiceContext } fr
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
 import { CONTRACT_ABIS } from "../content/contracts.ts";
+import { LOCAL_NATIVE_AMOUNT } from "../faucet.ts";
 import { hcsMessageView } from "../hcs/view.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
@@ -302,8 +303,10 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       native:
         config.network === "anvil-test"
           ? {
-              note: "Anvil test chain: native gas is pre-funded by the harness.",
-              url: "https://getfoundry.sh/anvil/",
+              symbol: "ETH",
+              amount: LOCAL_NATIVE_AMOUNT,
+              transactionId: transfer.nativeTransactionId ?? null,
+              note: "Local anvil chain: 1 ETH is sent for gas.",
             }
           : {
               note: "HBAR cannot be minted by this app. Use the official Hedera faucet.",
@@ -758,19 +761,72 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   mount(app, API_BASES, "/economics", async (_request, reply) => {
     requireProductStore(ctx);
     reply.header("cache-control", "no-store");
+
+    const [loans, claims, poolLiquidity] = await Promise.all([
+      store.listLoans(),
+      store.listFaucetClaims().catch(() => []),
+      chain.poolLiquidity().catch(() => null),
+    ]);
+
+    const sum = (values: Array<string | null | undefined>) =>
+      values.reduce((total, value) => total + BigInt(value ?? "0"), 0n);
+    const liquidated = loans.filter((loan) => loan.status === "LIQUIDATED");
+    const open = loans.filter(
+      (loan) => loan.status === "ACTIVE" || loan.status === "DEFAULTED",
+    );
+
+    const interestReceived = sum(loans.map((loan) => loan.interestPaid));
+    const principalRepaid = sum(loans.map((loan) => loan.principalPaid));
+    const badDebt = sum(liquidated.map((loan) => loan.badDebt));
+    const recovery = sum(liquidated.map((loan) => loan.recovery));
+    const outstandingPrincipal = sum(open.map((loan) => loan.outstandingPrincipal));
+    const seedCapital = sum(claims.map((claim) => claim.amountAtomic));
+    // Money that returned to lenders from loans; seed and internal transfers are
+    // deliberately not counted as revenue.
+    const receipts = principalRepaid + interestReceived + recovery;
+
+    const entries = claims.slice(0, 200).map((claim) => ({
+      id: `faucet:${claim.address}:${claim.claimedAt}`,
+      category: "faucet",
+      classification: "seed" as const,
+      amount: claim.amountAtomic,
+      asset: "iUSDC",
+      status: "settled",
+      transactionId: claim.transactionId,
+      evidence: "faucet claim; seed capital, not revenue",
+    }));
+
     return {
-      status: "INCOMPLETE" as const,
+      status: "incomplete" as const,
       generatedAt: now(),
-      assets: [],
-      entries: [],
-      nextCursor: null,
-      disclosures: {
-        incomplete: true,
-        unknownCosts:
-          "Infrastructure and model costs are not independently reconciled on this deployment.",
-        balance: null,
-        runwayDays: null,
+      reason:
+        "External revenue and operating costs are not independently evidenced on this deployment.",
+      assets: {
+        iUSDC: {
+          receipts: receipts.toString(),
+          externalRevenue: "0",
+          internalTransfers: "0",
+          seedCapital: seedCapital.toString(),
+          refunds: "0",
+        },
       },
+      entries,
+      summary: {
+        interestReceived: interestReceived.toString(),
+        principalRepaid: principalRepaid.toString(),
+        principalWrittenOff: "0",
+        interestWrittenOff: "0",
+        badDebt: badDebt.toString(),
+        recovery: recovery.toString(),
+        outstandingPrincipal: outstandingPrincipal.toString(),
+        poolLiquidity: poolLiquidity ?? "0",
+      },
+      gaps: [
+        "External revenue is zero: this deployment has no independent payer.",
+        "Internal transfers and refunds are not indexed; they are omitted rather than estimated.",
+        "Infrastructure and model costs are not independently reconciled.",
+        "The principal/interest write-off split is not projected; badDebt is the total.",
+      ],
     };
   });
 }
