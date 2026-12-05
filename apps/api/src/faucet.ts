@@ -29,7 +29,12 @@ export interface FaucetTransfer {
   loanTransactionId: string;
   /** tWETH delivery, always an EVM transaction hash. */
   collateralTransactionId: Hex;
+  /** Native gas sent by the local faucet; absent on Hedera Testnet. */
+  nativeTransactionId?: Hex;
 }
+
+/** Local-only native gas; the anvil faucet key is pre-funded. */
+export const LOCAL_NATIVE_AMOUNT = "1000000000000000000";
 
 export interface Faucet {
   readonly kind: "hedera" | "local" | "test" | "unavailable";
@@ -278,7 +283,42 @@ class LocalFaucet implements Faucet {
   async fund(address: Address): Promise<FaucetTransfer> {
     const loan = await this.mint(this.config.loanAsset.address, address, LOAN_AMOUNT);
     const collateral = await this.mint(this.config.collateralAsset.address, address, COLLATERAL_AMOUNT);
-    return { loanTransactionId: loan, collateralTransactionId: collateral };
+    const native = await this.sendNative(address);
+    return {
+      loanTransactionId: loan,
+      collateralTransactionId: collateral,
+      nativeTransactionId: native,
+    };
+  }
+
+  /** Anvil keys are funded, so the faucet can pay gas for a fresh wallet. */
+  private async sendNative(to: Address): Promise<Hex> {
+    try {
+      const account = privateKeyToAccount(normalizeEvmKey(this.privateKey));
+      const chain = defineChain({
+        id: this.config.chainId,
+        name: "Anvil Test",
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: { default: { http: [this.config.rpcUrl!] } },
+      });
+      const transport = http(this.config.rpcUrl!, { timeout: 20_000, retryCount: 1 });
+      const publicClient = createPublicClient({ chain, transport });
+      const wallet = createWalletClient({ chain, account, transport });
+      const hash = await wallet.sendTransaction({
+        account,
+        chain,
+        to,
+        value: BigInt(LOCAL_NATIVE_AMOUNT),
+      });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 });
+      if (receipt.status !== "success") {
+        throw new AppError("faucet_failed", "The native gas transfer reverted on chain.");
+      }
+      return hash;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError("faucet_failed", `Faucet gas transfer failed: ${(error as Error).message.slice(0, 240)}`);
+    }
   }
 
   private async mint(token: Address, to: Address, amount: string): Promise<Hex> {

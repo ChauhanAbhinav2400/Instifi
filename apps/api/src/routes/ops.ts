@@ -10,6 +10,7 @@ import { decisionView, readOracle, requireProductStore, type ServiceContext } fr
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
 import { CONTRACT_ABIS } from "../content/contracts.ts";
+import { LOCAL_NATIVE_AMOUNT } from "../faucet.ts";
 import { hcsMessageView } from "../hcs/view.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
@@ -302,8 +303,10 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       native:
         config.network === "anvil-test"
           ? {
-              note: "Anvil test chain: native gas is pre-funded by the harness.",
-              url: "https://getfoundry.sh/anvil/",
+              symbol: "ETH",
+              amount: LOCAL_NATIVE_AMOUNT,
+              transactionId: transfer.nativeTransactionId ?? null,
+              note: "Local anvil chain: 1 ETH is sent for gas.",
             }
           : {
               note: "HBAR cannot be minted by this app. Use the official Hedera faucet.",
