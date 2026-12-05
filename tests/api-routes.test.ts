@@ -336,3 +336,25 @@ test("the economics report summarises realized loan flows", async () => {
   assert.ok(Array.isArray(body.entries));
   assert.ok(body.gaps.length >= 3);
 });
+
+test("a liquidated loan reports why it is no longer liquidatable", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    loans: [loanRecord({ status: "LIQUIDATED", recovery: "1", badDebt: "2" })],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({ method: "GET", url: "/api/loans/11" });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().liquidation.reason, "liquidated");
+  assert.equal(response.json().liquidation.liquidatable, false);
+  await api.close();
+});

@@ -280,13 +280,17 @@ export async function registerLoanRoutes(app: FastifyInstance, ctx: ServiceConte
         (toBig(record.outstandingObligation) * 10_000n) / toBig(collateralValueRaw) >
           BigInt(config.schedule.liquidationThresholdBps));
     const reason =
-      record.status === "DEFAULTED"
-        ? "defaulted"
-        : oracle === null || !oracle.fresh
-          ? "oracle_stale"
-          : liquidatable
-            ? "undercollateralized"
-            : "healthy";
+      record.status === "REPAID"
+        ? "repaid"
+        : record.status === "LIQUIDATED"
+          ? "liquidated"
+          : record.status === "DEFAULTED"
+            ? "defaulted"
+            : oracle === null || !oracle.fresh
+              ? "oracle_stale"
+              : liquidatable
+                ? "undercollateralized"
+                : "healthy";
     reply.header("cache-control", "public, max-age=5");
     const loan = toLoanView(ctx, record);
     return {

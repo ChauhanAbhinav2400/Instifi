@@ -109,9 +109,10 @@ async function main() {
     functionName: "runtimeDigest",
     args: [funder, runtime, 0n, vault, keccak256(stringToHex(metadataURI)), nonce, deadline],
   })) as Hex;
-  const consent = (await publicClient.request({
-    method: "personal_sign",
-    params: [digest, runtime],
+  // Anvil signs for its unlocked accounts; viem routes this through personal_sign.
+  const consent = (await wallet(runtime).signMessage({
+    account: runtime,
+    message: { raw: digest },
   })) as Hex;
   await write(
     funder,

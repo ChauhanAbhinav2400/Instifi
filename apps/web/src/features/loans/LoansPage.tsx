@@ -54,6 +54,9 @@ export default function LoansPage() {
 
   const loanList = loans.data?.loans ?? [];
   const selectedLoan = selectedLoanId ? loanList.find((loan) => loan.loanId === selectedLoanId) ?? null : null;
+  // The list is the borrower's whole history, not only what is still payable.
+  const openLoans = loanList.filter((loan) => loan.status === "ACTIVE" || loan.status === "DEFAULTED");
+  const closedLoans = loanList.filter((loan) => loan.status === "REPAID" || loan.status === "LIQUIDATED");
 
   const pay = async (loan: Loan) => {
     if (!wallet.account) {
@@ -167,7 +170,14 @@ export default function LoansPage() {
 
       {actionError ? <Alert tone="danger" title="Action not started">{actionError}</Alert> : null}
 
-      <Panel title="Borrower loans" description={wallet.account ? `Borrower ${shortAddress(wallet.account, 6)}` : "No wallet connected."}>
+      <Panel
+        title="Borrower loans"
+        description={
+          wallet.account
+            ? `All loans for ${shortAddress(wallet.account, 6)} — open and closed, newest first.`
+            : "No wallet connected."
+        }
+      >
         <DataState
           state={
             !wallet.account
@@ -196,25 +206,55 @@ export default function LoansPage() {
             ) : null
           }
         >
-          <div className="loan-grid">
-            {loanList.map((loan) => (
-              <LoanCard
-                key={loan.loanId}
-                loan={loan}
-                oracle={oracle.data ?? null}
-                poolConfigured={poolConfigured}
-                oracleStale={oracleStale}
-                busy={payTx.busy || defaultTx.busy || liquidateTx.busy}
-                onPay={() => {
-                  setPayTarget(loan);
-                  void pay(loan);
-                }}
-                onMarkDefault={() => void markDefault(loan)}
-                onLiquidate={() => void liquidate(loan)}
-                connected={Boolean(wallet.account)}
-              />
-            ))}
-          </div>
+          {openLoans.length > 0 ? (
+            <>
+              <p className="muted">Open · {openLoans.length}</p>
+              <div className="loan-grid">
+                {openLoans.map((loan) => (
+                  <LoanCard
+                    key={loan.loanId}
+                    loan={loan}
+                    oracle={oracle.data ?? null}
+                    poolConfigured={poolConfigured}
+                    oracleStale={oracleStale}
+                    busy={payTx.busy || defaultTx.busy || liquidateTx.busy}
+                    onPay={() => {
+                      setPayTarget(loan);
+                      void pay(loan);
+                    }}
+                    onMarkDefault={() => void markDefault(loan)}
+                    onLiquidate={() => void liquidate(loan)}
+                    connected={Boolean(wallet.account)}
+                  />
+                ))}
+              </div>
+            </>
+          ) : null}
+
+          {closedLoans.length > 0 ? (
+            <>
+              <p className="muted">History · {closedLoans.length}</p>
+              <div className="loan-grid">
+                {closedLoans.map((loan) => (
+                  <LoanCard
+                    key={loan.loanId}
+                    loan={loan}
+                    oracle={oracle.data ?? null}
+                    poolConfigured={poolConfigured}
+                    oracleStale={oracleStale}
+                    busy={payTx.busy || defaultTx.busy || liquidateTx.busy}
+                    onPay={() => {
+                      setPayTarget(loan);
+                      void pay(loan);
+                    }}
+                    onMarkDefault={() => void markDefault(loan)}
+                    onLiquidate={() => void liquidate(loan)}
+                    connected={Boolean(wallet.account)}
+                  />
+                ))}
+              </div>
+            </>
+          ) : null}
         </DataState>
       </Panel>
 
