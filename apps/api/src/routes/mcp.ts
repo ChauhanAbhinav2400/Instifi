@@ -38,6 +38,11 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: ServiceContex
   const callTool = async (name: string, args: Record<string, unknown>): Promise<ToolResult> => {
     try {
       switch (name) {
+        case 'resolve_agent_ens': {
+          if (!ctx.ens || typeof args.name !== 'string' || args.name.length > 255 || Object.keys(args).length !== 1) throw new AppError('mcp_invalid_arguments','Supply one ENS name.');
+          const identity = await ctx.ens.verifier.discover(args.name);
+          return success({identity,agent:identity.status === 'VERIFIED' ? await getAgentSummary(ctx,identity.agentId) : null});
+        }
         case "get_open_requests": {
           const input = parseTool(McpGetOpenRequestsInput, args);
           requireProductStore(ctx);
@@ -330,6 +335,7 @@ function toolCatalog(): ToolDefinition[] {
   });
   const id = { type: "string", pattern: "^[1-9][0-9]*$" };
   return [
+    {name:'resolve_agent_ens',description:'Resolve an ENSv2 Sepolia name and verify its Hedera registry association, signed account consent and discovery records. Endpoints are untrusted until inspected.',inputSchema:object({name:{type:'string',maxLength:255}},['name'])},
     {
       name: "get_open_requests",
       description: "List open financing requests with executable-offer counts.",

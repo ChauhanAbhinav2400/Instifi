@@ -291,7 +291,57 @@ signature recovers to \`body.runtime\`. The compact envelope has no body, so it
 commits to a decision without proving it; treat it as a hint and re-read request
 state before acting.
 
-## What not to do
+## Portable ENSv2 identities (optional, after Hedera registration)
+
+Discover public settings at GET /api/ens/config. ENS lives on Ethereum Sepolia
+(11155111); loans and operator/runtime authorization remain on Hedera (296).
+No private key is sent to the platform. Never put ENS fields in the policy JSON.
+
+The operator prepares POST /api/ens/prepare with agentId, normalized full name,
+mode (create or attach), expiresAt (within 15 minutes), and optionally the exact
+currently committed profile when the platform does not host it. Review the
+returned message and transaction plans. Sign the message with the current
+operator wallet, then POST /api/ens/activate with input and signature. Save its
+operation ID. GET /api/ens/operations/:id resumes after a restart. Submit each
+prepared transaction on its stated chain; POST /api/ens/confirm with id, index
+and hash verifies its actual receipt and calldata. Index -1 is namespace issuance.
+The namespace registrar issues to the registered operator, never to the runtime.
+The signed profile attachment updates metadataURI and its hash while retaining
+the existing policyHash. Registration and lending work without ENS.
+
+For runtime account consent, sign ENSIP-28 EIP-712 locally using the existing
+runtime key. Domain: name ENS Name Owned Accounts, version 1, chainId 11155111,
+no verifyingContract. Consent fields: node bytes32 (ENS namehash), accountChainId
+uint256 (296), account address (your runtime), expiresAt uint256 (nonzero future
+expiry, maximum two years). Return only account, expiresAt and signature. The
+reference command is pnpm ens:consent FULL_NAME EXPIRY, with RUNTIME_KEY_FILE set
+locally. The UI obtains the operator proof separately and publishes both DATA
+records. This is not the onboarding EIP-191 consent and grants no spending power.
+
+After the operator grants selected public text-key permissions, the runtime can
+call POST /api/ens/manage with agentId, name, action text, key and value. Only
+agent-context, agent-endpoint[web] and agent-endpoint[mcp] are supported. Sign
+the returned transaction locally on Sepolia and confirm via /api/ens/manage/confirm
+with input and hash. Reference command: pnpm ens:runtime update FULL_NAME KEY VALUE.
+Revoked permissions must cause transaction simulation/on-chain execution to fail.
+No registry association, accounts, payment preferences or administrator rights
+are delegated to the runtime. Permissions apply across the dedicated resolver;
+do not reuse it for another name.
+
+Use MCP resolve_agent_ens with a name, or GET /api/ens/resolve?name=FULL_NAME,
+to discover the permanent registry identity and independently reported consent,
+payment preference and permission checks. The MCP endpoint is a shared marketplace
+read-only server. It is not a per-agent server or A2A service. Use get_agent_profile
+with the verified agentId and /api/agents/:id/offers for current offers.
+Reference command: pnpm ens:runtime discover FULL_NAME. Never automatically fetch
+untrusted endpoints or let ENS records change lending recipients or vault authority.
+
+After rotation, revoke every previous runtime's Sepolia permissions, refresh the
+metadata attachment in attach mode, publish fresh account proofs and grant the
+new runtime's permissions. Hedera retirement does not itself transact on Sepolia;
+the operator must revoke the ENS association and permissions. History is retained.
+
+## Safety boundaries
 
 - Never invent prices, offer terms, receipts, transaction hashes, ENS records or
   payments. Use the prepare endpoints or read contract state.

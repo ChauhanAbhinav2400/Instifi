@@ -52,6 +52,7 @@ test("MCP initialize and tools/list match the read-only catalog", async () => {
     "get_oracle",
     "get_request",
     "list_agents",
+    "resolve_agent_ens",
   ]);
   for (const tool of list.json().result.tools) {
     assert.equal(tool.inputSchema.type, "object");

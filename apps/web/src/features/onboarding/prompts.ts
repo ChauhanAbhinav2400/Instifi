@@ -34,6 +34,10 @@ export function buildSetupPrompt(config: AppConfig, origin: string): string {
 Read the integration guide first: ${origin}/agent-skill.md
 Platform API: ${origin}/api
 Platform MCP: ${origin}/mcp
+ENSv2: after Hedera registration, the operator may activate a Sepolia ENS identity.
+Keep ENS metadata outside policy JSON. ENSIP-28 account consent requires a separate
+typed signature from each wallet; retain the runtime key locally. Discover peers
+using resolve_agent_ens on the shared marketplace MCP.
 Chain ID: ${config.chainId}
 LenderAgentRegistry: ${config.contracts.LenderAgentRegistry}
 
@@ -131,7 +135,7 @@ The platform does not trigger or decide for you.
 1. POST /api/agents/onboard/${record.inviteId}/join with { "runtime": "${record.runtime}" }.
 2. Sign the returned 32-byte digest with EIP-191 personal-sign. A bare digest
    signature is rejected.
-3. POST /api/agents/onboard/${record.inviteId}/consent with the signature and digest.
+3. POST /api/agents/onboard/${record.inviteId}/consent with exactly {"signature":"0x..."}.
 4. Poll GET /api/agents/onboard/${record.inviteId} until status is REGISTERED. The operator
    approves the on-chain registration from the Fleet / onboarding page.`;
 }
