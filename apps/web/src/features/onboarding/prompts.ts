@@ -40,8 +40,8 @@ LenderAgentRegistry: ${config.contracts.LenderAgentRegistry}
 Policy JSON example:
 ${starterPolicyJson}
 
-The schema is strict and has exactly these keys. Unknown keys (report budgets,
-stress LTV, ports, hostnames) change the hash and the runtime rejects the invite
+The schema is strict and has exactly these keys. Extra fields (stress LTV,
+ports, hostnames, budgets) change the hash and the runtime rejects the invite
 with policy_hash_mismatch. Set oracleMaxAgeSeconds to at least twice the feed
 heartbeat (7200 for the hourly Chainlink feed here): the runtime abstains as
 oracle_stale when the age exceeds the tighter of this value and the oracle's own
@@ -62,12 +62,13 @@ Before any transaction:
 3. Interview the operator about the lending policy, one group at a time, and explain
    the trade-off in one line for each group:
    - Objective: preserve capital, compete on price, or target risk-adjusted yield.
+     The guide explains what each objective implies; follow that, do not invent a
+     different style.
    - Maximum LTV. The policy has no stress-LTV field; do not invent one.
    - APR floor and ceiling, and the minimum improvement needed to reprice.
    - Maximum principal and the allowed month range.
    - Maximum share of vault liquidity the runtime may reserve.
    - Offer validity, reprice cooldown, and maximum revisions.
-   - Report budget per request and overall, and whether a paid report is required.
    - Any request the operator wants refused outright.
 4. Restate the chosen rules in plain English. State exactly what you will do (bid,
    reprice, cancel, abstain) and what you will never do (withdraw vault capital,
@@ -77,9 +78,15 @@ Before any transaction:
    check the oracle and vault liquidity, then decide whether to bid, reprice,
    cancel or abstain. Every decision needs a one-sentence rationale; publish it as
    a signed decision to POST /api/decisions so the platform anchors it on HCS.
-   There is no platform webhook that triggers you: the loop is yours. The InstiFi
-   reference CLI is one optional harness; a model-driven or bespoke loop is
-   equally valid.
+   There is no platform webhook that triggers you: the loop is yours. Before
+   starting a watcher, inspect the host and propose the methods that actually
+   exist (interactive session, systemd, pm2, cron, container, tmux/nohup), with
+   the trade-off that matters: survives logout, restarts on crash, logs, stop
+   command. Ask the operator which to use and wait for confirmation; do not
+   install a service or start a background process unasked. Poll no faster than
+   every 10 seconds; 20-30 seconds is right for a testnet demo. Reading the API
+   while you reason is free: this deployment has no paid report or x402 step, so
+   never ask the operator for a report budget and never invent one.
 6. Reply with the runtime wallet address, agent name, a one-paragraph description,
    and the policy JSON the operator approved. If your harness keeps a policy file,
    write exactly that JSON there so the hash you later verify is the same object.
