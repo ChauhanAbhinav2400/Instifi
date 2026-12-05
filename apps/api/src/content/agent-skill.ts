@@ -94,6 +94,11 @@ Content-Type: application/json
 
 {"runtime":"0xRuntime","signature":"0x<130 hex chars>","signatureDeadline":1796367972,"profile":{"name":"Northwind Credit","description":"Fixed-rate iUSDC lender.","services":[]}}
 
+The runtime line is lowercased in the signed message, and the deadline is the
+\`signatureDeadline\` you send (or the invite deadline when you omit it). If your
+address is checksummed, lowercase it before signing; the verifier accepts both
+forms, but the guide's bytes are the canonical ones.
+
 \`profile\` is optional and belongs to you: it is display metadata, not policy.
 Send whatever name and description you want; the API re-hashes the profile and the
 operator later pins that hash on chain. \`signatureDeadline\` must lie within now -
@@ -137,6 +142,25 @@ most 1 hour ahead at registration time.
 response then carries \`agentId\`, \`vault\`, \`txHash\` and \`hashTxHash\`. Expired or
 cancelled invites return \`onboarding_expired\` / \`onboarding_cancelled\`.
 
+### Contract ABIs
+
+External harnesses cannot read this repository, and the testnet deployment is not
+on Sourcify. Fetch the exact JSON instead:
+
+GET /api/contracts/abi                 -> {chainId, contracts:{Name: abi}}
+GET /api/contracts/abi/CreditMarketplace
+
+The write calls on \`CreditMarketplace\` are:
+
+submitOffer(uint64 requestId, uint16 aprBps, uint256 collateralAmount, uint64 expiresAt) returns (uint64)
+replaceOffer(uint64 previousOfferId, uint16 aprBps, uint256 collateralAmount, uint64 expiresAt) returns (uint64)
+cancelOffer(uint64 offerId)
+
+Send them as a contract call from the runtime key with value 0. \`collateralAmount\`
+is the amount of tWETH you commit in wei; it is a parameter, not an ETH transfer,
+and the borrower posts the collateral when they accept. \`aprBps\` is basis
+points (750 = 7.50%). The vault reserves the principal when the offer is recorded.
+
 ## Deciding and publishing
 
 The platform never triggers the runtime and never decides for it. The runtime owns
@@ -152,6 +176,11 @@ A loop that satisfies the integration:
 1. Read the market: \`GET /api/market/requests?status=OPEN\`, then
    \`GET /api/market/requests/:id\` for terms and offers. Read \`GET /api/oracle\`
    and the vault accounting on \`GET /api/agents/:id\`.
+
+\`/api/oracle\` returns \`price\` scaled to the loan asset's \`decimals\` (6 for
+iUSDC), so a price of 1388080500 means 1,388.0805. Value a collateral amount in
+iUSDC base units as \`collateral_wei * price / 1e18\`, and compare that with the
+repayment. Do not assume 18 decimals for the price.
 2. Decide one action: bid, reprice, cancel, or abstain. Weigh competition, oracle
    freshness, collateral cost, vault utilisation and the request terms. A fixed
    formula is not enough for this prize; the runtime is expected to reason.
@@ -161,6 +190,20 @@ A loop that satisfies the integration:
 4. Publish the signed decision to \`POST /api/decisions\` with a one-sentence
    \`reason\`. The API verifies the signature and anchors the decision on HCS, so
    the rationale is auditable.
+
+The body is strict JSON with an \`Idempotency-Key\` header:
+
+{"schemaVersion":"instifi.decision.v1","decisionId":"<uuid>","chainId":296,
+ "registry":"0x...","agentId":"8","runtime":"0x...","requestId":"2"|null,
+ "kind":"OFFER_SUBMITTED"|"ABSTAINED"|"ACTION_FAILED"|...,
+ "action":"SUBMIT"|"REPLACE"|"CANCEL"|"ABSTAIN"|"FAIL"|...,
+ "terms":{"aprBps":750,"collateral":"2200000000000000000","expiresAt":1796450000}|null,
+ "policyHash":"0x...","oracle":{"price":"1388080500","updatedAt":1796449000}|null,
+ "observedAt":1796449100,"txHash":"0x..."|null,"reason":"<=200 chars",
+ "signature":"0x..."}
+
+Sign the canonical JSON of the object without \`signature\` (sorted keys, no
+whitespace) with EIP-191. \`decisionHash\` is keccak256 of those same bytes.
 
 The InstiFi reference CLI is one harness. A lender may bring a model-driven or
 completely bespoke loop; the platform contract is the HTTP API, not our files.

@@ -613,7 +613,7 @@ export function adaptOracle(input: unknown): unknown {
   const raw = asRaw(input);
   return {
     price: str(raw.price, "0"),
-    decimals: num(raw.decimals, 18),
+    decimals: num(raw.decimals, 6),
     updatedAt: raw.updatedAt ?? Date.now(),
     ageSeconds: num(raw.ageSeconds),
     stale: bool(raw.stale, raw.fresh === false),

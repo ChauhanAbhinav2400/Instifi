@@ -197,6 +197,13 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
           setError("Registration confirmed but the registry returned no agent id.");
           return;
         }
+        // Persist the hash before pinning. A skipped second prompt then leaves a
+        // recoverable invite instead of an agent with zero hashes.
+        await api.post(`/api/agents/onboard/${record.inviteId}/registration-tx`, {
+          txHash: registrationHash,
+          agentId: agentId.toString(),
+          vault,
+        });
       } else {
         registrationHash = (record.registration?.txHash ?? "0x") as Hex;
         if (!/^0x[0-9a-fA-F]{64}$/.test(registrationHash)) {
