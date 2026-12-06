@@ -10,7 +10,7 @@ import { decisionView, readOracle, requireProductStore, type ServiceContext } fr
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
 import { CONTRACT_ABIS } from "../content/contracts.ts";
-import { LOCAL_NATIVE_AMOUNT } from "../faucet.ts";
+import { LOCAL_NATIVE_AMOUNT, collateralDeliveredBy } from "../faucet.ts";
 import { dedupeHcsMessages, hcsMessageView } from "../hcs/view.ts";
 import { LEADERBOARD_CAPS, LEADERBOARD_WEIGHTS, scoreLeaderboard } from "../leaderboard.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
@@ -362,16 +362,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       throw new AppError("faucet_not_configured", "The faucet is not configured for this network.");
     }
 
-    const existing = await store.getFaucetClaim(body.address);
     const cooldown = 600;
-    if (existing && existing.cooldownEndsAt > now()) {
-      idempotency.abandon("faucet", body.address, key);
-      throw new AppError("faucet_cooldown", "This address claimed tokens within the cooldown window.", {
-        retryAfterSeconds: existing.cooldownEndsAt - now(),
-        cooldownEndsAt: existing.cooldownEndsAt,
-      });
-    }
-
     if (!faucet.available) {
       idempotency.abandon("faucet", body.address, key);
       throw new AppError(
@@ -380,10 +371,49 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       );
     }
 
+    // Take the cooldown window atomically before any funds move. Reading the
+    // claim, funding (slow) and only then inserting let concurrent claims with
+    // different idempotency keys all pass the check and all pay out.
+    const startedAt = now();
+    const reservation = await store.reserveFaucetClaim({
+      address: body.address,
+      chainId: config.chainId,
+      claimedAt: startedAt,
+      tokenAddress: config.loanAsset.address,
+      amountAtomic: faucet.amounts.loan,
+      transactionId: "",
+      collateralTransactionId: "" as `0x${string}`,
+      cooldownEndsAt: startedAt + cooldown,
+    });
+    if (reservation.kind === "cooldown") {
+      idempotency.abandon("faucet", body.address, key);
+      const existing = reservation.existing;
+      throw new AppError("faucet_cooldown", "This address claimed tokens within the cooldown window.", {
+        retryAfterSeconds: Math.max(1, existing.cooldownEndsAt - now()),
+        cooldownEndsAt: existing.cooldownEndsAt,
+      });
+    }
+
     let transfer;
     try {
-      transfer = await faucet.fund(body.address);
+      // Resuming a PARTIAL claim (e.g. after associating the token) only
+      // delivers what is still missing; the collateral is never minted twice.
+      transfer = await faucet.fund(body.address, {
+        collateralTransactionId: reservation.collateralTransactionId,
+      });
     } catch (error) {
+      // Undo the reservation, unless collateral is already on chain: then the
+      // claim stays PARTIAL so the cooldown applies to anything but a retry of
+      // the missing loan transfer.
+      await store
+        .releaseFaucetClaim({
+          address: body.address,
+          chainId: config.chainId,
+          claimedAt: reservation.claimedAt,
+          collateralTransactionId:
+            collateralDeliveredBy(error) ?? reservation.collateralTransactionId,
+        })
+        .catch(() => undefined);
       idempotency.abandon("faucet", body.address, key);
       if (error instanceof AppError) throw error;
       throw new AppError("faucet_failed", (error as Error)?.message?.slice(0, 280) ?? "Faucet failed.");
@@ -392,14 +422,14 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     const claim = {
       address: body.address,
       chainId: config.chainId,
-      claimedAt: now(),
+      claimedAt: reservation.claimedAt,
       tokenAddress: config.loanAsset.address,
       amountAtomic: faucet.amounts.loan,
       transactionId: transfer.loanTransactionId,
       collateralTransactionId: transfer.collateralTransactionId,
       cooldownEndsAt: now() + cooldown,
     };
-    await store.insertFaucetClaim(claim);
+    await store.completeFaucetClaim(claim);
     await store.putAudit("faucet", "claim", body.address.toLowerCase(), {
       address: body.address,
       chainId: config.chainId,

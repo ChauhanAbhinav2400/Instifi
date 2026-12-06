@@ -670,3 +670,138 @@ test("an offer whose final installment exceeds the borrower maximum is refused",
   assert.equal(offer.json().error?.code, "borrower_limits_exceeded", offer.body);
   await api.close();
 });
+
+test("concurrent faucet claims with different idempotency keys pay out once", async () => {
+  const clock = { t: CLOCK };
+  let funded = 0;
+  const faucet: Faucet = {
+    kind: "test",
+    available: true,
+    reason: null,
+    amounts: { loan: "10000000000", collateral: "10000000000000000000" },
+    async association() {
+      return true;
+    },
+    async fund(): Promise<FaucetTransfer> {
+      funded += 1;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { loanTransactionId: `loan-${funded}`, collateralTransactionId: `0x${"1".repeat(64)}` };
+    },
+  };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    faucet,
+    now: () => clock.t,
+  });
+  const claims = await Promise.all(
+    Array.from({ length: 4 }, (_, index) =>
+      api.app.inject({
+        method: "POST",
+        url: "/api/faucet",
+        headers: { "content-type": "application/json", "idempotency-key": `faucet-race-${index}` },
+        payload: { address: ADDR(0xd4) },
+      }),
+    ),
+  );
+  assert.equal(funded, 1);
+  assert.deepEqual(
+    claims.map((claim) => claim.statusCode).sort(),
+    [200, 429, 429, 429],
+  );
+  await api.close();
+});
+
+test("a faucet claim that minted collateral but not the loan keeps its cooldown and never re-mints", async () => {
+  const { withCollateralDelivered } = await import("../apps/api/src/faucet.ts");
+  const clock = { t: CLOCK };
+  const collateral = `0x${"2".repeat(64)}` as `0x${string}`;
+  const calls: Array<string | null> = [];
+  let associated = false;
+  const faucet: Faucet = {
+    kind: "hedera",
+    available: true,
+    reason: null,
+    amounts: { loan: "10000000000", collateral: "10000000000000000000" },
+    async association() {
+      return associated;
+    },
+    async fund(_address, options): Promise<FaucetTransfer> {
+      calls.push(options?.collateralTransactionId ?? null);
+      const minted = options?.collateralTransactionId ?? collateral;
+      if (!associated) {
+        throw withCollateralDelivered(new AppError("needs_association", "Associate iUSDC first."), minted);
+      }
+      return { loanTransactionId: "0.0.5@1.2", collateralTransactionId: minted };
+    },
+  };
+  const store = seededStore({});
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain: new FakeChain(() => clock.t),
+    faucet,
+    now: () => clock.t,
+  });
+  const claim = (key: string) =>
+    api.app.inject({
+      method: "POST",
+      url: "/api/faucet",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      payload: { address: ADDR(0xd5) },
+    });
+
+  assert.equal((await claim("faucet-partial-1")).json().error.code, "needs_association");
+  assert.equal((await store.getFaucetClaim(ADDR(0xd5)))?.status, "PARTIAL");
+  // Still unassociated: the retry does not mint collateral again.
+  assert.equal((await claim("faucet-partial-2")).json().error.code, "needs_association");
+  associated = true;
+  const ok = await claim("faucet-partial-3");
+  assert.equal(ok.statusCode, 200);
+  assert.equal(ok.json().collateralAsset.transactionId, collateral);
+  assert.deepEqual(calls, [null, collateral, collateral]);
+  // Fully delivered: the cooldown now applies.
+  assert.equal((await claim("faucet-partial-4")).statusCode, 429);
+  assert.equal(calls.length, 3);
+  await api.close();
+});
+
+test("a faucet failure that delivered nothing releases the cooldown", async () => {
+  const clock = { t: CLOCK };
+  let fail = true;
+  const faucet: Faucet = {
+    kind: "test",
+    available: true,
+    reason: null,
+    amounts: { loan: "10000000000", collateral: "10000000000000000000" },
+    async association() {
+      return true;
+    },
+    async fund(): Promise<FaucetTransfer> {
+      if (fail) throw new Error("rpc down");
+      return { loanTransactionId: "loan-ok", collateralTransactionId: `0x${"3".repeat(64)}` };
+    },
+  };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    faucet,
+    now: () => clock.t,
+  });
+  const claim = (key: string) =>
+    api.app.inject({
+      method: "POST",
+      url: "/api/faucet",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      payload: { address: ADDR(0xd6) },
+    });
+  assert.equal((await claim("faucet-down-1")).json().error.code, "faucet_failed");
+  fail = false;
+  assert.equal((await claim("faucet-down-2")).statusCode, 200);
+  await api.close();
+});

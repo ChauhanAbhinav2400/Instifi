@@ -44,7 +44,32 @@ export interface Faucet {
   readonly amounts: FaucetAmounts;
   /** `true`/`false` when the association state is known, `null` when it cannot be read. */
   association(address: Address): Promise<boolean | null>;
-  fund(address: Address): Promise<FaucetTransfer>;
+  /**
+   * Deliver both assets. `collateralTransactionId` means an earlier attempt
+   * already delivered the collateral: skip minting it again and return it.
+   */
+  fund(address: Address, options?: FundOptions): Promise<FaucetTransfer>;
+}
+
+export interface FundOptions {
+  collateralTransactionId?: Hex | null;
+}
+
+const COLLATERAL_DELIVERED = Symbol("faucet.collateralDelivered");
+
+/** Tag an error thrown after the collateral was already minted on chain. */
+export function withCollateralDelivered<T>(error: T, collateralTransactionId: Hex): T {
+  if (error !== null && typeof error === "object") {
+    (error as Record<symbol, unknown>)[COLLATERAL_DELIVERED] = collateralTransactionId;
+  }
+  return error;
+}
+
+/** The collateral hash a failed `fund` already delivered, if any. */
+export function collateralDeliveredBy(error: unknown): Hex | null {
+  if (error === null || typeof error !== "object") return null;
+  const value = (error as Record<symbol, unknown>)[COLLATERAL_DELIVERED];
+  return typeof value === "string" ? (value as Hex) : null;
 }
 
 /** 10,000 iUSDC and 10 tWETH: enough to borrow, post collateral and repay once. */
@@ -116,7 +141,7 @@ class HederaFaucet implements Faucet {
     }
   }
 
-  async fund(address: Address): Promise<FaucetTransfer> {
+  async fund(address: Address, options?: FundOptions): Promise<FaucetTransfer> {
     // A just-funded wallet exists on chain before the mirror indexes it.
     const accountId = (await this.resolveAccount(address)) ?? (await this.recheckAccount(address));
     if (!accountId) {
@@ -132,8 +157,10 @@ class HederaFaucet implements Faucet {
     await this.topUpTreasury().catch(() => undefined);
 
     // Mint the collateral first: it cannot drain the treasury, so a failure here
-    // leaves nothing behind except a retryable claim.
-    const collateralTransactionId = await this.mintCollateral(address);
+    // leaves nothing behind except a retryable claim. A retry after a failed
+    // loan transfer reuses the earlier mint instead of minting again.
+    const collateralTransactionId =
+      options?.collateralTransactionId ?? (await this.mintCollateral(address));
 
     // The transfer itself decides whether the account is associated. The mirror
     // node lags behind a fresh association, so asking it first would reject a
@@ -142,8 +169,10 @@ class HederaFaucet implements Faucet {
       const loanTransactionId = await this.transferLoan(accountId);
       return { loanTransactionId, collateralTransactionId };
     } catch (error) {
+      // The collateral is already on chain: the route must keep the claim so
+      // the cooldown applies and a retry does not mint it again.
       if (error instanceof AppError && error.code === "needs_association") {
-        throw new AppError(
+        throw withCollateralDelivered(new AppError(
           "needs_association",
           `Associate ${this.config.loanAsset.symbol} with this account before claiming.`,
           {
@@ -152,9 +181,9 @@ class HederaFaucet implements Faucet {
             tokenAddress: this.config.loanAsset.address,
             symbol: this.config.loanAsset.symbol,
           },
-        );
+        ), collateralTransactionId);
       }
-      throw error;
+      throw withCollateralDelivered(error, collateralTransactionId);
     }
   }
 
@@ -280,9 +309,11 @@ class LocalFaucet implements Faucet {
     return true;
   }
 
-  async fund(address: Address): Promise<FaucetTransfer> {
+  async fund(address: Address, options?: FundOptions): Promise<FaucetTransfer> {
     const loan = await this.mint(this.config.loanAsset.address, address, LOAN_AMOUNT);
-    const collateral = await this.mint(this.config.collateralAsset.address, address, COLLATERAL_AMOUNT);
+    const collateral =
+      options?.collateralTransactionId ??
+      (await this.mint(this.config.collateralAsset.address, address, COLLATERAL_AMOUNT));
     const native = await this.sendNative(address);
     return {
       loanTransactionId: loan,
@@ -368,11 +399,11 @@ class TestFaucet implements Faucet {
     return true;
   }
 
-  async fund(address: Address): Promise<FaucetTransfer> {
+  async fund(address: Address, options?: FundOptions): Promise<FaucetTransfer> {
     this.claims += 1;
     return {
       loanTransactionId: `test-loan-${address.slice(2, 10)}-${this.claims}`,
-      collateralTransactionId: `0x${"0".repeat(64)}` as Hex,
+      collateralTransactionId: options?.collateralTransactionId ?? (`0x${"0".repeat(64)}` as Hex),
     };
   }
 }

@@ -497,3 +497,58 @@ test("audit records upsert and list", { skip: !DATABASE_URL }, async () => {
   const empty = await db().listAudit("missing", "invite");
   assert.equal(empty.length, 0);
 });
+test("faucet reservations are atomic, partial claims resume, failures release", { skip: !DATABASE_URL }, async () => {
+  const base: FaucetClaim = {
+    address: address("41"),
+    chainId: CHAIN_ID,
+    claimedAt: NOW,
+    tokenAddress: address("30"),
+    amountAtomic: "10000000000",
+    transactionId: "",
+    collateralTransactionId: "" as Hex,
+    cooldownEndsAt: NOW + 600,
+  };
+
+  // Concurrent claims for one address: exactly one takes the window.
+  const outcomes = await Promise.all(
+    Array.from({ length: 5 }, () => db().reserveFaucetClaim({ ...base })),
+  );
+  assert.equal(outcomes.filter((outcome) => outcome.kind === "reserved").length, 1);
+
+  // A failure that delivered nothing gives the window back.
+  await db().releaseFaucetClaim({ ...base, collateralTransactionId: null });
+  assert.equal(await db().getFaucetClaim(base.address), null);
+
+  // A failure after the collateral mint keeps the window as PARTIAL ...
+  const again = await db().reserveFaucetClaim({ ...base });
+  assert.equal(again.kind, "reserved");
+  await db().releaseFaucetClaim({ ...base, collateralTransactionId: hash("42") });
+  const partial = await db().getFaucetClaim(base.address);
+  assert.equal(partial?.status, "PARTIAL");
+  assert.equal(partial?.collateralTransactionId, hash("42"));
+
+  // ... which a retry resumes (once) with the delivered collateral id.
+  const [resumed, blocked] = await Promise.all([
+    db().reserveFaucetClaim({ ...base, claimedAt: NOW + 5 }),
+    db().reserveFaucetClaim({ ...base, claimedAt: NOW + 5 }),
+  ]);
+  const kinds = [resumed.kind, blocked.kind].sort();
+  assert.deepEqual(kinds, ["cooldown", "reserved"]);
+  const winner = resumed.kind === "reserved" ? resumed : blocked;
+  assert.ok(winner.kind === "reserved");
+  assert.equal(winner.claimedAt, NOW);
+  assert.equal(winner.collateralTransactionId, hash("42"));
+
+  await db().completeFaucetClaim({
+    ...base,
+    transactionId: "faucet-loan",
+    collateralTransactionId: hash("42"),
+    cooldownEndsAt: NOW + 605,
+  });
+  const sent = await db().getFaucetClaim(base.address);
+  assert.equal(sent?.status, "SENT");
+  assert.equal(sent?.transactionId, "faucet-loan");
+  const cooldown = await db().reserveFaucetClaim({ ...base, claimedAt: NOW + 10 });
+  assert.equal(cooldown.kind, "cooldown");
+  assert.ok((await db().listFaucetClaims()).some((claim) => claim.address === base.address));
+});
