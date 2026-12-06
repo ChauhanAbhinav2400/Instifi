@@ -54,14 +54,18 @@ export function evaluate(
   if (facts.request.status !== "OPEN") return abstain("request_closed");
   const ownOffer = effectiveLiveOffer(facts);
   // A RESERVED offer past expiresAt still holds its vault reservation, and the
-  // marketplace rejects a new submit until that offer is released.
-  const reservedOffer = findOwnOffer(facts);
-  if (reservedOffer && reservedOffer.expiresAt <= facts.chainTime) {
-    return { kind: "CANCEL", action: "CANCEL", offerId: reservedOffer.offerId, reason: "offer_expired" };
+  // marketplace rejects a new submit until that offer is released. Every own
+  // reservation is checked, not just the first: one decision cancels one
+  // offer, and the next tick picks up any other expired one.
+  const ownReserved = ownReservedOffers(facts);
+  const expiredOffer = ownReserved.find((offer) => offer.expiresAt <= facts.chainTime);
+  if (expiredOffer) {
+    return { kind: "CANCEL", action: "CANCEL", offerId: expiredOffer.offerId, reason: "offer_expired" };
   }
   if (facts.request.expiresAt <= facts.chainTime) {
-    return reservedOffer
-      ? { kind: "CANCEL", action: "CANCEL", offerId: reservedOffer.offerId, reason: "request_expired" }
+    const toCancel = ownOffer ?? ownReserved[0] ?? null;
+    return toCancel
+      ? { kind: "CANCEL", action: "CANCEL", offerId: toCancel.offerId, reason: "request_expired" }
       : abstain("request_expired");
   }
   if (facts.expectedAssets?.loanToken && facts.request.loanToken &&
@@ -171,18 +175,20 @@ function proposeApr(policy: Policy, durationMonths: number, utilization: number,
 }
 
 function effectiveLiveOffer(facts: EvaluationFacts): OfferView | null {
-  const candidate = facts.liveOffer ?? findOwnOffer(facts);
-  if (!candidate || candidate.status !== "RESERVED") return null;
-  return candidate.expiresAt <= facts.chainTime ? null : candidate;
+  return ownReservedOffers(facts).find((offer) => offer.expiresAt > facts.chainTime) ?? null;
 }
 
-function findOwnOffer(facts: EvaluationFacts): OfferView | null {
-  return facts.offers.find((offer) => {
+/** Own RESERVED offers, with the chain-reported live offer first when given. */
+function ownReservedOffers(facts: EvaluationFacts): OfferView[] {
+  const own = facts.offers.filter((offer) => {
     if (offer.status !== "RESERVED") return false;
     if (facts.agent?.agentId && offer.agentId) return offer.agentId === facts.agent.agentId;
     if (facts.runtime && offer.agentAddress) return offer.agentAddress.toLowerCase() === facts.runtime.toLowerCase();
     return false;
-  }) ?? null;
+  });
+  const live = facts.liveOffer;
+  if (!live || live.status !== "RESERVED") return own;
+  return [live, ...own.filter((offer) => offer.offerId !== live.offerId)];
 }
 
 function bestCompetitorApr(offers: OfferView[], ownAgentId: string | undefined): number | null {
