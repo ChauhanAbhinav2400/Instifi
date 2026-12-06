@@ -507,6 +507,42 @@ cd contracts
 forge test
 ```
 
+**Browser end-to-end tests**
+
+`pnpm e2e` runs the Playwright specs in `tests/e2e/` through the real console.
+Its global setup starts a throwaway stack that does not touch your own ports,
+database or `deployments/local.json`: anvil on 8546, PostgreSQL 16 in Docker on
+5435, the API on 4300, Vite on 5300, a fresh `deploy.ts --fresh` into
+`tests/e2e/.run/deployments`, and a reference runtime workspace. Foundry runs from
+the `ghcr.io/foundry-rs/foundry` image when `forge`/`anvil` are not installed.
+An injected EIP-1193 test wallet signs for the operator (anvil #4), borrower
+(#3) and keeper (#2). The teardown stops only what the run started.
+
+```sh
+pnpm e2e                                  # full local suite
+E2E_KEEP_STACK=1 pnpm e2e 02-             # keep the stack after a run
+E2E_REUSE_STACK=1 E2E_KEEP_STACK=1 pnpm e2e 05-   # iterate on one spec
+```
+
+Ports are overridable with `E2E_ANVIL_PORT`, `E2E_PG_PORT`, `E2E_API_PORT` and
+`E2E_WEB_PORT`; `PW_CHROMIUM` points at a Chromium binary (empty uses
+Playwright's own). Logs land in `tests/e2e/.run/logs`.
+
+Private-key mode runs the same specs against a deployed console, for example
+Hedera Testnet. Nothing is started; keys are read from the environment, sign in
+node, and are never logged or sent to the page:
+
+```sh
+E2E_MODE=key \
+E2E_BASE_URL=https://your-console.example \
+E2E_RPC_URL=https://testnet.hashio.io/api \
+E2E_BORROWER_KEY=0x... E2E_OPERATOR_KEY=0x... \
+pnpm e2e
+```
+
+Specs that need the local reference runtime, time travel or the mock oracle
+skip themselves in this mode; specs whose role key is missing skip too.
+
 ---
 
 ## 🌍 Current Deployment

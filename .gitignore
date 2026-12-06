@@ -19,3 +19,4 @@ deployments/local.progress.json
 contracts/lib/
 contracts/out/
 contracts/cache/
+tests/e2e/.run/
