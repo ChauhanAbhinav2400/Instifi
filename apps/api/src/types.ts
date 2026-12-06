@@ -173,6 +173,8 @@ export interface LoanRecord {
   recoveredInterest: string | null;
   liquidatedAt: number | null;
   liquidationTxHash: Hex | null;
+  /** Hash of the acceptOffer transaction that created the loan, once indexed. */
+  createdTxHash?: Hex | null;
   schedule: InstallmentRecord[];
   payments: PaymentRecord[];
 }

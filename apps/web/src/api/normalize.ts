@@ -409,7 +409,8 @@ export function adaptLoan(input: unknown): unknown {
     }),
     recovery: raw.recovery !== null && raw.recovery !== undefined ? big(raw.recovery) : undefined,
     badDebt: raw.badDebt !== null && raw.badDebt !== undefined ? big(raw.badDebt) : undefined,
-    txHash: hash(raw.txHash),
+    // Unknown until the creating transaction is indexed; never invent a zero hash.
+    txHash: hash(raw.txHash, "") === ZERO_HASH ? "" : hash(raw.txHash, ""),
   };
 }
 

@@ -513,6 +513,7 @@ export function loanViewOf(ctx: ServiceContext, record: LoanRecord): LoanView {
     chainId: record.chainId,
     borrower: record.borrower,
     vault: record.vault,
+    txHash: record.createdTxHash ?? null,
     loanToken: record.loanToken,
     collateralToken: record.collateralToken,
     principal: record.principal,

@@ -109,6 +109,13 @@ export function formatDateTime(value: Timestamp | null | undefined): string {
   }).format(new Date(ms));
 }
 
+/** Date only, e.g. "Jan 5, 2027". For dense tables where the time adds noise. */
+export function formatDate(value: Timestamp | null | undefined): string {
+  const ms = parseTime(value);
+  if (ms === null) return "—";
+  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(new Date(ms));
+}
+
 export function formatRelative(value: Timestamp | null | undefined, now = Date.now()): string {
   const ms = parseTime(value);
   if (ms === null) return "—";

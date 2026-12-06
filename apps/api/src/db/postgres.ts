@@ -562,6 +562,16 @@ export class PostgresStore implements Store {
         row.updatedBlock,
       ],
     );
+    // A loan hydrated from chain state first carries the zero placeholder hash.
+    // Fill in the real creation hash when its event is indexed, without letting
+    // an older event overwrite the payment fields guarded above.
+    await this.execute(
+      `UPDATE loans SET created_tx_hash = $3, updated_at = now()
+        WHERE chain_id = $1 AND loan_id = $2
+          AND created_tx_hash = '0x0000000000000000000000000000000000000000000000000000000000000000'
+          AND $3 <> '0x0000000000000000000000000000000000000000000000000000000000000000'`,
+      [row.chainId, row.loanId, row.createdTxHash],
+    );
   }
 
   async setLoanStatus(row: {

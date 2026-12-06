@@ -158,7 +158,12 @@ export class MemoryStore implements ApiStore {
   }
 
   async upsertLoan(record: LoanRecord): Promise<void> {
-    this.loans.set(key(record.chainId, record.loanId), { ...record });
+    const id = key(record.chainId, record.loanId);
+    const previous = this.loans.get(id);
+    this.loans.set(id, {
+      ...record,
+      createdTxHash: record.createdTxHash ?? previous?.createdTxHash ?? null,
+    });
   }
 
   async getLoan(loanId: string): Promise<LoanRecord | null> {
@@ -299,6 +304,11 @@ const lower = (value: unknown): string => text(value).toLowerCase();
 const lowerOrNull = (value: unknown): string | null =>
   value === null || value === undefined ? null : text(value).toLowerCase();
 const hexOrZero = (value: unknown): string => lower(value) || ZERO_HASH;
+/** A stored hash, or null for the all-zero placeholder written before a hash is known. */
+const realHash = (value: unknown): Hex | null => {
+  const hash = lower(value);
+  return hash && hash !== ZERO_HASH ? (hash as Hex) : null;
+};
 const addressOrZero = (value: unknown): string => lower(value) || ZERO_ADDRESS;
 
 const epoch = (value: unknown): number => {
@@ -477,6 +487,7 @@ function loanRecord(row: Record<string, unknown>, schedule: InstallmentRecord[],
     recoveredInterest: ntext(row.recovered_interest),
     liquidatedAt: ninteger(row.liquidated_at),
     liquidationTxHash: ntext(row.liquidation_tx_hash) as Hex | null,
+    createdTxHash: realHash(row.created_tx_hash),
     schedule,
     payments,
   };
@@ -1056,6 +1067,8 @@ export class PostgresStore implements ApiStore {
            recovered_principal = excluded.recovered_principal,
            recovered_interest = excluded.recovered_interest,
            liquidation_tx_hash = excluded.liquidation_tx_hash,
+           created_tx_hash = CASE WHEN excluded.created_tx_hash <> '0x0000000000000000000000000000000000000000000000000000000000000000'
+                                  THEN excluded.created_tx_hash ELSE loans.created_tx_hash END,
            updated_at = now()`,
         [
           record.chainId,
@@ -1081,7 +1094,7 @@ export class PostgresStore implements ApiStore {
           record.startedAt,
           record.nextDue,
           record.liquidatedAt,
-          hexOrZero(null),
+          hexOrZero(record.createdTxHash ?? null),
           addressOrZero(record.loanToken),
           addressOrZero(record.collateralToken),
           record.finalInstallment || record.installment,
