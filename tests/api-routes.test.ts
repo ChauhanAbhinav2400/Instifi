@@ -436,3 +436,15 @@ test("duplicate reserved rows reconcile against the chain before listing", async
   assert.equal(reserved[0].offerId, "18");
   await api.close();
 });
+
+test("the leaderboard route ranks every registered agent", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/leaderboard" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.version, "instifi.leaderboard.v1");
+  assert.equal(body.entries.length, 1);
+  assert.equal(body.entries[0].agentId, "7");
+  assert.equal(typeof body.weights.actions, "number");
+  await api.close();
+});

@@ -12,6 +12,7 @@ import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
 import { CONTRACT_ABIS } from "../content/contracts.ts";
 import { LOCAL_NATIVE_AMOUNT } from "../faucet.ts";
 import { dedupeHcsMessages, hcsMessageView } from "../hcs/view.ts";
+import { LEADERBOARD_CAPS, LEADERBOARD_WEIGHTS, scoreLeaderboard } from "../leaderboard.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
@@ -608,6 +609,32 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       throw error;
     }
   }, RATE(60));
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/leaderboard                                             */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/leaderboard", async (_request, reply) => {
+    requireProductStore(ctx);
+    const [agents, decisions, offers] = await Promise.all([
+      store.listAgents(),
+      store.listDecisions(),
+      store.listOffers(),
+    ]);
+    const result = scoreLeaderboard({
+      agents,
+      decisions,
+      offers,
+      hcsConfigured: Boolean(config.topics?.decisions),
+      now: now(),
+    });
+    reply.header("cache-control", "public, max-age=15");
+    return {
+      ...result,
+      weights: LEADERBOARD_WEIGHTS,
+      caps: LEADERBOARD_CAPS,
+      asOf: now(),
+    };
+  });
 
   /* ---------------------------------------------------------------- */
   /* GET /api/decisions                                               */

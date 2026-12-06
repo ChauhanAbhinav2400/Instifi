@@ -23,6 +23,7 @@ const AgentDetailPage = lazy(() => import("./features/agents/AgentDetailPage.tsx
 const ActivityPage = lazy(() => import("./features/activity/ActivityPage.tsx"));
 const EconomicsPage = lazy(() => import("./features/economics/EconomicsPage.tsx"));
 const DiagnosticsPage = lazy(() => import("./features/diagnostics/DiagnosticsPage.tsx"));
+const LeaderboardPage = lazy(() => import("./features/leaderboard/LeaderboardPage.tsx"));
 const CollateralPage = lazy(() => import("./features/collateral/CollateralPage.tsx"));
 const NotFoundPage = lazy(() => import("./features/notfound/NotFoundPage.tsx"));
 
@@ -43,6 +44,7 @@ const ROUTES: RouteDef[] = [
   { path: "/agents/:agentId", title: "Agent detail", page: AgentDetailPage },
   { path: "/activity", title: "Live agent activity", page: ActivityPage },
   { path: "/economics", title: "Economics", page: EconomicsPage },
+  { path: "/leaderboard", title: "Leaderboard", page: LeaderboardPage },
   { path: "/diagnostics", title: "Diagnostics", page: DiagnosticsPage },
   { path: "/collateral", title: "Collateral intelligence", page: CollateralPage },
   { path: "*", title: "Not found", page: NotFoundPage },
