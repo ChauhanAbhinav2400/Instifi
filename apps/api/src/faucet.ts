@@ -417,6 +417,18 @@ function mapHederaError(error: unknown): AppError {
 }
 
 /**
+ * First env value that is set and not blank. `.env.example` ships keys as
+ * `NAME=`, and `??` would keep that empty string and skip the fallbacks.
+ */
+export function firstSet(...values: Array<string | undefined>): string | undefined {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return undefined;
+}
+
+/**
  * Build the faucet for the configured network. Testnet needs the HTS treasury
  * key for iUSDC and an EVM key for the tWETH mock; a local chain needs one
  * funded key because both assets are open-mint mocks.
@@ -451,8 +463,11 @@ export function createFaucet(
     if (!operatorAccountId || !operatorKey) {
       return new UnavailableFaucet("Set HTS_OPERATOR_ACCOUNT_ID and HTS_OPERATOR_PRIVATE_KEY.");
     }
-    const evmKey =
-      env.FAUCET_PRIVATE_KEY ?? env.HEDERA_DEPLOYER_PRIVATE_KEY ?? env.HTS_OPERATOR_PRIVATE_KEY;
+    const evmKey = firstSet(
+      env.FAUCET_PRIVATE_KEY,
+      env.HEDERA_DEPLOYER_PRIVATE_KEY,
+      env.HTS_OPERATOR_PRIVATE_KEY,
+    );
     if (!evmKey) {
       return new UnavailableFaucet("Set FAUCET_PRIVATE_KEY or HEDERA_DEPLOYER_PRIVATE_KEY.");
     }
@@ -468,7 +483,7 @@ export function createFaucet(
   }
 
   if (!config.rpcUrl) return new UnavailableFaucet("The faucet needs an RPC URL.");
-  const key = env.FAUCET_PRIVATE_KEY ?? env.KEEPER_PRIVATE_KEY ?? env.HEDERA_DEPLOYER_PRIVATE_KEY;
+  const key = firstSet(env.FAUCET_PRIVATE_KEY, env.KEEPER_PRIVATE_KEY, env.HEDERA_DEPLOYER_PRIVATE_KEY);
   if (!key) return new UnavailableFaucet("Set FAUCET_PRIVATE_KEY to a funded local account.");
   return new LocalFaucet(config, key);
 }
