@@ -283,7 +283,8 @@ test("join_payload_is_exact_in_legacy_mode", async () => {
     now: () => CHAIN_TIME * 1000,
     fetchImpl: wrapped,
   });
-  assert.deepEqual(Object.keys(captured!).sort(), ["runtime"]);
+  // The API requires a signed join on every route style.
+  assert.deepEqual(Object.keys(captured!).sort(), ["runtime", "signature", "signatureDeadline"]);
   assert.equal(captured!.runtime, runtime);
 });
 

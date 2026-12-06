@@ -160,15 +160,14 @@ export async function postJoin(input: {
   // so signing the invite's own deadline produced a signature that never
   // recovered to the runtime.
   const signatureDeadline = Math.floor(input.now() / 1000) + 300;
-  const body: Record<string, unknown> = style === "v1"
-    ? {
-        runtime,
-        signatureDeadline,
-        signature: await input.signer.signMessage(
-          joinMessage({ chainId: invite.chainId, id: invite.id, runtime, deadline: signatureDeadline }),
-        ),
-      }
-    : { runtime };
+  // Both route styles hit the same handler, which requires the signature.
+  const body: Record<string, unknown> = {
+    runtime,
+    signatureDeadline,
+    signature: await input.signer.signMessage(
+      joinMessage({ chainId: invite.chainId, id: invite.id, runtime, deadline: signatureDeadline }),
+    ),
+  };
   try {
     const response = await requestJson<unknown>(
       `${input.apiUrl.replace(/\/+$/, "")}${invitePath(style, invite.id)}/join`,

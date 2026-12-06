@@ -364,33 +364,30 @@ export async function registerOnboardingRoutes(
       if (!sameAddress(record.runtime, body.runtime)) {
         throw new AppError("runtime_mismatch", "Join runtime does not match the invited runtime.");
       }
-      if (body.signature) {
-        const deadline = body.signatureDeadline ?? record.deadline;
-        assertSignatureDeadline(now(), deadline);
-        // The runtime may sign with a checksummed address and the invite's own
-        // deadline. Accept both canonical forms instead of failing a valid
-        // signature over address casing alone.
-        const messages = new Set<string>();
-        for (const runtimeForm of [record.runtime.toLowerCase() as `0x${string}`, getAddress(record.runtime)]) {
-          for (const candidate of new Set([deadline, record.deadline])) {
-            messages.add(
-              joinMessage({ chainId: record.chainId, id: record.id, runtime: runtimeForm, deadline: candidate }),
-            );
-          }
+      // The signature is mandatory and binds only the short-lived
+      // signatureDeadline: a signature over the invite's own (long) deadline
+      // would stay replayable for the invite's whole life.
+      assertSignatureDeadline(now(), body.signatureDeadline);
+      // The runtime may sign with a checksummed address. Accept both canonical
+      // forms instead of failing a valid signature over address casing alone.
+      let valid = false;
+      for (const runtimeForm of [record.runtime.toLowerCase() as `0x${string}`, getAddress(record.runtime)]) {
+        const message = joinMessage({
+          chainId: record.chainId,
+          id: record.id,
+          runtime: runtimeForm,
+          deadline: body.signatureDeadline,
+        });
+        if (await recoversTo(message, body.signature, record.runtime)) {
+          valid = true;
+          break;
         }
-        let valid = false;
-        for (const message of messages) {
-          if (await recoversTo(message, body.signature, record.runtime)) {
-            valid = true;
-            break;
-          }
-        }
-        if (!valid) {
-          throw new AppError(
-            "join_signature_invalid",
-            "Join signature does not recover to the invited runtime.",
-          );
-        }
+      }
+      if (!valid) {
+        throw new AppError(
+          "join_signature_invalid",
+          "Join signature does not recover to the invited runtime.",
+        );
       }
 
       // A profile the operator supplied in the invite form is authoritative. Only

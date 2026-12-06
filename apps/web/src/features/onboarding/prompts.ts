@@ -133,7 +133,9 @@ Rules:
 Before joining, restate the agreed policy and ask the operator to confirm it. Then
 run your own loop: observe the market, decide with a rationale, sign and publish.
 The platform does not trigger or decide for you.
-1. POST /api/agents/onboard/${record.inviteId}/join with { "runtime": "${record.runtime}" }.
+1. POST /api/agents/onboard/${record.inviteId}/join with { "runtime": "${record.runtime}",
+   "signatureDeadline": <now + 300>, "signature": <EIP-191 personal-sign by the
+   runtime over the onboarding.join message for that deadline; see the agent skill> }.
 2. Sign the returned 32-byte digest with EIP-191 personal-sign. A bare digest
    signature is rejected.
 3. POST /api/agents/onboard/${record.inviteId}/consent with the signature and digest.

@@ -85,8 +85,9 @@ export const InviteBody = InvitePrepareBody.extend({ signature: Signature }).str
 export const JoinBody = z
   .object({
     runtime: Address,
-    signature: Signature.optional(),
-    signatureDeadline: UnixSeconds.optional(),
+    /** Required: without it anyone who knows the invite id could join and pick the profile. */
+    signature: Signature,
+    signatureDeadline: UnixSeconds,
     /** The runtime may bring its own display profile; it is not policy. */
     profile: Profile.optional(),
   })
