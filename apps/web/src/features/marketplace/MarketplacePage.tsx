@@ -22,7 +22,7 @@ import {
 import { CreateRequestDialog } from "../requests/CreateRequestDialog.tsx";
 import { AcceptOfferDialog } from "./AcceptOfferDialog.tsx";
 import { POLL } from "../../api/intervals.ts";
-import { MAX_PAGE_LIMIT, mergeRequestLists } from "./lists.ts";
+import { MAX_PAGE_LIMIT, mergeRequestLists, splitOffers } from "./lists.ts";
 
 type RequestList = { requests: FinancingRequest[]; nextCursor: string | null };
 type SortKey = "aprBps" | "installment" | "collateralRequired" | "totalRepayment";
@@ -43,6 +43,7 @@ export default function MarketplacePage() {
   const [sort, setSort] = useState<SortKey>("aprBps");
   const [sortAnnouncement, setSortAnnouncement] = useState("");
   const [reviewOfferId, setReviewOfferId] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
 
   // One page per status: a single mixed page lets cancelled and expired rows
   // crowd open requests out.
@@ -69,6 +70,10 @@ export default function MarketplacePage() {
   useEffect(() => {
     setReviewOfferId(null);
   }, [wallet.account]);
+
+  useEffect(() => {
+    setShowHistory(false);
+  }, [selectedId]);
 
   const list = useMemo(
     () => mergeRequestLists(openPage.data?.requests, fundedPage.data?.requests),
@@ -123,6 +128,8 @@ export default function MarketplacePage() {
   }, [offers.data, sort]);
 
   const acceptedCount = sortedOffers.filter((offer) => offer.status === "ACCEPTED").length;
+  const { current: currentOffers, history: offerHistory } = splitOffers(sortedOffers);
+  const visibleOffers = showHistory ? sortedOffers : currentOffers;
   const executableCount = sortedOffers.filter(executable).length;
   const reviewOffer = sortedOffers.find((offer) => offer.offerId === reviewOfferId) ?? null;
   const reviewAgent = reviewOffer ? agentMap.get(reviewOffer.agentId) ?? null : null;
@@ -225,7 +232,7 @@ export default function MarketplacePage() {
       <div className="sidebar-layout">
         <Panel
           title="Requests"
-          description={`${openRequests.length} open · ${fundedRequests.length} accepted.`}
+          description={`${openRequests.length} open · ${fundedRequests.length} funded.`}
           className="sticky-panel"
         >
           <DataState
@@ -259,7 +266,7 @@ export default function MarketplacePage() {
               ) : null}
               {fundedRequests.length > 0 ? (
                 <div className="stack stack-2">
-                  <p className="muted">Accepted · {fundedRequests.length}</p>
+                  <p className="muted">Funded · {fundedRequests.length}</p>
                   <div className="request-list" role="list">
                     {fundedRequests.map((request) => requestRow(request))}
                   </div>
@@ -310,13 +317,23 @@ export default function MarketplacePage() {
 
               <Panel
                 title="Offers"
-                description="Every offer on this request, with its on-chain status. APR, installment, and total come from the contract."
+                description="Live offers and the accepted one. APR, installment, and total come from the contract."
                 actions={
                   <div className="sort-row">
                     <span className="muted" aria-live="polite">
                       {executableCount} executable {executableCount === 1 ? "offer" : "offers"}
                       {acceptedCount > 0 ? ` · ${acceptedCount} accepted` : ""}
                     </span>
+                    {offerHistory.length > 0 ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-pressed={showHistory}
+                        onClick={() => setShowHistory((value) => !value)}
+                      >
+                        {showHistory ? "Hide history" : `Show history (${offerHistory.length})`}
+                      </Button>
+                    ) : null}
                     <label className="field" htmlFor="offer-sort">
                       <span className="field-label">Sort offers</span>
                       <select
@@ -346,17 +363,21 @@ export default function MarketplacePage() {
                       ? "loading"
                       : offers.error && !offers.data
                         ? "error"
-                        : sortedOffers.length === 0
+                        : visibleOffers.length === 0
                           ? "empty"
                           : "success"
                   }
                   error={offers.error}
                   onRetry={offers.refetch}
                   emptyTitle="Lenders are evaluating."
-                  emptyBody="No live offers to show yet. The list refreshes every three seconds."
+                  emptyBody={
+                    offerHistory.length > 0
+                      ? "No live offers right now. Earlier offers are under Show history."
+                      : "No live offers to show yet. The list refreshes every three seconds."
+                  }
                 >
                   <ul className="offer-grid">
-                    {sortedOffers.map((offer) => {
+                    {visibleOffers.map((offer) => {
                       const agent = agentMap.get(offer.agentId) ?? null;
                       return (
                         <li key={offer.offerId}>
