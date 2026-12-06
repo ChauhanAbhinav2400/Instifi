@@ -948,32 +948,42 @@ export async function registerOnboardingRoutes(
     requireProductStore(ctx);
     const agents = await store.listAgents();
     // A vault can back more than one registered agent; count its free cash once.
-    const vaults = [
-      ...new Set(
-        agents
-          .filter((agent) => agent.status !== "RETIRED")
-          .map((agent) => agent.vault.toLowerCase()),
-      ),
-    ];
+    // The synced row's accounting is the fallback when the live read fails.
+    const vaults = new Map<string, AgentRecord["accounting"]>();
+    for (const agent of agents) {
+      if (agent.status === "RETIRED") continue;
+      const vault = agent.vault.toLowerCase();
+      if (!vaults.get(vault)) vaults.set(vault, agent.accounting ?? null);
+    }
     let available = 0n;
     let reserved = 0n;
     let disbursed = 0n;
-    for (const vault of vaults) {
-      const accounting = await chain.vaultAccounting(vault as `0x${string}`).catch(() => null);
-      if (!accounting) continue;
-      available += BigInt(accounting.available);
-      reserved += BigInt(accounting.reserved);
-      disbursed += BigInt(accounting.disbursed);
+    let stale = false;
+    for (const [vault, stored] of vaults) {
+      const live = chain.available
+        ? await chain.vaultAccounting(vault as `0x${string}`).catch(() => null)
+        : null;
+      if (live) {
+        available += BigInt(live.available);
+        reserved += BigInt(live.reserved);
+        disbursed += BigInt(live.disbursed);
+        continue;
+      }
+      stale = true;
+      if (!stored) continue;
+      available += BigInt(stored.availableLiquidity);
+      reserved += BigInt(stored.totalReserved);
+      disbursed += BigInt(stored.totalDisbursed);
     }
     const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
     reply.header("cache-control", "public, max-age=5");
     return {
-      vaults: vaults.length,
+      vaults: vaults.size,
       availableLiquidity: available.toString(),
       totalReserved: reserved.toString(),
       totalDisbursed: disbursed.toString(),
       asOfBlock: block,
-      stale: false,
+      stale,
     };
   });
 
