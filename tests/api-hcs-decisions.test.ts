@@ -303,3 +303,65 @@ test("an agent the chain cannot supply is skipped and retried later", async () =
   });
   assert.equal(retry.inserted, 1);
 });
+
+test("a body signed by a key other than the agent's registered runtime is skipped", async () => {
+  const intruder = privateKeyToAccount(`0x${"5a".repeat(32)}`);
+  const apiStore = seededStore({ agents: [agentRecord({ runtime: runtime.address })] });
+  const chain = new FakeChain(() => CLOCK);
+  const body = decisionBody({ runtime: intruder.address });
+  const signature = await intruder.signMessage({ message: canonicalJson(body) });
+  const message = row({
+    v: "instifi.hcs.v1",
+    type: "decision.recorded",
+    at: new Date(CLOCK * 1000).toISOString(),
+    decisionId: body.decisionId,
+    decisionHash: hashCanonicalJson(body),
+    signature,
+    body,
+  });
+
+  const result = await hydrateDecisionMessages({
+    apiStore,
+    chain,
+    messages: [message],
+    chainId: 31337,
+    now: () => CLOCK,
+  });
+  assert.equal(result.inserted, 0);
+  assert.equal(await apiStore.getDecision(body.decisionId), null);
+});
+
+test("a body without chainId, for another registry, or off the pinned policy is skipped", async () => {
+  const apiStore = seededStore({
+    agents: [agentRecord({ runtime: runtime.address, policyHash: HASH(0x22) })],
+  });
+  const chain = new FakeChain(() => CLOCK);
+  const { chainId: _dropped, ...noChain } = decisionBody();
+  const noChainSig = await runtime.signMessage({ message: canonicalJson(noChain) });
+  const noChainMessage = row(
+    {
+      v: "instifi.hcs.v1",
+      type: "decision.recorded",
+      at: new Date(CLOCK * 1000).toISOString(),
+      decisionId: noChain.decisionId,
+      decisionHash: hashCanonicalJson(noChain),
+      signature: noChainSig,
+      body: noChain,
+    },
+    "1",
+  );
+  const otherRegistry = await signedMessage({ registry: ADDR(0x77) });
+  const otherPolicy = await signedMessage({ policyHash: HASH(0x33) });
+  const good = await signedMessage();
+
+  const result = await hydrateDecisionMessages({
+    apiStore,
+    chain,
+    messages: [noChainMessage, otherRegistry.message, otherPolicy.message, good.message],
+    chainId: 31337,
+    registry: ADDR(3),
+    now: () => CLOCK,
+  });
+  assert.deepEqual(result, { inserted: 1, skipped: 3 });
+  assert.ok(await apiStore.getDecision(good.body.decisionId));
+});
