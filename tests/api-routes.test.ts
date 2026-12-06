@@ -561,3 +561,32 @@ test("request detail counts offers the same way as the request list", async () =
   assert.equal(detail.bestAprBps, listed.bestAprBps);
   await api.close();
 });
+
+test("loan list and detail carry the creating txHash, null when unknown", async () => {
+  const clock = { t: CLOCK };
+  const known = `0x${"ab".repeat(32)}` as `0x${string}`;
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    loans: [loanRecord({ loanId: "11", createdTxHash: known }), loanRecord({ loanId: "12", requestId: "43" })],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain: new FakeChain(() => clock.t),
+    now: () => clock.t,
+  });
+  const list = await api.app.inject({ method: "GET", url: "/api/loans" });
+  assert.equal(list.statusCode, 200);
+  const byId = new Map(
+    (list.json().loans as Array<{ loanId: string; txHash: string | null }>).map((loan) => [loan.loanId, loan]),
+  );
+  assert.equal(byId.get("11")!.txHash, known);
+  assert.ok("txHash" in byId.get("12")!);
+  assert.equal(byId.get("12")!.txHash, null);
+
+  const detail = await api.app.inject({ method: "GET", url: "/api/loans/11" });
+  assert.equal(detail.json().loan.txHash, known);
+  await api.close();
+});

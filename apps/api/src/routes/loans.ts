@@ -9,19 +9,18 @@ import {
   PrepareDefaultBody,
   PrepareLiquidateBody,
   PrepareRepayBody,
-  type LoanView,
 } from "../schemas.ts";
 import {
   collateralValue,
   installmentViews,
   loadLoanRecord,
+  loanViewOf,
   readOracle,
   requireFreshOracle,
   requireProductStore,
   toBig,
   type ServiceContext,
 } from "../service.ts";
-import type { LoanRecord } from "../types.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
 import { prepared } from "./market.ts";
 
@@ -247,7 +246,7 @@ export async function registerLoanRoutes(app: FastifyInstance, ctx: ServiceConte
     const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
     reply.header("cache-control", "public, max-age=5");
     const items = page.items.map((record) => ({
-      ...toLoanView(ctx, record),
+      ...loanViewOf(ctx, record),
       schedule: installmentViews(record, now()),
     }));
     return {
@@ -292,7 +291,7 @@ export async function registerLoanRoutes(app: FastifyInstance, ctx: ServiceConte
                 ? "undercollateralized"
                 : "healthy";
     reply.header("cache-control", "public, max-age=5");
-    const loan = toLoanView(ctx, record);
+    const loan = loanViewOf(ctx, record);
     return {
       loan: { ...loan, schedule },
       schedule,
@@ -390,46 +389,4 @@ export async function registerLoanRoutes(app: FastifyInstance, ctx: ServiceConte
     const body = parseWith(PrepareLiquidateAlias, request.body);
     return prepareLiquidate(body.loanId);
   });
-}
-
-function toLoanView(ctx: ServiceContext, record: LoanRecord): LoanView {
-  const now = ctx.now();
-  const paymentWindowClosed =
-    record.status === "ACTIVE" && now > record.nextDue + record.graceSeconds;
-  const terminal = record.status === "REPAID" || record.status === "LIQUIDATED";
-  const next = record.schedule.find((row) => row.paidAt === null);
-  return {
-    loanId: record.loanId,
-    requestId: record.requestId,
-    chainId: record.chainId,
-    borrower: record.borrower,
-    vault: record.vault,
-    txHash: record.createdTxHash ?? null,
-    loanToken: record.loanToken,
-    collateralToken: record.collateralToken,
-    principal: record.principal,
-    aprBps: record.aprBps,
-    installmentCount: record.installmentCount,
-    installment: record.installment,
-    finalInstallment: record.finalInstallment,
-    total: record.total,
-    collateral: record.collateral,
-    paidCount: record.paidCount,
-    paid: record.paid,
-    principalPaid: record.principalPaid,
-    interestPaid: record.interestPaid,
-    outstandingPrincipal: terminal ? "0" : record.outstandingPrincipal,
-    outstandingObligation: terminal ? "0" : record.outstandingObligation,
-    startedAt: record.startedAt,
-    nextDue: record.nextDue,
-    amountDue: terminal ? "0" : (next?.amount ?? record.amountDue),
-    graceSeconds: record.graceSeconds,
-    paymentWindowClosed,
-    payable: record.status === "ACTIVE" && !paymentWindowClosed,
-    status: record.status,
-    recovery: record.recovery,
-    badDebt: record.badDebt,
-    asOfBlock: "0",
-    stale: false,
-  };
 }
