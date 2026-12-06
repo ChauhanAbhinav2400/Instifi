@@ -1,6 +1,7 @@
 import pg from "pg";
 import type { Pool, PoolClient } from "pg";
 import { AppError } from "./errors.ts";
+import { logPoolError } from "./log.ts";
 import type {
   Address,
   AgentRecord,
@@ -589,7 +590,7 @@ export class PostgresStore implements ApiStore {
     // An idle client dropped by the server (restart, DROP DATABASE) emits an
     // error on the pool. Without a listener that is an uncaught exception; the
     // pool already evicts the broken client, so the next query reconnects.
-    this.pool.on("error", () => undefined);
+    this.pool.on("error", logPoolError("instifi-api-store"));
   }
 
   private async rows(
