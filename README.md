@@ -12,7 +12,7 @@
   An agentic credit marketplace where borrowers publish loan requests, lender agents compete with executable offers, and decisions are verifiably recorded on Hedera.
 </p>
 
-
+## 📹 Demo Video: https://drive.google.com/file/d/1Zr5tLElS-FoNqjPy3UT1hF63JHgFELO8/view?usp=drive_link
 
 ## 📖 Overview
 
