@@ -42,9 +42,8 @@ export default function MarketplacePage() {
   const [sort, setSort] = useState<SortKey>("aprBps");
   const [sortAnnouncement, setSortAnnouncement] = useState("");
   const [reviewOfferId, setReviewOfferId] = useState<string | null>(null);
-  const [showAccepted, setShowAccepted] = useState(true);
 
-  const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=100", {
+  const requests = useApiQuery<RequestList>("/api/market/requests?limit=100", {
     interval: POLL.live,
   });
   const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
@@ -63,12 +62,18 @@ export default function MarketplacePage() {
 
   const list = useMemo(() => {
     const items = requests.data?.requests ?? [];
-    return [...items].sort((a, b) => {
-      const right = typeof b.createdAt === "number" ? b.createdAt : Date.parse(String(b.createdAt)) || 0;
-      const left = typeof a.createdAt === "number" ? a.createdAt : Date.parse(String(a.createdAt)) || 0;
-      return right - left;
-    });
+    return [...items]
+      .filter((request) => request.status === "OPEN" || request.status === "FUNDED")
+      .sort((a, b) => {
+        const right = typeof b.createdAt === "number" ? b.createdAt : Date.parse(String(b.createdAt)) || 0;
+        const left = typeof a.createdAt === "number" ? a.createdAt : Date.parse(String(a.createdAt)) || 0;
+        return right - left;
+      });
   }, [requests.data]);
+  // A funded request is a past financing round that found a lender, so it stays
+  // visible next to the open ones instead of disappearing from the board.
+  const openRequests = list.filter((request) => request.status === "OPEN");
+  const fundedRequests = list.filter((request) => request.status === "FUNDED");
 
   const selectedRequest =
     detail.data?.request ?? list.find((request) => request.requestId === selectedId) ?? null;
@@ -107,13 +112,7 @@ export default function MarketplacePage() {
     });
   }, [offers.data, sort]);
 
-  // The board keeps the two states a borrower acts on: live offers still looking
-  // for a lender, and the accepted one. Replaced, expired and rejected offers
-  // stay out of the way.
   const acceptedCount = sortedOffers.filter((offer) => offer.status === "ACCEPTED").length;
-  const visibleOffers = sortedOffers.filter(
-    (offer) => offer.status === "RESERVED" || (showAccepted && offer.status === "ACCEPTED"),
-  );
   const executableCount = sortedOffers.filter(executable).length;
   const reviewOffer = sortedOffers.find((offer) => offer.offerId === reviewOfferId) ?? null;
   const reviewAgent = reviewOffer ? agentMap.get(reviewOffer.agentId) ?? null : null;
@@ -177,6 +176,30 @@ export default function MarketplacePage() {
     }
   };
 
+  const requestRow = (request: FinancingRequest) => (
+    <button
+      type="button"
+      key={request.requestId}
+      className="request-row"
+      role="listitem"
+      aria-current={request.requestId === selectedId ? "true" : undefined}
+      onClick={() => router.navigate(`/marketplace/${request.requestId}`)}
+    >
+      <span className="request-row-title">
+        <span>Request #{request.requestId}</span>
+        <span className="mono">{formatToken(request.principal, config.loanAsset.decimals, config.loanAsset.symbol)}</span>
+      </span>
+      <span className="request-row-meta">
+        {request.durationMonths} months · max {formatBps(request.maxAprBps)} ·{" "}
+        {shortAddress(request.borrower)}
+      </span>
+      <span className="request-row-meta">
+        {request.status === "FUNDED" ? "Funded" : `Expires ${formatRelative(request.expiresAt)}`} ·{" "}
+        {request.offerCount !== undefined ? `${request.offerCount} offers` : "offers live"}
+      </span>
+    </button>
+  );
+
   return (
     <div className="stack stack-6">
       <PageHeading
@@ -191,8 +214,8 @@ export default function MarketplacePage() {
 
       <div className="sidebar-layout">
         <Panel
-          title="Open requests"
-          description={`${list.length} ${list.length === 1 ? "request" : "requests"} accepting offers.`}
+          title="Requests"
+          description={`${openRequests.length} open · ${fundedRequests.length} accepted.`}
           className="sticky-panel"
         >
           <DataState
@@ -207,7 +230,7 @@ export default function MarketplacePage() {
             }
             error={requests.error}
             onRetry={requests.refetch}
-            emptyTitle="No open requests yet."
+            emptyTitle="No requests yet."
             emptyBody="Publish terms and independent lenders can discover the request."
             emptyAction={
               <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
@@ -215,30 +238,23 @@ export default function MarketplacePage() {
               </Button>
             }
           >
-            <div className="request-list" role="list">
-              {list.map((request) => (
-                <button
-                  type="button"
-                  key={request.requestId}
-                  className="request-row"
-                  role="listitem"
-                  aria-current={request.requestId === selectedId ? "true" : undefined}
-                  onClick={() => router.navigate(`/marketplace/${request.requestId}`)}
-                >
-                  <span className="request-row-title">
-                    <span>Request #{request.requestId}</span>
-                    <span className="mono">{formatToken(request.principal, config.loanAsset.decimals, config.loanAsset.symbol)}</span>
-                  </span>
-                  <span className="request-row-meta">
-                    {request.durationMonths} months · max {formatBps(request.maxAprBps)} ·{" "}
-                    {shortAddress(request.borrower)}
-                  </span>
-                  <span className="request-row-meta">
-                    Expires {formatRelative(request.expiresAt)} ·{" "}
-                    {request.offerCount !== undefined ? `${request.offerCount} offers` : "offers live"}
-                  </span>
-                </button>
-              ))}
+            <div className="stack stack-3">
+              {openRequests.length > 0 ? (
+                <div className="stack stack-2">
+                  <p className="muted">Open · {openRequests.length}</p>
+                  <div className="request-list" role="list">
+                    {openRequests.map((request) => requestRow(request))}
+                  </div>
+                </div>
+              ) : null}
+              {fundedRequests.length > 0 ? (
+                <div className="stack stack-2">
+                  <p className="muted">Accepted · {fundedRequests.length}</p>
+                  <div className="request-list" role="list">
+                    {fundedRequests.map((request) => requestRow(request))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </DataState>
         </Panel>
@@ -284,18 +300,13 @@ export default function MarketplacePage() {
 
               <Panel
                 title="Offers"
-                description="Live offers and the accepted one. APR, installment, and total come from the contract."
+                description="Every offer on this request, with its on-chain status. APR, installment, and total come from the contract."
                 actions={
                   <div className="sort-row">
                     <span className="muted" aria-live="polite">
                       {executableCount} executable {executableCount === 1 ? "offer" : "offers"}
                       {acceptedCount > 0 ? ` · ${acceptedCount} accepted` : ""}
                     </span>
-                    {acceptedCount > 0 ? (
-                      <Button variant="secondary" size="sm" onClick={() => setShowAccepted((value) => !value)}>
-                        {showAccepted ? "Hide accepted" : "Show accepted"}
-                      </Button>
-                    ) : null}
                     <label className="field" htmlFor="offer-sort">
                       <span className="field-label">Sort offers</span>
                       <select
@@ -325,7 +336,7 @@ export default function MarketplacePage() {
                       ? "loading"
                       : offers.error && !offers.data
                         ? "error"
-                        : visibleOffers.length === 0
+                        : sortedOffers.length === 0
                           ? "empty"
                           : "success"
                   }
@@ -335,7 +346,7 @@ export default function MarketplacePage() {
                   emptyBody="No live offers to show yet. The list refreshes every three seconds."
                 >
                   <ul className="offer-grid">
-                    {visibleOffers.map((offer) => {
+                    {sortedOffers.map((offer) => {
                       const agent = agentMap.get(offer.agentId) ?? null;
                       return (
                         <li key={offer.offerId}>
