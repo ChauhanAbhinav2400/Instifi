@@ -60,6 +60,8 @@ export function foundryCommand(
   const dockerArgs = [
     "run",
     "--rm",
+    // Forward SIGTERM to the tool; a bare PID 1 ignores it.
+    "--init",
     "--network",
     "host",
     "--user",

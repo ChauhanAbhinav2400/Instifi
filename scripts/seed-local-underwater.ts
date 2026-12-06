@@ -18,12 +18,19 @@ import {
  * Seed a local loan and run the undercollateral liquidation path.
  *
  * Uses anvil's unlocked accounts (no private keys in this file):
- *   0 operator/funder, 1 runtime, 2 borrower, 3 keeper.
+ *   0 operator/funder, 1 runtime, 2 keeper, 3 borrower (the account
+ *   scripts/deploy.ts seeds and records as `manifest.borrower`).
+ *
+ * Steps: vault + deposit, agent registration, request -> offer -> accept,
+ * liquidation-pool funding, a price drop to 200 USD/ETH, and finally
+ * `InstallmentLoan.liquidate` from the keeper.
  *
  * Requires a freshly deployed local chain, before any other agent or request
  * exists: `pnpm exec tsx scripts/demo.ts` deploys it fresh.
  */
-const manifest = JSON.parse(fs.readFileSync("deployments/local.json", "utf8"));
+const manifest = JSON.parse(
+  fs.readFileSync(process.env.DEPLOYMENT_MANIFEST ?? "deployments/local.json", "utf8"),
+);
 const rpc = manifest.rpcUrl as string;
 const chain = defineChain({
   id: manifest.chainId,
@@ -40,7 +47,10 @@ const ACCOUNTS = [
   "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
   "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
 ] as const;
-const [funder, runtime, borrower, keeper] = ACCOUNTS;
+const [funder, runtime, keeper, borrower] = ACCOUNTS;
+if (manifest.borrower && String(manifest.borrower).toLowerCase() !== borrower.toLowerCase()) {
+  throw new Error(`manifest borrower ${manifest.borrower} is not anvil account 3 (${borrower})`);
+}
 
 const c = manifest.contracts as Record<string, Address>;
 const abi = {
@@ -71,7 +81,11 @@ const abi = {
 } as const;
 
 async function write(address: Address, to: Address, data: Hex) {
-  const hash = await wallet(address).sendTransaction({ account: address, to, data });
+  // Simulate first so a revert surfaces its decoded reason instead of a hash.
+  await publicClient.call({ account: address, to, data });
+  // Explicit limit: anvil's estimate for liquidate (escrow -> pool -> vault)
+  // falls short and the mined tx runs out of gas.
+  const hash = await wallet(address).sendTransaction({ account: address, to, data, gas: 3_000_000n });
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error(`tx reverted: ${hash}`);
   return receipt;
@@ -182,7 +196,20 @@ async function main() {
   await write(funder, c.LiquidationPool, encodeFunctionData({ abi: abi.pool, functionName: "fund", args: [1_000n * one] }));
   await write(keeper, c.PriceOracle, encodeFunctionData({ abi: abi.oracle, functionName: "setPrice", args: [200n * one] }));
 
-  console.log(JSON.stringify({ readyForLiquidation: true, loanId: String(loanId), price6: "200000000" }));
+  console.log("5. liquidate");
+  const liquidation = await write(
+    keeper,
+    c.InstallmentLoan,
+    encodeFunctionData({ abi: abi.loans, functionName: "liquidate", args: [loanId] }),
+  );
+  console.log(
+    JSON.stringify({
+      liquidated: true,
+      loanId: String(loanId),
+      price6: "200000000",
+      liquidateTx: liquidation.transactionHash,
+    }),
+  );
 }
 
 main().catch((error) => {

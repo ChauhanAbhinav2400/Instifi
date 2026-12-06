@@ -145,7 +145,8 @@ export async function startAnvil(options: StartOptions = {}): Promise<AnvilHandl
   }
 
   proc.once("exit", (code, signal) => {
-    if (code !== 0 && signal !== "SIGTERM" && signal !== "SIGINT") {
+    // 143/130: the Docker client reports the forwarded SIGTERM/SIGINT as a code.
+    if (code !== 0 && code !== 143 && code !== 130 && signal !== "SIGTERM" && signal !== "SIGINT") {
       console.error(`anvil exited unexpectedly: code=${code} signal=${signal}`);
     }
   });
