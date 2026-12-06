@@ -186,11 +186,17 @@ export function identityOf(ctx: ServiceContext) {
   };
 }
 
-export async function agentSummaryOf(ctx: ServiceContext, record: AgentRecord): Promise<AgentSummary> {
+export async function agentSummaryOf(
+  ctx: ServiceContext,
+  record: AgentRecord,
+  options: { live?: boolean } = {},
+): Promise<AgentSummary> {
   const identity = identityOf(ctx);
   // The registry is the source of truth for status. A row written before a
   // registration fix, or by an older deploy, must not keep reporting PENDING.
-  const onchain = ctx.chain.available
+  // A summary that only feeds a count may skip this read entirely.
+  const live = options.live ?? true;
+  const onchain = live && ctx.chain.available
     ? await ctx.chain.getAgent(record.agentId).catch(() => null)
     : null;
   const onchainStatus =
@@ -217,13 +223,16 @@ export async function agentSummaryOf(ctx: ServiceContext, record: AgentRecord): 
     identity,
     identityConfigured: identity.configured,
     identityStatus: identity.status,
-    vaultAccounting: { vault: record.vault, ...(await readAccounting(ctx, record.vault, record.accounting)) },
+    vaultAccounting: {
+      vault: record.vault,
+      ...(live ? await readAccounting(ctx, record.vault, record.accounting) : record.accounting ?? emptyAccounting(record.vault, "0")),
+    },
   };
 }
 
 export async function agentSummaries(
   ctx: ServiceContext,
-  filter: { status?: string; operator?: string } = {},
+  filter: { status?: string; operator?: string; live?: boolean } = {},
 ): Promise<AgentSummary[]> {
   requireProductStore(ctx);
   const records = await ctx.store.listAgents();
@@ -231,7 +240,7 @@ export async function agentSummaries(
   for (const record of records) {
     if (filter.operator && record.operator.toLowerCase() !== filter.operator.toLowerCase()) continue;
     if (filter.status && record.status !== filter.status) continue;
-    out.push(await agentSummaryOf(ctx, record));
+    out.push(await agentSummaryOf(ctx, record, { live: filter.live }));
   }
   return out;
 }

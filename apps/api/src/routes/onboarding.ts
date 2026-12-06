@@ -833,9 +833,11 @@ export async function registerOnboardingRoutes(
   /* ---------------------------------------------------------------- */
   mount(app, API_BASES, "/agents", async (request, reply) => {
     const query = parseWith(AgentListQuery, request.query);
+    const live = query.source !== "db";
     const summaries = await agentSummaries(ctx, {
       status: query.status,
       operator: query.operator,
+      live,
     });
     const ordered = newestFirst(
       summaries,
@@ -848,7 +850,7 @@ export async function registerOnboardingRoutes(
       limit: query.limit,
       id: (agent) => agent.agentId,
     });
-    const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    const block = !live ? "0" : chain.available ? await chain.blockNumber().catch(() => "0") : "0";
     reply.header("cache-control", "public, max-age=5");
     return {
       items: page.items,

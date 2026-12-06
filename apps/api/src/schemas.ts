@@ -481,6 +481,8 @@ export const LoanListQuery = PageQuery.extend({
 export const AgentListQuery = PageQuery.extend({
   status: AgentStatus.optional(),
   operator: Address.optional(),
+  /** `db` skips per-agent chain reads; summaries come from the synced rows. */
+  source: z.enum(["live", "db"]).optional(),
 }).strict();
 
 export const OnboardingListQuery = PageQuery.extend({
