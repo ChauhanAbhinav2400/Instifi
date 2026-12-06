@@ -372,3 +372,27 @@ test("the agent list can be served from synced rows without chain reads", async 
   );
   await api.close();
 });
+
+test("available lending capital sums each registered vault once", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({
+    agents: [
+      agentRecord({ agentId: "7", vault: ADDR(0xa3) }),
+      agentRecord({ agentId: "8", operator: ADDR(0xb1), runtime: ADDR(0xb2), vault: ADDR(0xa3) }),
+      agentRecord({ agentId: "9", operator: ADDR(0xc1), runtime: ADDR(0xc2), vault: ADDR(0xc3), status: "RETIRED" }),
+    ],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({ method: "GET", url: "/api/vaults/summary" });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().vaults, 1, "retired agents do not add vaults");
+  assert.equal(response.json().availableLiquidity, "25000000000", "the shared vault is counted once");
+  await api.close();
+});

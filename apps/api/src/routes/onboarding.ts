@@ -862,6 +862,42 @@ export async function registerOnboardingRoutes(
   });
 
   /* ---------------------------------------------------------------- */
+  /* GET /vaults/summary                                              */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/vaults/summary", async (_request, reply) => {
+    requireProductStore(ctx);
+    const agents = await store.listAgents();
+    // A vault can back more than one registered agent; count its free cash once.
+    const vaults = [
+      ...new Set(
+        agents
+          .filter((agent) => agent.status !== "RETIRED")
+          .map((agent) => agent.vault.toLowerCase()),
+      ),
+    ];
+    let available = 0n;
+    let reserved = 0n;
+    let disbursed = 0n;
+    for (const vault of vaults) {
+      const accounting = await chain.vaultAccounting(vault as `0x${string}`).catch(() => null);
+      if (!accounting) continue;
+      available += BigInt(accounting.available);
+      reserved += BigInt(accounting.reserved);
+      disbursed += BigInt(accounting.disbursed);
+    }
+    const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    reply.header("cache-control", "public, max-age=5");
+    return {
+      vaults: vaults.length,
+      availableLiquidity: available.toString(),
+      totalReserved: reserved.toString(),
+      totalDisbursed: disbursed.toString(),
+      asOfBlock: block,
+      stale: false,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
   /* GET /agents/:id                                                  */
   /* ---------------------------------------------------------------- */
   mount(app, API_BASES, "/agents/:id", async (request, reply) => {
