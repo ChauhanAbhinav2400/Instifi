@@ -5,7 +5,7 @@ import { AppError, parseWith } from "../errors.ts";
 import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
-import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, SyncTxBody, HeartbeatBody, type DecisionView } from "../schemas.ts";
+import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsActivityQuery, HcsMessagesQuery, SyncTxBody, HeartbeatBody, type DecisionView } from "../schemas.ts";
 import { decisionView, readOracle, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
@@ -800,7 +800,8 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   /* ---------------------------------------------------------------- */
   /* GET /api/hcs/activity                                            */
   /* ---------------------------------------------------------------- */
-  mount(app, API_BASES, "/hcs/activity", async (_request, reply) => {
+  mount(app, API_BASES, "/hcs/activity", async (request, reply) => {
+    const query = parseWith(HcsActivityQuery, request.query);
     reply.header("cache-control", "no-store");
     const topics = config.topics;
     if (!topics) {
@@ -839,7 +840,8 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         bindings.map((binding) => ({ chainId: config.chainId, topicId: binding.topicId })),
       ),
       outboxDiagnostics(dataStore).catch(() => null),
-      dataStore.listHcsMessages({ chainId: config.chainId, limit: 50 }),
+      // Over-fetch so duplicate market publishes do not shrink the page.
+      dataStore.listHcsMessages({ chainId: config.chainId, limit: query.limit * 2, newest: true }),
     ]);
     const cursors = await Promise.all(
       bindings.map(async (binding) => {
@@ -881,7 +883,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         lastSequence: Number(worker?.lastSequence ?? 0),
       },
       messages: dedupeHcsMessages(rows)
-        .slice(-20)
+        .slice(-query.limit)
         .reverse()
         .map((row) => hcsMessageView(row, knownDecisions)),
       nextCursor: null,

@@ -510,6 +510,12 @@ export const FaucetBody = z.object({ address: Address }).strict();
 
 export const SyncTxBody = z.object({ hash: Bytes32 }).strict();
 
+export const HcsActivityQuery = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
 export const HcsMessagesQuery = z
   .object({
     topic: z.enum(["market", "decisions", "economics"]).optional(),

@@ -408,3 +408,51 @@ test("market messages published twice for one chain event collapse to one record
 
   await api.close();
 });
+
+test("hcs activity honours limit and shows the newest messages", async () => {
+  const dataStore = openMemoryStore();
+  const clock = { t: CLOCK };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: configWithTopics(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    dataStore,
+    hcsWorkers: false,
+    now: () => clock.t,
+  });
+  for (let sequence = 1; sequence <= 60; sequence += 1) {
+    await dataStore.insertHcsMessage({
+      chainId: 31337,
+      topicId: TOPICS.economics,
+      sequenceNumber: String(sequence),
+      topicKind: "economics",
+      consensusTimestamp: `${1796358100 + sequence}.000000000`,
+      messageType: "economics.note",
+      messageHash: HASH(0x1000 + sequence),
+      payer: "0.0.11624437",
+      payload: { type: "economics.note", n: sequence },
+      isChunked: false,
+    });
+  }
+
+  const fallback = await api.app.inject({ method: "GET", url: "/api/hcs/activity" });
+  assert.equal(fallback.statusCode, 200);
+  const defaults = fallback.json().messages as Array<{ sequence: number }>;
+  assert.equal(defaults.length, 20);
+  assert.equal(defaults[0].sequence, 60, "newest first, not the oldest page");
+
+  const five = await api.app.inject({ method: "GET", url: "/api/hcs/activity?limit=5" });
+  assert.deepEqual(
+    (five.json().messages as Array<{ sequence: number }>).map((message) => message.sequence),
+    [60, 59, 58, 57, 56],
+  );
+
+  const wide = await api.app.inject({ method: "GET", url: "/api/hcs/activity?limit=100" });
+  assert.equal(wide.json().messages.length, 60);
+
+  const tooMany = await api.app.inject({ method: "GET", url: "/api/hcs/activity?limit=101" });
+  assert.equal(tooMany.statusCode, 400);
+
+  await api.close();
+});

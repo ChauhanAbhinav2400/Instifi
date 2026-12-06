@@ -1102,15 +1102,19 @@ export class PostgresStore implements Store {
     topicKind?: string;
     afterSequence?: string;
     limit: number;
+    newest?: boolean;
   }): Promise<HcsMessageRow[]> {
     const values: unknown[] = [input.chainId, input.afterSequence ?? "0", input.limit];
     const kind = input.topicKind ? " AND topic_kind = $4" : "";
     if (input.topicKind) values.push(input.topicKind);
     const rows = await this.query(
-      `SELECT * FROM hcs_messages
-        WHERE chain_id = $1 AND sequence_number > $2${kind}
-        ORDER BY sequence_number ASC
-        LIMIT $3`,
+      `SELECT * FROM (
+        SELECT * FROM hcs_messages
+         WHERE chain_id = $1 AND sequence_number > $2${kind}
+         ORDER BY sequence_number ${input.newest ? "DESC" : "ASC"}
+         LIMIT $3
+       ) AS page
+       ORDER BY sequence_number ASC`,
       values,
     );
     return rows.map((row) => ({
