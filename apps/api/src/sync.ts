@@ -79,6 +79,9 @@ function agentFromChain(ctx: ServiceContext, agentId: string, raw: Record<string
   };
 }
 
+const sameHex = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  (a ?? null)?.toLowerCase() === (b ?? null)?.toLowerCase();
+
 /** Converge one registry agent into the store. Returns true when the row changed. */
 export async function syncAgentFromChain(ctx: ServiceContext, agentId: string): Promise<boolean> {
   const raw = await ctx.chain.getAgent(agentId);
@@ -93,18 +96,27 @@ export async function syncAgentFromChain(ctx: ServiceContext, agentId: string): 
   next.name = next.name ?? existing?.name ?? null;
   next.description = next.description ?? existing?.description ?? null;
   next.metadataURI = next.metadataURI ?? existing?.metadataURI ?? null;
+  // The registry knows nothing about the onboarding that produced the agent;
+  // an upsert must not wipe what /confirm recorded.
+  next.onboardingId = existing?.onboardingId ?? null;
+  next.consentDeadline = existing?.consentDeadline ?? null;
+  next.registrationTxHash = existing?.registrationTxHash ?? null;
+  next.lastDecision = existing?.lastDecision ?? null;
+  next.accounting = existing?.accounting ?? null;
   // Convergence, not just first fill: a status change or a rotated runtime on
   // chain must reach the row. A retired agent left as ACTIVE in the database
-  // would still pass the offer preflight.
+  // would still pass the offer preflight. Addresses and hashes compare
+  // case-insensitively: the chain returns checksummed addresses while the
+  // Postgres store keeps them lowercased, which upserted every agent per tick.
   if (
     existing &&
     existing.status === next.status &&
-    existing.operator === next.operator &&
-    existing.runtime === next.runtime &&
-    existing.vault === next.vault &&
+    sameHex(existing.operator, next.operator) &&
+    sameHex(existing.runtime, next.runtime) &&
+    sameHex(existing.vault, next.vault) &&
     existing.metadataURI === next.metadataURI &&
-    existing.metadataHash === next.metadataHash &&
-    existing.policyHash === next.policyHash &&
+    sameHex(existing.metadataHash, next.metadataHash) &&
+    sameHex(existing.policyHash, next.policyHash) &&
     existing.registeredAt === next.registeredAt
   ) {
     return false;
