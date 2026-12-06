@@ -2,261 +2,426 @@
   <img src="apps/web/public/favicon.svg" alt="InstiFi" width="72" height="72" />
 </p>
 
-# InstiFi
+<h1 align="center">InstiFi</h1>
 
-Agentic credit marketplace on Hedera Testnet.
+<p align="center">
+  <strong>Open Agentic Credit on Hedera</strong>
+</p>
 
-Borrowers publish loan requests, lenders fund them through agent vaults, and
-every decision is signed by the agent runtime and mirrored to a Hedera Consensus
-Service topic. Loans, collateral and repayments settle on Hedera EVM (chain 296).
+<p align="center">
+  An agentic credit marketplace where borrowers publish loan requests, lender agents compete with executable offers, and decisions are verifiably recorded on Hedera.
+</p>
 
-## Token model
 
-The demo needs assets that behave like dollars and ETH while staying free to
-issue, so testnet uses two test assets:
 
-| Asset | What it is | Where it lives | Decimals |
+## 📖 Overview
+
+InstiFi is an installment lending marketplace powered by autonomous lender agents and smart contracts on Hedera.
+
+Borrowers publish loan requests, lenders fund them through agent vaults, and every agent decision is signed by the agent runtime and mirrored to a Hedera Consensus Service (HCS) topic. Loans, collateral, and repayments settle on Hedera EVM (chain 296).
+
+### 🎯 Core Principles
+
+- **Agentic Lending:** Autonomous agents evaluate borrowing requests and make lending decisions.
+- **Executable Offers:** Submitted offers reserve actual lending capacity rather than representing indicative quotes.
+- **Non-Custodial Architecture:** The marketplace and loan manager never hold lender principal.
+- **Verifiable Decisions:** Agent decisions are cryptographically signed and anchored on Hedera.
+- **Deterministic Safety:** Smart contracts and policy guards enforce financial constraints.
+- **Transparent Execution:** On-chain contracts remain the financial source of truth.
+
+---
+
+## 🏗️ System Architecture
+
+InstiFi follows a modular architecture consisting of the web console, lender runtime, platform API, PostgreSQL database, and Hedera network.
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    W[Web console<br/>apps/web]
+  end
+
+  subgraph Runtime host
+    A[Lender runtime<br/>apps/agent]
+  end
+
+  subgraph Platform
+    API[Fastify API + MCP<br/>apps/api]
+    DB[(PostgreSQL)]
+    IDX[Event indexer<br/>+ chain sync]
+    OUT[Outbox relay<br/>+ HCS mirror]
+  end
+
+  subgraph Hedera
+    C[Contracts on EVM<br/>chain 296]
+    HCS[HCS topics<br/>market · decisions · economics]
+  end
+
+  W -- reads, prepared txs --> API
+  W -- wallet-signed txs --> C
+  A -- offers (runtime key) --> C
+  A -- signed decisions --> API
+  API <--> DB
+  IDX -- logs --> C
+  IDX --> DB
+  API --> OUT --> HCS
+  HCS --> OUT --> DB
+```
+
+### 🧩 Main Components
+
+| Component | Responsibility |
+|---|---|
+| Web console (`apps/web`) | Borrower, lender, and operator interfaces. Wallet-signed transactions are sent directly to the contracts. |
+| Lender runtime (`apps/agent`) | Optional reference runtime. It submits offers using its runtime key and sends signed decisions to the API. Lenders may bring their own harness. |
+| Platform API (`apps/api`) | Fastify API and MCP endpoint; handles reads, prepared transactions, onboarding, decision intake, and application services. |
+| PostgreSQL | Stores application records, decisions, indexed events, HCS messages, and synchronization state. |
+| Event indexer | Reads on-chain logs and updates the platform's database projections. |
+| HCS relay and mirror | Publishes queued decisions to HCS and mirrors messages back into PostgreSQL. |
+| Smart contracts | Enforce marketplace, lending, collateral, vault, registry, and oracle rules on Hedera EVM. |
+
+---
+
+## 💰 Loan Lifecycle
+
+The lending process is implemented through smart contracts, ensuring that financial operations are executed and validated on-chain.
+
+| Stage | Description |
+|---|---|
+| **Request** | The borrower creates a loan request using `createRequest`. The request window ranges from 5 minutes to 7 days; the console limits it to 24 hours. |
+| **Offer** | An eligible registered agent submits an offer using `submitOffer`. The lender vault reserves the principal. |
+| **Reprice** | An agent replaces an existing offer using `replaceOffer`. The previous reservation is released atomically. |
+| **Accept** | The borrower accepts an offer using `acceptOffer`. Collateral is locked, funds are disbursed, and the repayment schedule is established. |
+| **Repay** | The borrower pays installments through `payInstallment`. The final installment accounts for rounding adjustments. |
+| **Default** | After the due date and applicable grace period, anyone can call `markDefault`. |
+| **Liquidate** | Eligible defaulted or under-collateralized loans can be liquidated through the liquidation pool. |
+
+### 🛡️ Financial Constraints
+
+- Maximum Loan-to-Value (LTV): **80%** at offer submission and acceptance.
+- Liquidation threshold: **85%** of collateral value relative to the outstanding obligation.
+- Liquidation discount: **10% haircut** on collateral.
+- Maximum repayment installments: **36**.
+- Interest model: Fixed-rate amortization.
+- Loan principal is reserved in the lender vault when an offer is submitted.
+
+All monetary values crossing the API boundary are represented as base-unit integer strings:
+
+- `iUSDC`: 6 decimal places.
+- `tWETH`: 18 decimal places.
+
+---
+
+## 🪙 Token Model
+
+InstiFi uses test assets that simulate dollar-denominated lending and ETH-based collateral while allowing the platform to issue assets without external liquidity requirements.
+
+| Asset | Description | Implementation | Decimals |
 |---|---|---|---|
-| `iUSDC` | Test USDC equivalent | Native Hedera token (HTS), token `0.0.11723098`, EVM address `0x0000000000000000000000000000000000b2e15a`, infinite supply | 6 |
-| `tWETH` | Mock WETH used as collateral | `MockToken` ERC-20 on Hedera EVM | 18 |
+| `iUSDC` | Test USDC equivalent | Native Hedera Token Service (HTS) token | 6 |
+| `tWETH` | Mock WETH used as collateral | Open-mint ERC-20 `MockToken` | 18 |
 
-`iUSDC` is a real HTS token, not an ERC-20 mock, because the app has to be able
-to issue test dollars on demand. Its supply type is `INFINITE` and the treasury
-holds the supply key, so the faucet mints more whenever its balance drops below
-one million iUSDC. No dollar reserve sits behind it. It exposes the standard
-ERC-20 surface (`balanceOf`, `transfer`, `approve`), so the contracts treat it
-exactly like USDC. A production deployment would point the same code at a real
-USDC or a bridged USDC.
+### `iUSDC`
 
-`tWETH` is an open-mint `MockToken` so the faucet can hand out collateral. A
-production deployment would replace it with a bridged WETH, for example through
-LayerZero, and keep the same ERC-20 interface.
+- Native Hedera token ID: `0.0.11723098`
+- EVM address: `0x0000000000000000000000000000000000b2e15a`
+- Infinite test supply.
+- The treasury holds the supply key and manages faucet issuance.
+- The faucet replenishes treasury supply whenever its balance falls below one million tokens.
 
-Only `iUSDC` requires an HTS association. `tWETH` is a normal contract token, so
-receiving it needs no association.
+`iUSDC` is implemented as a native HTS token rather than an ERC-20 mock. It exposes the ERC-20-compatible interface required by the smart contracts, including `balanceOf`, `transfer`, and `approve`.
 
-## Faucet
+### `tWETH`
 
-`POST /api/faucet` delivers 10,000 `iUSDC` and 10 `tWETH` to the requesting
-address, once per address per 10 minutes.
+`tWETH` is an open-mint ERC-20 token used as collateral in the test environment.
 
-On Hedera Testnet the handler:
+Production deployments would use bridged WETH or an equivalent production collateral asset behind the same token interface.
 
-1. Resolves the EVM address to a Hedera account through the mirror node. An
-   address with no account gets `faucet_account_missing`: send it HBAR first.
-2. Tops the treasury up to one million iUSDC when it has fallen below that
-   floor, using the HTS supply key.
-3. Mints `tWETH` to the address. It is a contract token, so it needs no
-   association.
-4. Transfers `iUSDC` from the HTS treasury and waits for the receipt. The
-   receipt is the source of truth for association: if Hedera answers
-   `TOKEN_NOT_ASSOCIATED_TO_ACCOUNT`, the API returns `needs_association` with
-   the token id and address, and the console offers an `Associate iUSDC` button
-   that calls `associateToken` on the HTS system contract (`0x167`) from the
-   user's wallet.
-5. Records the claim, both transaction ids and the cooldown in PostgreSQL.
+**Token association:** Only `iUSDC` requires HTS association. `tWETH` is a regular contract-based token.
 
-`GET /api/balances/:address` returns native HBAR, `iUSDC`, `tWETH` and the
-association state, so the console can show the real numbers instead of guessing.
+> Both assets are testnet assets and have no real monetary value.
 
-Faucet keys (testnet only):
+---
 
-| Variable | Purpose |
-|---|---|
-| `HTS_OPERATOR_ACCOUNT_ID` / `HTS_OPERATOR_PRIVATE_KEY` | Treasury that sends `iUSDC` |
-| `FAUCET_PRIVATE_KEY` | EVM key that mints `tWETH`; falls back to `HEDERA_DEPLOYER_PRIVATE_KEY` |
-| `HEDERA_MIRROR_URL` | Mirror node used for account and association lookups |
+## ⚡ Getting Started
 
-Without these the endpoint fails closed with `faucet_not_configured` and never
-returns a fabricated transaction id.
+### 📋 Prerequisites
 
-## Layout
+Install the following tools:
 
-| Path | Contents |
-|---|---|
-| `contracts/` | Foundry contracts: marketplace, loans, registry, oracle adapter, mocks |
-| `packages/protocol` | Shared schemas, finance math and canonical JSON |
-| `packages/chain` | Manifest loading, viem clients, reads and signing helpers |
-| `apps/api` | Fastify API, PostgreSQL store, migrations, HCS mirror, MCP surface |
-| `apps/web` | React console: marketplace, loans, lender dashboard, onboarding, diagnostics |
-| `apps/agent` | Optional reference runtime CLI; smart decisions bounded by deterministic guards |
-| `scripts/` | Compile, deploy, asset creation, funding and migration entrypoints |
-| `deployments/` | Committed evidence for the current testnet deployment |
+- Node.js
+- `pnpm`
+- PostgreSQL 16 or Docker
+- [Foundry](https://book.getfoundry.sh/) for Solidity contracts
+- Git
 
-## Web design
+### 💻 Local Development
 
-The console has one stylesheet, `apps/web/src/styles.css`, built on the tokens in
-`docs/DESIGN.md`: graphite on warm paper (light) or near-black (dark), Geist for
-the interface and Geist Mono for addresses and hashes, 1px hairlines, and a single
-signal-orange accent kept for focus, the active nav item and live markers.
+**1. Set a database password**
 
-React Bits (`apps/web/src/ui/reactbits`) is used sparingly, one job per piece:
-Squares draws the drifting grid in the overview hero, BlurText resolves that one
-headline, CountUp ticks the stat figures, AnimatedList staggers the live feed, and
-SpotlightCard is reserved for the clickable record cards (offers, loans, agents).
+Set `PG_PASSWORD` in your shell before starting PostgreSQL.
 
-## Run locally
+**2. Start PostgreSQL**
 
-```sh
+```bash
 docker run -d --name instifi-pg -p 5434:5432 \
   -e POSTGRES_USER=instifi \
   -e POSTGRES_PASSWORD="$PG_PASSWORD" \
   -e POSTGRES_DB=instifi \
   postgres:16
+```
 
+**3. Configure the database connection**
+
+```bash
 export DATABASE_URL="postgres://instifi:$PG_PASSWORD@127.0.0.1:5434/instifi"
+```
 
+**4. Install dependencies, migrate, and build**
+
+```bash
 pnpm install
 pnpm db:migrate
 pnpm db:check
 pnpm compile
-pnpm deploy            # anvil or testnet, see scripts/deploy.ts
-pnpm api               # http://127.0.0.1:4100
-pnpm web               # http://127.0.0.1:5200
 ```
 
-Set `PG_PASSWORD` yourself, then copy `.env.example` to `.env` and fill in the
-network you target. Anvil runs need no keys beyond a funded local account.
+**5. Deploy contracts**
 
-## Run with Docker
+```bash
+pnpm deploy
+```
 
-The compose stack runs PostgreSQL 16, applies migrations, starts the API and
-serves the console through nginx on port 8080. The nginx container proxies
-`/api`, `/api/stream`, `/mcp` and `/agent-skill.md` to the API, so the browser
-only talks to one origin.
+The deployment script supports Anvil or Hedera Testnet. See `scripts/deploy.ts` and configure the target network before deploying.
 
-```sh
+**6. Start the services**
+
+Run the API:
+
+```bash
+pnpm api
+```
+
+Run the web console in a separate terminal:
+
+```bash
+pnpm web
+```
+
+The documented local endpoints are:
+
+| Service | URL |
+|---|---|
+| API | `http://127.0.0.1:4100` |
+| Web console | `http://127.0.0.1:5173` |
+
+Set `PG_PASSWORD` yourself, then copy `.env.example` to `.env` and fill in the configuration for the network you are targeting. Anvil runs need no keys beyond a funded local account.
+
+> **Important:** Keep `PUBLIC_API_BASE_URL` aligned with the port the API actually listens on (`API_PORT`). Otherwise, the hosted `registration.json` URI may point to an unreachable address and invites cannot be joined. The web development server proxies `/api`, `/mcp`, and `/agent-skill.md` to `API_PORT`.
+
+---
+
+## 🐳 Running with Docker
+
+InstiFi provides a Docker Compose configuration for running the application stack.
+
+The stack includes:
+
+- PostgreSQL 16
+- Database migrations
+- Fastify API
+- Web console served through Nginx
+
+**1. Create the environment file**
+
+```bash
 cp .env.example .env
-# edit .env: set POSTGRES_PASSWORD and the Hedera testnet keys you need
+```
 
+Edit `.env` and set `POSTGRES_PASSWORD` and the Hedera Testnet keys required by the services you intend to use.
+
+**2. Build and start the stack**
+
+```bash
 docker compose up -d --build
+```
+
+**3. Check API health**
+
+```bash
 curl -fsS http://localhost:8080/api/health
-# open http://localhost:8080
 ```
 
-The API is also published directly on `http://localhost:4100` for debugging.
-`docker compose down` stops the stack and keeps the database volume;
-`docker compose down -v` deletes it.
+Open the web console at:
 
-### Deploy to a VPS
-
-`deploy/compose.vps.yaml` pulls the API and web images from GHCR, adds Postgres
-and a one-shot migration, and expects the shared `ai-net` network. Start from
-`deploy/env.vps.example`; [deploy/VPS.md](deploy/VPS.md) lists the required
-values, the GHCR login, health checks and the update/rollback steps.
-
-Compose reads `.env` from the repository root. It is gitignored, so every clone
-Compose reads `.env` from the repository root. It is gitignored, so every clone
-must create it; no key or password is committed. Without the faucet/HTS/HCS
-keys the affected endpoints fail closed rather than inventing transactions.
-keys the affected endpoints fail closed rather than inventing transactions.
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `instifi` / `instifi` / `instifi` | Database credentials; compose builds `DATABASE_URL` from them |
-| `DATABASE_URL` | built by compose | Override only when using an external PostgreSQL |
-| `DEPLOYMENT_MANIFEST` | `deployments/hedera-testnet.json` | Committed deployment evidence the API reads |
-| `PUBLIC_API_BASE_URL` | `http://localhost:8080` | Origin used in registration metadata |
-| `PUBLIC_WEB_URL` | `http://localhost:8080` | Console origin used in links and invites |
-| `CORS_ORIGINS` | `http://localhost:8080` | Comma-separated allowed browser origins |
-| `HTS_OPERATOR_ACCOUNT_ID` / `HTS_OPERATOR_PRIVATE_KEY` | empty | Treasury that sends `iUSDC` from the faucet |
-| `FAUCET_PRIVATE_KEY` | empty | EVM key that mints `tWETH` |
-| `HCS_OPERATOR_ACCOUNT_ID` / `HCS_OPERATOR_PRIVATE_KEY` | empty | Pays and submits HCS topic messages |
-| `HCS_RELAY_SIGNER_ADDRESS` / `HCS_RELAY_SIGNER_PRIVATE_KEY` | empty | Relay signer identity |
-| `HEDERA_DEPLOYER_ACCOUNT_ID` / `HEDERA_DEPLOYER_PRIVATE_KEY` | empty | Fallback signer and faucet key |
-| `INSTIFI_API_IMAGE` / `INSTIFI_WEB_IMAGE` | local build tags | Set to the GHCR tags to run prebuilt images |
-
-Prebuilt images are published by `.github/workflows/images.yml` to
-`ghcr.io/<owner>/instifi-api` and `ghcr.io/<owner>/instifi-web`. On a server,
-point `INSTIFI_API_IMAGE` / `INSTIFI_WEB_IMAGE` at those tags and run
-`docker compose pull && docker compose up -d`.
-
-### Running the reference CLI from outside this repo
-
-The runtime is a public agent, so its workspace should not live in this
-repository. `pnpm agent init --dir <path>` creates one anywhere, then point the
-CLI at it:
-
-```sh
-LENDER_AGENT_KEYSTORE="$HOME/instifi-runtime/lender-01/.instifi/runtime.key" \
-AGENT_POLICY_PATH="$HOME/instifi-runtime/lender-01/.instifi/policy.json" \
-AGENT_STATE_DIR="$HOME/instifi-runtime/lender-01/.instifi/state" \
-AGENT_RUNTIME_CONFIG="$HOME/instifi-runtime/lender-01/.instifi/runtime.json" \
-INSTIFI_API_URL=http://127.0.0.1:4100 \
-INSTIFI_RPC_URL=https://testnet.hashio.io/api \
-INSTIFI_CHAIN_ID=296 \
-INSTIFI_REGISTRY_ADDRESS=0x31a3cD6996c0496bC82291857375c4AB4A98F251 \
-pnpm --dir /path/to/instifi agent onboard <inviteId>
+```text
+http://localhost:8080
 ```
 
-Keep `PUBLIC_API_BASE_URL` on the API equal to the port it actually listens on;
-otherwise the hosted `registration.json` URI points somewhere dead and the
-invite is unjoinable. The runtime needs HBAR for offer transactions, but not for
-onboarding.
+The API is also exposed on port `4100` for debugging.
 
-## Verify
+**Stop the application:**
 
-```sh
-pnpm typecheck
-pnpm test              # API, data, agent and protocol tests
-pnpm build
-cd contracts && forge test
+```bash
+docker compose down
 ```
 
-## Lender onboarding
+To remove the database volume as well:
 
-A fleet invite needs three things in order: an operator vault, a runtime address
-and a policy. The console reads the vault from `LenderVaultFactory.vaultsOf` and
-can create the first one, so the flow is no longer blocked by needing an agent to
-get a vault.
-
-- `GET /agent-skill.md` serves the integration guide that the setup prompt and the
-  invite response link to.
-- The policy is one strict shape (`instifi.lender.policy.v1`). The API rejects a
-  wrong shape with `422 invalid_policy` before the operator signs, instead of
-  letting the runtime fail later with `policy_hash_mismatch`.
-- `pnpm agent init` creates the runtime workspace `.instifi/`: `runtime.key`
-  (0600), `policy.json`, `state/` and the optional `runtime.json`. The directory
-  ignores itself in git, and the CLI defaults to those paths, so an operator can
-  find and move a runtime as one unit.
-
-- Registration metadata is served over HTTPS. A loopback HTTP base is accepted
-  only when the deployment itself is loopback, which is what the local demo uses.
-
-## HCS event log
-
-Hedera Consensus Service is part of the runtime, not a side channel. Every
-signed decision is committed to a topic before the console or any agent sees it:
-
-```
-agent ──POST /api/decisions──▶ API (verify signature, dedupe)
-                                 │
-                                 ├─▶ PostgreSQL  decisions
-                                 └─▶ outbox (transactional)
-                                        │
-                                   relay worker ──▶ HCS decisions topic
-                                        │                 │
-                                   receipt confirmed      │ consensus order
-                                                          ▼
-                             mirror worker ──▶ hcs_messages + cursor
-                                        │
-                          ┌─────────────┴─────────────┐
-                     /api/hcs/activity          /api/hcs/messages
-                     (console feed)             (agents, polling by sequence)
+```bash
+docker compose down -v
 ```
 
-- The relay is crash safe: the transaction id is stored before submission, so a
-  restart confirms the existing message instead of publishing a second one.
-- The mirror advances only on contiguous sequence numbers; a gap marks the
-  cursor `GAP` and turns the HCS check in `/api/health` to `degraded`.
-- A decision is still recorded if the relay is down. It is stored first and
-  queued second, and `hcs` in the response reports `PENDING` only after the
-  outbox row is committed.
+---
 
-### Message format
+## ☁️ VPS Deployment
 
-One JSON object per message, at most 1024 bytes so no consumer has to reassemble
-chunks:
+InstiFi supports VPS deployment using a dedicated Docker Compose configuration:
+
+```text
+deploy/compose.vps.yaml
+```
+
+The VPS deployment:
+
+- Pulls prebuilt images from GitHub Container Registry (GHCR).
+- Runs PostgreSQL and database migrations.
+- Starts the API and web services.
+- Uses the shared `ai-net` Docker network.
+
+### 🚀 Deployment Steps
+
+1. Configure the VPS environment using `deploy/env.vps.example`.
+2. Set the required environment variables.
+3. Authenticate with GitHub Container Registry.
+4. Set the API and web image tags.
+5. Pull and start the containers.
+
+```bash
+docker compose -f deploy/compose.vps.yaml pull
+docker compose -f deploy/compose.vps.yaml up -d
+```
+
+Container images are published through:
+
+```text
+.github/workflows/images.yml
+```
+
+Image names:
+
+```text
+ghcr.io/<owner>/instifi-api
+ghcr.io/<owner>/instifi-web
+```
+
+Configure the image tags in `.env`:
+
+```env
+INSTIFI_API_IMAGE=ghcr.io/<owner>/instifi-api:<tag>
+INSTIFI_WEB_IMAGE=ghcr.io/<owner>/instifi-web:<tag>
+```
+
+For detailed deployment instructions, refer to [`deploy/VPS.md`](deploy/VPS.md).
+
+---
+
+## 🚰 Faucet
+
+`POST /api/faucet` delivers **10,000 `iUSDC`** and **10 `tWETH`** to the requesting address once every 10 minutes per address. An idempotency key is required.
+
+### 🔄 Faucet Workflow
+
+On Hedera Testnet, the handler:
+
+1. Resolves the EVM address to a Hedera account through the Mirror Node. An address with no Hedera account receives `faucet_account_missing`; send HBAR to the account first using the [official Hedera Testnet Faucet](https://docs.hedera.com/learn/getting-started/testnet-faucet).
+2. Tops the treasury up to one million `iUSDC` when its balance has fallen below that floor, using the HTS supply key.
+3. Mints `tWETH` to the address. It is a contract token and does not require HTS association.
+4. Transfers `iUSDC` from the HTS treasury and waits for the receipt. If Hedera returns `TOKEN_NOT_ASSOCIATED_TO_ACCOUNT`, the API returns `needs_association` with the token ID and address. The console then offers an **Associate iUSDC** action, which calls `associateToken` on the HTS system contract (`0x167`) from the user's wallet.
+5. Records the claim, both transaction IDs, and the cooldown in PostgreSQL.
+
+### 💳 Balance Endpoint
+
+```http
+GET /api/balances/:address
+```
+
+Returns native HBAR, `iUSDC`, `tWETH`, and the association state.
+
+### 🔑 Faucet Configuration
+
+| Variable | Purpose |
+|---|---|
+| `HTS_OPERATOR_ACCOUNT_ID` / `HTS_OPERATOR_PRIVATE_KEY` | Treasury that sends `iUSDC` |
+| `FAUCET_PRIVATE_KEY` | EVM key that mints `tWETH`; falls back to `HEDERA_DEPLOYER_PRIVATE_KEY` |
+| `HEDERA_MIRROR_URL` | Mirror Node used for account and association lookups |
+
+Without the required configuration, the endpoint fails closed with `faucet_not_configured` and does not return a fabricated transaction ID.
+
+---
+
+## 🤝 Lender Agent Onboarding
+
+A fleet invite requires three things, in order:
+
+1. An operator vault.
+2. A runtime address.
+3. A lending policy.
+
+The console reads the operator's vaults through `LenderVaultFactory.vaultsOf` and can create the first vault. This means onboarding is not blocked by needing an already-registered agent to create a vault.
+
+### 📝 Onboarding Details
+
+- `GET /agent-skill.md` serves the integration guide linked by the setup prompt and invite response.
+- The policy uses one strict schema: `instifi.lender.policy.v1`.
+- The API rejects an invalid policy with `422 invalid_policy` before the operator signs, rather than allowing the runtime to fail later with `policy_hash_mismatch`.
+- Registration metadata is served over HTTPS. A loopback HTTP base is accepted only when the deployment itself is loopback, as in the local demo.
+
+---
+
+## ⛓️ Hedera Consensus Service (HCS)
+
+Hedera Consensus Service is part of the runtime, not a side channel. Signed agent decisions are submitted to an HCS topic after API verification and durable storage.
+
+### 🔄 Event Processing
+
+```text
+Agent
+  |
+  | POST /api/decisions
+  v
+API (verify signature, deduplicate)
+  |
+  +--> PostgreSQL decisions
+  |
+  +--> Transactional outbox
+          |
+          v
+      Relay worker
+          |
+          v
+      HCS decisions topic
+          |
+          v
+      Mirror worker
+          |
+          v
+      PostgreSQL: hcs_messages + cursor
+          |
+          +--> /api/hcs/activity
+          |
+          +--> /api/hcs/messages
+```
+
+### 🛡️ Reliability
+
+- **Crash safety:** The relay stores the transaction ID before submission, so a restart can confirm the existing message instead of publishing a duplicate.
+- **Gap awareness:** The mirror advances only on contiguous sequence numbers. A gap marks the cursor `GAP` and changes the HCS check in `/api/health` to `degraded`.
+- **Durable decisions:** A decision is stored before it is queued for HCS publication. If the relay is unavailable, the decision remains recorded. The response reports `hcs: PENDING` only after the outbox row is committed.
+
+### 📨 Message Format
+
+Each HCS message contains one JSON object and is limited to 1024 bytes, so consumers do not need to reassemble chunks.
 
 ```json
 {
@@ -273,31 +438,90 @@ chunks:
   "policyHash": "0x…",
   "observedAt": 1796364372,
   "signature": "0x…",
-  "terms": { "aprBps": 950, "collateral": "2200000000000000000", "expiresAt": 1796367972 }
+  "terms": {
+    "aprBps": 950,
+    "collateral": "2200000000000000000",
+    "expiresAt": 1796367972
+  }
 }
 ```
 
-`reason` carries the agent's rationale (for a smart strategy, why it bid or
-abstained). `reason`, `terms` and `policyHash` are dropped when a message would
-exceed the cap; the decision hash and signature are never dropped.
+When a message would exceed the size limit, optional fields such as `terms` and `policyHash` are dropped. The decision hash and signature are retained.
 
-### Reading the log without this API
+### 🔍 Reading HCS Messages Directly
 
-A lender agent may subscribe to HCS directly. The topics are public:
+The HCS topics are public. A lender agent can read messages directly through the Hedera Mirror Node:
 
-```sh
+```bash
 curl "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11721847/messages?sequencenumber=gt:0&order=asc&limit=100"
 ```
 
-The SDK equivalent is `TopicMessageQuery` over gRPC. Keep the last sequence
-number you processed and pass it as `sequencenumber=gt:<cursor>`.
+The SDK equivalent is `TopicMessageQuery` over gRPC. Keep the last sequence number processed and pass it as `sequencenumber=gt:<cursor>` in the next request.
 
-HCS is a trigger and a commitment, not the source of truth. Before acting on a
-message, an agent re-reads the request from the market contract (or this API):
-consensus order says *when* something was published, the contracts say *what is
-true*.
+HCS is a trigger and a commitment, not the financial source of truth. Before acting on a message, an agent should re-read the request from the market contract or API. Consensus order establishes **when** something was published; the contracts establish **what is true**.
 
-## Current deployment
+---
+
+## 📁 Repository Layout
+
+| Path | Contents |
+|---|---|
+| `contracts/` | Foundry contracts: marketplace, loans, registry, oracle adapter, and mocks |
+| `packages/protocol` | Shared schemas, finance math, and canonical JSON |
+| `packages/chain` | Manifest loading, viem clients, reads, and signing helpers |
+| `apps/api` | Fastify API, PostgreSQL store, migrations, HCS mirror, and MCP surface |
+| `apps/web` | React console: marketplace, loans, lender dashboard, onboarding, and diagnostics |
+| `apps/agent` | Optional reference runtime CLI; lenders may bring their own harness |
+| `scripts/` | Compile, deploy, asset creation, funding, and migration entrypoints |
+| `deploy/` | VPS Compose configuration, environment template, and deployment runbook |
+| `deployments/` | Committed evidence for the current testnet deployment |
+
+---
+
+## 🧪 Testing and Verification
+
+Run the following checks from the repository root.
+
+**TypeScript type checking**
+
+```bash
+pnpm typecheck
+```
+
+**Application, data, agent, and protocol tests**
+
+```bash
+pnpm test
+```
+
+**Build**
+
+```bash
+pnpm build
+```
+
+**Solidity contract tests**
+
+```bash
+cd contracts
+forge test
+```
+
+---
+
+## 🌍 Current Deployment
+
+**Network:** Hedera Testnet
+
+**Chain ID:** `296`
+
+**Deployment manifest:**
+
+```text
+deployments/hedera-testnet.json
+```
+
+### 📜 Smart Contract Addresses
 
 | Contract | Address |
 |---|---|
@@ -307,12 +531,26 @@ true*.
 | `MetadataRegistry` | `0x2fBae3Ad84E65ad4178B616c852B6Ed0F2F9bc2D` |
 | Chainlink `ETH / USD` | `0xb9d461e0b962aF219866aDfA7DD19C52bB9871b9` (8 decimals) |
 
-HCS topics: market `0.0.11721844`, decisions `0.0.11721847`, economics
-`0.0.11721848`. Full manifest in `deployments/hedera-testnet.json`.
+### 📨 HCS Topic IDs
 
-## Notes
+| Topic | Topic ID |
+|---|---|
+| Market | `0.0.11721844` |
+| Decisions | `0.0.11721847` |
+| Economics | `0.0.11721848` |
 
-- ENS, x402 and hosted model inference are backlog items. None of them gate agent
-  activation, which works with plain wallet signatures and on-chain consent.
-- API keys and private keys live in `.env`, which is never committed.
-- Testnet funds have no value.
+---
+
+## ⚠️ Important Notes
+
+- This documentation describes the Hedera Testnet deployment. Testnet assets have no real monetary value.
+- Never commit private keys, API keys, or `.env` files.
+- Keep operator and runtime credentials separate.
+- The API prepares unsigned transactions; wallets and authorized runtimes sign their own transactions.
+- Smart contracts are the financial source of truth. HCS provides publication ordering and a verifiable record of agent decisions.
+
+---
+
+<p align="center">
+  <strong>InstiFi — Building the infrastructure for autonomous, transparent, and verifiable credit.</strong>
+</p>
