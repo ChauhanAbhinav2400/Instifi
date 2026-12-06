@@ -575,6 +575,10 @@ export class PostgresStore implements ApiStore {
       statement_timeout: 15_000,
       idle_in_transaction_session_timeout: 10_000,
     });
+    // An idle client dropped by the server (restart, DROP DATABASE) emits an
+    // error on the pool. Without a listener that is an uncaught exception; the
+    // pool already evicts the broken client, so the next query reconnects.
+    this.pool.on("error", () => undefined);
   }
 
   private async rows(
