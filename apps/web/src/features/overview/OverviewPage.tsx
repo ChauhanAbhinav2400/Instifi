@@ -22,7 +22,7 @@ export default function OverviewPage() {
   const wallet = useWallet();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents?source=db", { interval: POLL.live });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
   const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=50", {
     interval: POLL.live,
   });
@@ -31,13 +31,19 @@ export default function OverviewPage() {
     { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
   const activity = useApiQuery<HcsActivity>("/api/hcs/activity?limit=4", { interval: POLL.live });
+  const vaults = useApiQuery<{ availableLiquidity: string }>("/api/vaults/summary", {
+    interval: POLL.slow,
+  });
 
   // Retired agents keep their history but are not lenders any more.
   const agentList = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
-  const liquidity = sumAtomic(agentList.map((agent) => agent.vaultAccounting?.availableLiquidity));
+  // Free cash across every registered lender vault, read once per vault.
+  const liquidity = vaults.data?.availableLiquidity ?? "0";
   // Active means a runtime that is actually up right now: the DB heartbeat, not
   // the registry, which only says the agent is allowed to act.
   const activeAgents = agentList.filter((agent) => agent.status === "ACTIVE" && agent.online).length;
+  // Capital is the sum over every registered lender, online or not. Vault
+  // accounting lives on chain, so this list cannot come from the synced rows.
   const openRequests = requests.data?.requests?.length ?? 0;
   const myActiveLoans = (loans.data?.loans ?? []).filter((loan) => loan.status === "ACTIVE").length;
   const topLenders = [...agentList]
@@ -82,7 +88,7 @@ export default function OverviewPage() {
           value={formatToken(liquidity, config.loanAsset.decimals)}
           unit={config.loanAsset.symbol}
           hint="Free liquidity, excluding reserved and disbursed capital."
-          loading={agents.loading && !agents.data}
+          loading={vaults.loading && !vaults.data}
         />
         <StatTile
           label="Active lenders"
