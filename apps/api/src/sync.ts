@@ -187,9 +187,45 @@ export async function syncLoanFromChain(ctx: ServiceContext, loanId: string): Pr
   return true;
 }
 
+/** Where the rotating tail of each id family resumes on the next pass. */
+export interface SyncCursors {
+  agents: number;
+  requests: number;
+  loans: number;
+}
+
+/**
+ * The ids one pass converges when there are more than `limit`: the newest half
+ * of the window (where activity is) plus a rotating slice of the older ids, so
+ * every id is revisited within a bounded number of passes. Ids are 1-based.
+ */
+export function syncWindow(
+  count: number,
+  limit: number,
+  cursor = 1,
+): { ids: string[]; next: number } {
+  const total = Math.max(0, Math.floor(count));
+  const size = Math.max(1, Math.floor(limit));
+  if (total <= size) {
+    return { ids: Array.from({ length: total }, (_, i) => String(i + 1)), next: 1 };
+  }
+  const newestSize = Math.ceil(size / 2);
+  const olderEnd = total - newestSize;
+  const tailSize = size - newestSize;
+  const ids: string[] = [];
+  let next = cursor >= 1 && cursor <= olderEnd ? cursor : 1;
+  if (tailSize > 0) {
+    const end = Math.min(next + tailSize - 1, olderEnd);
+    for (let id = next; id <= end; id += 1) ids.push(String(id));
+    next = end + 1 > olderEnd ? 1 : end + 1;
+  }
+  for (let id = olderEnd + 1; id <= total; id += 1) ids.push(String(id));
+  return { ids, next };
+}
+
 export async function syncFromChain(
   ctx: ServiceContext,
-  options: { limit?: number } = {},
+  options: { limit?: number; cursors?: SyncCursors } = {},
 ): Promise<SyncResult> {
   const limit = options.limit ?? 200;
   if (!ctx.chain.available) return { ...EMPTY, skipped: true };
@@ -197,17 +233,24 @@ export async function syncFromChain(
   if (!counts) return { ...EMPTY, skipped: true };
 
   const result: SyncResult = { ...EMPTY, skipped: false };
-  const ids = (count: number) => Array.from({ length: Math.min(count, limit) }, (_, i) => String(i + 1));
+  // Only the oldest `limit` ids used to be read, so once a deployment passed
+  // that many agents/requests/loans the newest (the active ones) never synced.
+  const cursors = options.cursors;
+  const ids = (family: keyof SyncCursors, count: number) => {
+    const window = syncWindow(count, limit, cursors?.[family] ?? 1);
+    if (cursors) cursors[family] = window.next;
+    return window.ids;
+  };
 
-  for (const agentId of ids(counts.agents)) {
+  for (const agentId of ids("agents", counts.agents)) {
     if (await syncAgentFromChain(ctx, agentId)) result.agents += 1;
   }
-  for (const requestId of ids(counts.requests)) {
+  for (const requestId of ids("requests", counts.requests)) {
     const synced = await syncRequestFromChain(ctx, requestId, { limit });
     if (synced.request) result.requests += 1;
     result.offers += synced.offers;
   }
-  for (const loanId of ids(counts.loans)) {
+  for (const loanId of ids("loans", counts.loans)) {
     if (await syncLoanFromChain(ctx, loanId)) result.loans += 1;
   }
   return result;
@@ -304,12 +347,13 @@ export function startChainSync(
   };
   let stopped = false;
   let running = false;
+  const cursors: SyncCursors = { agents: 1, requests: 1, loans: 1 };
 
   const runOnce = async (): Promise<SyncResult> => {
     if (running || stopped) return { ...EMPTY, skipped: true };
     running = true;
     try {
-      const result = await syncFromChain(ctx, { limit: options.limit });
+      const result = await syncFromChain(ctx, { limit: options.limit, cursors });
       status.lastRunAt = now();
       status.lastError = result.error;
       if (!result.skipped) {
