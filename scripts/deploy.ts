@@ -30,12 +30,15 @@ import {
 // an overdue payment can be tested without warping time.
 const LOCAL_INTERVAL = 300n;
 const LOCAL_GRACE = 60n;
-const LOCAL_ORACLE_MAX_AGE = 3600;
+// The local FixedPriceOracle never updates on its own, so a 1h maxAge made
+// offers and accepts revert an hour into a session. Local only: 1 year.
+const LOCAL_ORACLE_MAX_AGE = 365 * 24 * 60 * 60;
 const TESTNET_INTERVAL = 30n * 24n * 60n * 60n;
 const TESTNET_GRACE = 3n * 24n * 60n * 60n;
 const MAX_LTV_BPS = 8000;
 const HAIRCUT_BPS = 1000;
 const LOCAL_PRICE_6 = 3000n * 1_000_000n;
+const LOCAL_POOL_FUNDING = 50_000n * 10n ** 6n;
 
 const ERC20_ABI = [
   { type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] },
@@ -524,6 +527,11 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     const metadata = await deployOne(ctx, "MetadataRegistry", "MetadataRegistry", [registry.address]);
 
     await send(ctx, "InstallmentLoan", loans.address, "installMarketplace", [marketplace.address]);
+    // Registration only accepts vaults this factory created.
+    const installedFactory = await read(manifest, "LenderAgentRegistry", registry.address, "vaultFactory");
+    if (String(installedFactory).toLowerCase() !== factory.address.toLowerCase()) {
+      await send(ctx, "LenderAgentRegistry", registry.address, "installVaultFactory", [factory.address]);
+    }
 
     const escrow = getAddress(await read(manifest, "InstallmentLoan", loans.address, "escrow"));
     const pool = getAddress(await read(manifest, "InstallmentLoan", loans.address, "pool"));
@@ -552,6 +560,7 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
       LenderVaultFactory: factory.hash,
       MetadataRegistry: metadata.hash,
     };
+    manifest.schedule = { intervalSeconds: Number(LOCAL_INTERVAL), graceSeconds: Number(LOCAL_GRACE) };
     manifest.oracle = {
       kind: "simulation",
       maxAge: LOCAL_ORACLE_MAX_AGE,
@@ -563,6 +572,14 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     await send(ctx, "MockToken", tWETH.address, "mint", [borrower, 100n * 10n ** 18n]);
     manifest.borrower = borrower;
     console.log(`seeded borrower ${borrower} with 100000 iUSDC and 100 tWETH`);
+
+    // Without backstop liquidity every liquidation reverts with
+    // Pool__InsufficientLiquidity, and the console has no pool-funding action.
+    const poolFunding = LOCAL_POOL_FUNDING;
+    await send(ctx, "MockToken", iUSDC.address, "mint", [governor, poolFunding]);
+    await send(ctx, "MockToken", iUSDC.address, "approve", [pool, poolFunding]);
+    await send(ctx, "LiquidationPool", pool, "fund", [poolFunding]);
+    console.log(`funded the liquidation pool with ${poolFunding / 10n ** 6n} iUSDC`);
   } else {
     const pre = preflightResult.testnet;
     if (!pre) throw new Error("internal: testnet preflight missing");
@@ -597,6 +614,11 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     const metadata = await deployOne(ctx, "MetadataRegistry", "MetadataRegistry", [registry.address]);
 
     await send(ctx, "InstallmentLoan", loans.address, "installMarketplace", [marketplace.address]);
+    // Registration only accepts vaults this factory created.
+    const installedFactory = await read(manifest, "LenderAgentRegistry", registry.address, "vaultFactory");
+    if (String(installedFactory).toLowerCase() !== factory.address.toLowerCase()) {
+      await send(ctx, "LenderAgentRegistry", registry.address, "installVaultFactory", [factory.address]);
+    }
 
     const escrow = getAddress(await read(manifest, "InstallmentLoan", loans.address, "escrow"));
     const pool = getAddress(await read(manifest, "InstallmentLoan", loans.address, "pool"));
@@ -633,6 +655,10 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
       decimals: 6,
       kind: "hts",
       tokenId: sidecar.tokenId,
+    };
+    manifest.schedule = {
+      intervalSeconds: Number(TESTNET_INTERVAL),
+      graceSeconds: Number(TESTNET_GRACE),
     };
     manifest.oracle = {
       kind: "chainlink",

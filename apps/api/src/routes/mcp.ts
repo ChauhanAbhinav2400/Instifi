@@ -321,7 +321,7 @@ function rpcError(
   };
 }
 
-function toolCatalog(): ToolDefinition[] {
+export function toolCatalog(): ToolDefinition[] {
   const object = (properties: Record<string, unknown>, required: string[] = []) => ({
     type: "object",
     properties,

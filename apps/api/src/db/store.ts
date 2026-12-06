@@ -397,11 +397,13 @@ export interface Store {
     status: HcsCursorRow["status"];
     lastError: string | null;
   }): Promise<void>;
+  /** Ascending by sequence; `newest` keeps the last `limit` rows, not the first. */
   listHcsMessages(input: {
     chainId: number;
     topicKind?: string;
     afterSequence?: string;
     limit: number;
+    newest?: boolean;
   }): Promise<HcsMessageRow[]>;
 
   // audit and test helpers
@@ -948,6 +950,10 @@ export class MemoryStore implements Store {
       status: dead ? "DEAD" : "PENDING",
       leaseOwner: null,
       leaseExpiresAt: null,
+      // A definite failure burns this transaction id; the next attempt must
+      // generate a fresh one instead of resubmitting it until it expires.
+      transactionId: null,
+      submittedAt: null,
       lastError: input.error,
       availableAt: new Date(now.getTime() + backoffSeconds * 1000),
       updatedAt: now,
@@ -1067,14 +1073,15 @@ export class MemoryStore implements Store {
     topicKind?: string;
     afterSequence?: string;
     limit: number;
+    newest?: boolean;
   }): Promise<HcsMessageRow[]> {
     const after = input.afterSequence ? BigInt(input.afterSequence) : 0n;
-    return [...this.hcsMessages.values()]
+    const sorted = [...this.hcsMessages.values()]
       .filter((row) => row.chainId === input.chainId)
       .filter((row) => (input.topicKind ? row.topicKind === input.topicKind : true))
       .filter((row) => BigInt(row.sequenceNumber) > after)
-      .sort((left, right) => Number(BigInt(left.sequenceNumber) - BigInt(right.sequenceNumber)))
-      .slice(0, input.limit)
+      .sort((left, right) => Number(BigInt(left.sequenceNumber) - BigInt(right.sequenceNumber)));
+    return (input.newest ? sorted.slice(-input.limit) : sorted.slice(0, input.limit))
       .map((row) => clone(row));
   }
 

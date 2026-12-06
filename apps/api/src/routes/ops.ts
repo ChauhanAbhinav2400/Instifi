@@ -5,12 +5,12 @@ import { AppError, parseWith } from "../errors.ts";
 import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
-import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, HeartbeatBody, type DecisionView } from "../schemas.ts";
+import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsActivityQuery, HcsMessagesQuery, SyncTxBody, HeartbeatBody, type DecisionView } from "../schemas.ts";
 import { decisionView, readOracle, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
 import { CONTRACT_ABIS } from "../content/contracts.ts";
-import { LOCAL_NATIVE_AMOUNT } from "../faucet.ts";
+import { LOCAL_NATIVE_AMOUNT, collateralDeliveredBy } from "../faucet.ts";
 import { dedupeHcsMessages, hcsMessageView } from "../hcs/view.ts";
 import { LEADERBOARD_CAPS, LEADERBOARD_WEIGHTS, scoreLeaderboard } from "../leaderboard.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
@@ -18,6 +18,8 @@ import { mirrorHealth } from "../db/hcs-mirror.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
 import { decisionQuotaVerdict, isDuplicateAbstain } from "../decision-limits.ts";
 import { HEARTBEAT_MIN_INTERVAL_SECONDS, heartbeatMessage } from "../agent-heartbeat.ts";
+import { syncTransaction } from "../sync.ts";
+import { toolCatalog } from "./mcp.ts";
 
 const RATE = (max: number): RouteShorthandOptions => ({
   config: { rateLimit: { max, timeWindow: "1 minute" } },
@@ -197,6 +199,110 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   });
 
   /* ---------------------------------------------------------------- */
+  /* GET /api/diagnostics                                             */
+  /* ---------------------------------------------------------------- */
+  // Read-only projection for the diagnostics page. Composed from the same
+  // reads as /config and /health; it never echoes env values or secrets, and
+  // the RPC URL is reduced to its host so keys in the path or query stay out.
+  mount(app, API_BASES, "/diagnostics", async (_request, reply) => {
+    const [health, rpcChainId, rpcBlock, oracle, contracts] = await Promise.all([
+      store.health(),
+      chain.available ? chain.chainId().catch(() => null) : Promise.resolve(null),
+      chain.available ? chain.blockNumber().catch(() => null) : Promise.resolve(null),
+      readOracle(ctx).catch(() => null),
+      Promise.all(
+        Object.entries(config.contracts).map(async ([name, address]) => {
+          const present = chain.available ? await chain.hasCode(address).catch(() => null) : null;
+          return [name, { address, codePresent: present === true }] as const;
+        }),
+      ),
+    ]);
+    const event = ctx.eventIndexer?.status() ?? null;
+    const sync = ctx.chainSync?.status() ?? null;
+    const indexerError = event?.lastError ?? sync?.lastError ?? null;
+    const lastBlock = event?.cursor ?? rpcBlock ?? "0";
+    const lagBlocks =
+      rpcBlock !== null && /^\d+$/.test(lastBlock) && BigInt(rpcBlock) > BigInt(lastBlock)
+        ? Number(BigInt(rpcBlock) - BigInt(lastBlock))
+        : 0;
+    const hcsState = hcs?.status() ?? null;
+
+    let status: "ok" | "degraded" | "unavailable" = "ok";
+    if (
+      config.manifestError ||
+      health.status !== "ok" ||
+      (rpcChainId !== null && rpcChainId !== config.chainId)
+    ) {
+      status = "unavailable";
+    } else if (!chain.available || rpcChainId === null || !oracle?.fresh || indexerError) {
+      status = "degraded";
+    }
+
+    reply.header("cache-control", "no-store");
+    return {
+      checkedAt: now(),
+      api: {
+        version: "1.4.0",
+        uptimeSeconds: Math.max(0, Math.floor(process.uptime())),
+        status,
+      },
+      network: {
+        name: config.network,
+        chainId: config.chainId,
+        rpcHost: redactedRpcHost(config.rpcUrl),
+        blockNumber: rpcBlock ?? "0",
+      },
+      capabilities: config.capabilities,
+      manifest: {
+        schemaVersion: "instifi.lender",
+        deploymentBlock: config.deploymentBlock ?? "0",
+        oracle: {
+          kind: config.oracle.kind,
+          source: config.oracle.source,
+          maxAge: config.oracle.maxAgeSeconds,
+        },
+      },
+      contracts: Object.fromEntries(contracts),
+      oracle: {
+        price: oracle?.price ?? "0",
+        decimals: config.loanAsset.decimals,
+        updatedAt: oracle?.updatedAt ?? 0,
+        ageSeconds: oracle?.ageSeconds ?? 0,
+        stale: !(oracle?.fresh ?? false),
+        source: config.oracle.source,
+      },
+      indexer: {
+        lastBlock,
+        lagBlocks,
+        status: indexerError ? "degraded" : "ok",
+      },
+      database: {
+        status: health.status === "ok" ? "ok" : "unavailable",
+        migrations: dataStore ? "managed" : "not_configured",
+        latencyMs: health.latencyMs ?? 0,
+      },
+      mcp: {
+        enabled: true,
+        url: `${config.apiBase.replace(/\/$/, "")}/mcp`,
+        tools: toolCatalog().map((tool) => tool.name),
+      },
+      hcs: {
+        configured: config.capabilities.hcs,
+        ...(config.topics?.market ? { marketTopic: config.topics.market } : {}),
+        ...(config.topics?.decisions ? { decisionsTopic: config.topics.decisions } : {}),
+        ...(hcsState?.lastSequence && hcsState.lastIngestAt
+          ? {
+              cursor: {
+                sequence: Number(hcsState.lastSequence),
+                consensusTimestamp: hcsState.lastIngestAt,
+              },
+            }
+          : {}),
+      },
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
   /* GET /api/stream                                                  */
   /* ---------------------------------------------------------------- */
   mount(app, API_BASES, "/stream", async (request, reply) => {
@@ -214,6 +320,27 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     await events.attach(reply.raw, ip, lastEventId);
     return reply;
   }, RATE(60));
+
+  /* ---------------------------------------------------------------- */
+  /* POST /api/sync/tx                                                */
+  /* ---------------------------------------------------------------- */
+  // Called by the console right after its own receipt so the next GET shows
+  // the new state instead of waiting for the 15 s sync/indexer cycle. Only the
+  // ids named in the receipt's logs are re-read from the contracts.
+  mountPost(
+    app,
+    API_BASES,
+    "/sync/tx",
+    async (request, reply) => {
+      const body = parseWith(SyncTxBody, request.body);
+      requireProductStore(ctx);
+      const result = await syncTransaction(ctx, body.hash);
+      reply.header("cache-control", "no-store");
+      if (result.status === "pending") reply.code(202);
+      return result;
+    },
+    RATE(60),
+  );
 
   /* ---------------------------------------------------------------- */
   /* POST /api/faucet                                                 */
@@ -235,16 +362,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       throw new AppError("faucet_not_configured", "The faucet is not configured for this network.");
     }
 
-    const existing = await store.getFaucetClaim(body.address);
     const cooldown = 600;
-    if (existing && existing.cooldownEndsAt > now()) {
-      idempotency.abandon("faucet", body.address, key);
-      throw new AppError("faucet_cooldown", "This address claimed tokens within the cooldown window.", {
-        retryAfterSeconds: existing.cooldownEndsAt - now(),
-        cooldownEndsAt: existing.cooldownEndsAt,
-      });
-    }
-
     if (!faucet.available) {
       idempotency.abandon("faucet", body.address, key);
       throw new AppError(
@@ -253,10 +371,49 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       );
     }
 
+    // Take the cooldown window atomically before any funds move. Reading the
+    // claim, funding (slow) and only then inserting let concurrent claims with
+    // different idempotency keys all pass the check and all pay out.
+    const startedAt = now();
+    const reservation = await store.reserveFaucetClaim({
+      address: body.address,
+      chainId: config.chainId,
+      claimedAt: startedAt,
+      tokenAddress: config.loanAsset.address,
+      amountAtomic: faucet.amounts.loan,
+      transactionId: "",
+      collateralTransactionId: "" as `0x${string}`,
+      cooldownEndsAt: startedAt + cooldown,
+    });
+    if (reservation.kind === "cooldown") {
+      idempotency.abandon("faucet", body.address, key);
+      const existing = reservation.existing;
+      throw new AppError("faucet_cooldown", "This address claimed tokens within the cooldown window.", {
+        retryAfterSeconds: Math.max(1, existing.cooldownEndsAt - now()),
+        cooldownEndsAt: existing.cooldownEndsAt,
+      });
+    }
+
     let transfer;
     try {
-      transfer = await faucet.fund(body.address);
+      // Resuming a PARTIAL claim (e.g. after associating the token) only
+      // delivers what is still missing; the collateral is never minted twice.
+      transfer = await faucet.fund(body.address, {
+        collateralTransactionId: reservation.collateralTransactionId,
+      });
     } catch (error) {
+      // Undo the reservation, unless collateral is already on chain: then the
+      // claim stays PARTIAL so the cooldown applies to anything but a retry of
+      // the missing loan transfer.
+      await store
+        .releaseFaucetClaim({
+          address: body.address,
+          chainId: config.chainId,
+          claimedAt: reservation.claimedAt,
+          collateralTransactionId:
+            collateralDeliveredBy(error) ?? reservation.collateralTransactionId,
+        })
+        .catch(() => undefined);
       idempotency.abandon("faucet", body.address, key);
       if (error instanceof AppError) throw error;
       throw new AppError("faucet_failed", (error as Error)?.message?.slice(0, 280) ?? "Faucet failed.");
@@ -265,14 +422,14 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     const claim = {
       address: body.address,
       chainId: config.chainId,
-      claimedAt: now(),
+      claimedAt: reservation.claimedAt,
       tokenAddress: config.loanAsset.address,
       amountAtomic: faucet.amounts.loan,
       transactionId: transfer.loanTransactionId,
       collateralTransactionId: transfer.collateralTransactionId,
       cooldownEndsAt: now() + cooldown,
     };
-    await store.insertFaucetClaim(claim);
+    await store.completeFaucetClaim(claim);
     await store.putAudit("faucet", "claim", body.address.toLowerCase(), {
       address: body.address,
       chainId: config.chainId,
@@ -673,7 +830,8 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   /* ---------------------------------------------------------------- */
   /* GET /api/hcs/activity                                            */
   /* ---------------------------------------------------------------- */
-  mount(app, API_BASES, "/hcs/activity", async (_request, reply) => {
+  mount(app, API_BASES, "/hcs/activity", async (request, reply) => {
+    const query = parseWith(HcsActivityQuery, request.query);
     reply.header("cache-control", "no-store");
     const topics = config.topics;
     if (!topics) {
@@ -712,7 +870,8 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         bindings.map((binding) => ({ chainId: config.chainId, topicId: binding.topicId })),
       ),
       outboxDiagnostics(dataStore).catch(() => null),
-      dataStore.listHcsMessages({ chainId: config.chainId, limit: 50 }),
+      // Over-fetch so duplicate market publishes do not shrink the page.
+      dataStore.listHcsMessages({ chainId: config.chainId, limit: query.limit * 2, newest: true }),
     ]);
     const cursors = await Promise.all(
       bindings.map(async (binding) => {
@@ -754,7 +913,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         lastSequence: Number(worker?.lastSequence ?? 0),
       },
       messages: dedupeHcsMessages(rows)
-        .slice(-20)
+        .slice(-query.limit)
         .reverse()
         .map((row) => hcsMessageView(row, knownDecisions)),
       nextCursor: null,
@@ -859,6 +1018,16 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       ],
     };
   });
+}
+
+/** The RPC host only: credentials, path and query can carry provider keys. */
+function redactedRpcHost(rpcUrl: string | null): string {
+  if (!rpcUrl) return "Not configured";
+  try {
+    return new URL(rpcUrl).host || "Redacted";
+  } catch {
+    return "Redacted";
+  }
 }
 
 function headerValue(value: string | string[] | undefined): string | undefined {

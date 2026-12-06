@@ -173,6 +173,8 @@ export interface LoanRecord {
   recoveredInterest: string | null;
   liquidatedAt: number | null;
   liquidationTxHash: Hex | null;
+  /** Hash of the acceptOffer transaction that created the loan, once indexed. */
+  createdTxHash?: Hex | null;
   schedule: InstallmentRecord[];
   payments: PaymentRecord[];
 }
@@ -210,7 +212,26 @@ export interface FaucetClaim {
   transactionId: string;
   collateralTransactionId: Hex;
   cooldownEndsAt: number;
+  /**
+   * PENDING: reserved, delivery in flight. PARTIAL: the collateral was minted
+   * but the loan asset was not delivered. SENT (or absent): delivered.
+   */
+  status?: FaucetClaimStatus;
 }
+
+export type FaucetClaimStatus = "PENDING" | "SENT" | "PARTIAL";
+
+/** Outcome of atomically taking an address's faucet cooldown window. */
+export type FaucetReservation =
+  | {
+      kind: "reserved";
+      /** Identifies the reserved row; pass it back to complete or release. */
+      claimedAt: number;
+      cooldownEndsAt: number;
+      /** Set when resuming a PARTIAL claim: the collateral already delivered. */
+      collateralTransactionId: Hex | null;
+    }
+  | { kind: "cooldown"; existing: FaucetClaim };
 
 export interface OracleSnapshot {
   view: OracleView;

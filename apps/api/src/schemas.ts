@@ -85,8 +85,9 @@ export const InviteBody = InvitePrepareBody.extend({ signature: Signature }).str
 export const JoinBody = z
   .object({
     runtime: Address,
-    signature: Signature.optional(),
-    signatureDeadline: UnixSeconds.optional(),
+    /** Required: without it anyone who knows the invite id could join and pick the profile. */
+    signature: Signature,
+    signatureDeadline: UnixSeconds,
     /** The runtime may bring its own display profile; it is not policy. */
     profile: Profile.optional(),
   })
@@ -307,6 +308,8 @@ export const LoanView = z
     chainId: z.number().int().positive(),
     borrower: Address,
     vault: Address,
+    /** acceptOffer transaction that created the loan; null until indexed. */
+    txHash: Bytes32.nullable(),
     loanToken: Address,
     collateralToken: Address,
     principal: Atomic,
@@ -467,6 +470,12 @@ export const OfferListQuery = PageQuery.extend({
     .transform((v) => v === "true"),
 }).strict();
 
+export const AgentOffersQuery = z
+  .object({
+    status: OfferStatus.optional(),
+  })
+  .strict();
+
 export const LoanListQuery = PageQuery.extend({
   borrower: Address.optional(),
   vault: Address.optional(),
@@ -499,6 +508,14 @@ export const DecisionsQuery = PageQuery.extend({
 }).strict();
 
 export const FaucetBody = z.object({ address: Address }).strict();
+
+export const SyncTxBody = z.object({ hash: Bytes32 }).strict();
+
+export const HcsActivityQuery = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
 
 export const HcsMessagesQuery = z
   .object({

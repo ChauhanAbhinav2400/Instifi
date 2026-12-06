@@ -7,10 +7,18 @@ import {
   toHex,
   type Address,
   type Hex,
+  type Log,
   type PublicClient,
 } from "viem";
 import { AppError } from "./errors.ts";
 import type { ApiConfig } from "./config.ts";
+
+export interface TransactionReceiptView {
+  status: "success" | "reverted";
+  blockNumber: string;
+  /** Raw logs, when the reader has them; the tx sync decodes them. */
+  logs?: readonly Log[];
+}
 
 export interface OracleReading {
   price: string | null;
@@ -23,6 +31,11 @@ export interface OracleReading {
 
 export interface ChainReads {
   readonly available: boolean;
+  /**
+   * The same reads without the read-through cache. Set by the caching wrapper;
+   * a caller that must see the state right after a receipt reads through it.
+   */
+  readonly uncached?: ChainReads;
   blockNumber(): Promise<string>;
   chainId(): Promise<number | null>;
   getRequest(requestId: string): Promise<Record<string, unknown> | null>;
@@ -65,7 +78,7 @@ export interface ChainReads {
   poolLiquidity(): Promise<string | null>;
   poolHaircutBps(): Promise<number | null>;
   oracle(): Promise<OracleReading>;
-  transactionReceipt(txHash: Hex): Promise<{ status: "success" | "reverted"; blockNumber: string } | null>;
+  transactionReceipt(txHash: Hex): Promise<TransactionReceiptView | null>;
   maxLtvBps(): Promise<number | null>;
   minPrincipal(): Promise<string | null>;
   maxPrincipal(): Promise<string | null>;
@@ -77,6 +90,8 @@ export interface ChainReads {
   /** Highest ids on chain, so a fresh database can hydrate from the deployment. */
   counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null>;
   allowance(token: Address, owner: Address, spender: Address): Promise<string | null>;
+  /** Whether bytecode is deployed at the address; null when it cannot be read. */
+  hasCode(address: Address): Promise<boolean | null>;
 }
 
 const ERC20_ABI = [
@@ -375,7 +390,7 @@ class UnavailableChain implements ChainReads {
       error: "rpc_not_configured",
     };
   }
-  async transactionReceipt(): Promise<{ status: "success" | "reverted"; blockNumber: string } | null> { return null; }
+  async transactionReceipt(): Promise<TransactionReceiptView | null> { return null; }
   async maxLtvBps(): Promise<number | null> { return null; }
   async minPrincipal(): Promise<string | null> { return null; }
   async maxPrincipal(): Promise<string | null> { return null; }
@@ -388,6 +403,7 @@ class UnavailableChain implements ChainReads {
     return null;
   }
   async allowance(): Promise<string | null> { return null; }
+  async hasCode(): Promise<boolean | null> { return null; }
 }
 
 class ViemChain implements ChainReads {
@@ -655,14 +671,13 @@ class ViemChain implements ChainReads {
     }
   }
 
-  async transactionReceipt(
-    txHash: Hex,
-  ): Promise<{ status: "success" | "reverted"; blockNumber: string } | null> {
+  async transactionReceipt(txHash: Hex): Promise<TransactionReceiptView | null> {
     try {
       const receipt = await this.client.getTransactionReceipt({ hash: txHash });
       return {
         status: receipt.status === "success" ? "success" : "reverted",
         blockNumber: receipt.blockNumber.toString(),
+        logs: receipt.logs,
       };
     } catch {
       return null;
@@ -711,6 +726,15 @@ class ViemChain implements ChainReads {
   async nativeBalance(account: Address): Promise<string | null> {
     try {
       return String(await this.client.getBalance({ address: account }));
+    } catch {
+      return null;
+    }
+  }
+
+  async hasCode(address: Address): Promise<boolean | null> {
+    try {
+      const code = await this.client.getCode({ address });
+      return code !== undefined && code !== "0x";
     } catch {
       return null;
     }
@@ -833,7 +857,7 @@ export function isEmptyStruct(raw: Record<string, unknown>, addressField: string
   return address === ZERO_ADDRESS || address === "" || Number(raw[stampField] ?? 0) === 0;
 }
 
-function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
+export function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
   const cache = new Map<string, { value: Promise<unknown>; at: number }>();
   const lastGood = new Map<string, unknown>();
   const refreshing = new Map<string, Promise<unknown>>();
@@ -845,6 +869,7 @@ function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
 
   return new Proxy(inner, {
     get(target, property, receiver) {
+      if (property === "uncached") return target;
       const value = Reflect.get(target, property, receiver);
       if (typeof property !== "string" || !CACHED_READS.has(property) || typeof value !== "function") {
         return typeof value === "function" ? value.bind(target) : value;
@@ -896,7 +921,10 @@ function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
         // Stale-while-revalidate: an expired entry is answered immediately and
         // refreshed behind the response. A five-second poll used to block for the
         // whole RPC round-trip every single time, which is what felt slow.
-        if (lastGood.has(key)) {
+        // Short reads are the ones a user re-reads right after a write (the
+        // faucet, a deposit): answering those stale kept the balance strip on
+        // the pre-transaction value for a whole poll cycle, so they wait.
+        if (lastGood.has(key) && !SHORT_READS.has(readName)) {
           void refresh().catch(() => undefined);
           return Promise.resolve(lastGood.get(key));
         }

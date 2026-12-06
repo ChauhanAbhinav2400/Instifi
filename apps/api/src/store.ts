@@ -1,12 +1,15 @@
 import pg from "pg";
 import type { Pool, PoolClient } from "pg";
 import { AppError } from "./errors.ts";
+import { logPoolError } from "./log.ts";
 import type {
   Address,
   AgentRecord,
   AuditEntry,
   DecisionRecord,
   FaucetClaim,
+  FaucetClaimStatus,
+  FaucetReservation,
   Hex,
   InstallmentRecord,
   LoanRecord,
@@ -58,6 +61,24 @@ export interface ApiStore {
   recordAgentSeen(input: { chainId: number; agentId: string; at: number }): Promise<void>;
 
   insertFaucetClaim(claim: FaucetClaim): Promise<void>;
+  /**
+   * Atomically take the address's cooldown window before any funds move:
+   * either insert a PENDING claim, resume a PARTIAL one (collateral delivered,
+   * loan not), or report the claim that still holds the window.
+   */
+  reserveFaucetClaim(claim: FaucetClaim): Promise<FaucetReservation>;
+  /** Settle a reserved claim (status SENT) with the delivery ids. */
+  completeFaucetClaim(claim: FaucetClaim): Promise<void>;
+  /**
+   * End a reservation whose delivery failed. With a collateral id the claim
+   * stays as PARTIAL so its cooldown applies; without one it is removed.
+   */
+  releaseFaucetClaim(input: {
+    address: string;
+    chainId: number;
+    claimedAt: number;
+    collateralTransactionId: Hex | null;
+  }): Promise<void>;
   getFaucetClaim(address: string): Promise<FaucetClaim | null>;
   listFaucetClaims(): Promise<FaucetClaim[]>;
 
@@ -158,7 +179,12 @@ export class MemoryStore implements ApiStore {
   }
 
   async upsertLoan(record: LoanRecord): Promise<void> {
-    this.loans.set(key(record.chainId, record.loanId), { ...record });
+    const id = key(record.chainId, record.loanId);
+    const previous = this.loans.get(id);
+    this.loans.set(id, {
+      ...record,
+      createdTxHash: record.createdTxHash ?? previous?.createdTxHash ?? null,
+    });
   }
 
   async getLoan(loanId: string): Promise<LoanRecord | null> {
@@ -221,8 +247,64 @@ export class MemoryStore implements ApiStore {
     this.faucet.set(claim.address.toLowerCase(), { ...claim });
   }
 
+  async reserveFaucetClaim(claim: FaucetClaim): Promise<FaucetReservation> {
+    // No await between the read and the write: this is atomic on the event loop.
+    const id = claim.address.toLowerCase();
+    const existing = this.faucet.get(id);
+    if (existing && existing.cooldownEndsAt > claim.claimedAt) {
+      if (existing.status === "PARTIAL") {
+        this.faucet.set(id, { ...existing, status: "PENDING" });
+        return {
+          kind: "reserved",
+          claimedAt: existing.claimedAt,
+          cooldownEndsAt: existing.cooldownEndsAt,
+          collateralTransactionId: existing.collateralTransactionId || null,
+        };
+      }
+      return { kind: "cooldown", existing: { ...existing } };
+    }
+    this.faucet.set(id, {
+      ...claim,
+      transactionId: "",
+      collateralTransactionId: "" as Hex,
+      status: "PENDING",
+    });
+    return {
+      kind: "reserved",
+      claimedAt: claim.claimedAt,
+      cooldownEndsAt: claim.cooldownEndsAt,
+      collateralTransactionId: null,
+    };
+  }
+
+  async completeFaucetClaim(claim: FaucetClaim): Promise<void> {
+    this.faucet.set(claim.address.toLowerCase(), { ...claim, status: "SENT" });
+  }
+
+  async releaseFaucetClaim(input: {
+    address: string;
+    chainId: number;
+    claimedAt: number;
+    collateralTransactionId: Hex | null;
+  }): Promise<void> {
+    const id = input.address.toLowerCase();
+    const existing = this.faucet.get(id);
+    if (!existing || existing.claimedAt !== input.claimedAt || existing.status !== "PENDING") return;
+    if (input.collateralTransactionId) {
+      this.faucet.set(id, {
+        ...existing,
+        collateralTransactionId: input.collateralTransactionId,
+        status: "PARTIAL",
+      });
+    } else {
+      this.faucet.delete(id);
+    }
+  }
+
   async listFaucetClaims(): Promise<FaucetClaim[]> {
-    return [...this.faucet.values()].map((claim) => ({ ...claim }));
+    return [...this.faucet.values()]
+      .filter((claim) => (claim.status ?? "SENT") === "SENT")
+      .map((claim) => ({ ...claim }));
   }
 
   async getFaucetClaim(address: string): Promise<FaucetClaim | null> {
@@ -299,6 +381,11 @@ const lower = (value: unknown): string => text(value).toLowerCase();
 const lowerOrNull = (value: unknown): string | null =>
   value === null || value === undefined ? null : text(value).toLowerCase();
 const hexOrZero = (value: unknown): string => lower(value) || ZERO_HASH;
+/** A stored hash, or null for the all-zero placeholder written before a hash is known. */
+const realHash = (value: unknown): Hex | null => {
+  const hash = lower(value);
+  return hash && hash !== ZERO_HASH ? (hash as Hex) : null;
+};
 const addressOrZero = (value: unknown): string => lower(value) || ZERO_ADDRESS;
 
 const epoch = (value: unknown): number => {
@@ -477,6 +564,7 @@ function loanRecord(row: Record<string, unknown>, schedule: InstallmentRecord[],
     recoveredInterest: ntext(row.recovered_interest),
     liquidatedAt: ninteger(row.liquidated_at),
     liquidationTxHash: ntext(row.liquidation_tx_hash) as Hex | null,
+    createdTxHash: realHash(row.created_tx_hash),
     schedule,
     payments,
   };
@@ -541,7 +629,16 @@ function faucetClaimRecord(row: Record<string, unknown>): FaucetClaim {
     transactionId: text(row.transaction_id),
     collateralTransactionId: text(row.collateral_transaction_id) as Hex,
     cooldownEndsAt: integer(row.cooldown_ends_at),
+    status: faucetStatus(row.status),
   };
+}
+
+function faucetStatus(value: unknown): FaucetClaimStatus {
+  // FAILED rows are only written when the collateral was delivered and the
+  // loan asset was not.
+  if (value === "PENDING") return "PENDING";
+  if (value === "FAILED") return "PARTIAL";
+  return "SENT";
 }
 
 function auditRecord(row: Record<string, unknown>): AuditEntry {
@@ -578,7 +675,7 @@ export class PostgresStore implements ApiStore {
     // An idle client dropped by the server (restart, DROP DATABASE) emits an
     // error on the pool. Without a listener that is an uncaught exception; the
     // pool already evicts the broken client, so the next query reconnects.
-    this.pool.on("error", () => undefined);
+    this.pool.on("error", logPoolError("instifi-api-store"));
   }
 
   private async rows(
@@ -1056,6 +1153,8 @@ export class PostgresStore implements ApiStore {
            recovered_principal = excluded.recovered_principal,
            recovered_interest = excluded.recovered_interest,
            liquidation_tx_hash = excluded.liquidation_tx_hash,
+           created_tx_hash = CASE WHEN excluded.created_tx_hash <> '0x0000000000000000000000000000000000000000000000000000000000000000'
+                                  THEN excluded.created_tx_hash ELSE loans.created_tx_hash END,
            updated_at = now()`,
         [
           record.chainId,
@@ -1081,7 +1180,7 @@ export class PostgresStore implements ApiStore {
           record.startedAt,
           record.nextDue,
           record.liquidatedAt,
-          hexOrZero(null),
+          hexOrZero(record.createdTxHash ?? null),
           addressOrZero(record.loanToken),
           addressOrZero(record.collateralToken),
           record.finalInstallment || record.installment,
@@ -1296,8 +1395,109 @@ export class PostgresStore implements ApiStore {
     );
   }
 
+  async reserveFaucetClaim(claim: FaucetClaim): Promise<FaucetReservation> {
+    return this.withClient(async (client) => {
+      // Serialise claims per (chain, account): two requests with different
+      // idempotency keys must not both see "no claim" and both pay out.
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        `faucet:${claim.chainId}:${lower(claim.address)}`,
+      ]);
+      const latest = await client.query(
+        `SELECT * FROM faucet_claims
+          WHERE chain_id = $1 AND account = $2
+          ORDER BY claimed_at DESC, requested_at DESC LIMIT 1`,
+        [claim.chainId, lower(claim.address)],
+      );
+      const row = latest.rows[0] as Record<string, unknown> | undefined;
+      if (row && integer(row.cooldown_ends_at) > claim.claimedAt) {
+        const existing = faucetClaimRecord(row);
+        if (existing.status === "PARTIAL" && existing.collateralTransactionId) {
+          await client.query(`UPDATE faucet_claims SET status = 'PENDING', error_code = NULL WHERE id = $1`, [
+            row.id,
+          ]);
+          return {
+            kind: "reserved" as const,
+            claimedAt: existing.claimedAt,
+            cooldownEndsAt: existing.cooldownEndsAt,
+            collateralTransactionId: existing.collateralTransactionId,
+          };
+        }
+        return { kind: "cooldown" as const, existing };
+      }
+      const inserted = await client.query(
+        `INSERT INTO faucet_claims
+           (chain_id, account, token_address, amount_atomic, window_start, status,
+            claimed_at, cooldown_ends_at)
+         VALUES ($1,$2,$3,$4,to_timestamp($5::double precision),'PENDING',$5,$6)
+         ON CONFLICT DO NOTHING
+         RETURNING id`,
+        [
+          claim.chainId,
+          lower(claim.address),
+          lower(claim.tokenAddress),
+          claim.amountAtomic,
+          claim.claimedAt,
+          claim.cooldownEndsAt,
+        ],
+      );
+      if ((inserted.rowCount ?? 0) === 0) {
+        // The same window already holds a row; treat it as the active claim.
+        return { kind: "cooldown" as const, existing: row ? faucetClaimRecord(row) : { ...claim } };
+      }
+      return {
+        kind: "reserved" as const,
+        claimedAt: claim.claimedAt,
+        cooldownEndsAt: claim.cooldownEndsAt,
+        collateralTransactionId: null,
+      };
+    });
+  }
+
+  async completeFaucetClaim(claim: FaucetClaim): Promise<void> {
+    const updated = await this.run(
+      `UPDATE faucet_claims
+          SET status = 'SENT', transaction_id = $4, collateral_transaction_id = $5,
+              tx_hash = $5, sent_at = now(), cooldown_ends_at = $6, error_code = NULL
+        WHERE chain_id = $1 AND account = $2 AND claimed_at = $3 AND status = 'PENDING'`,
+      [
+        claim.chainId,
+        lower(claim.address),
+        claim.claimedAt,
+        claim.transactionId,
+        lower(claim.collateralTransactionId),
+        claim.cooldownEndsAt,
+      ],
+    );
+    // A reservation that vanished must not lose the evidence of a payout.
+    if (updated === 0) await this.insertFaucetClaim(claim);
+  }
+
+  async releaseFaucetClaim(input: {
+    address: string;
+    chainId: number;
+    claimedAt: number;
+    collateralTransactionId: Hex | null;
+  }): Promise<void> {
+    if (input.collateralTransactionId) {
+      await this.run(
+        `UPDATE faucet_claims
+            SET status = 'FAILED', collateral_transaction_id = $4, error_code = 'loan_undelivered'
+          WHERE chain_id = $1 AND account = $2 AND claimed_at = $3 AND status = 'PENDING'`,
+        [input.chainId, lower(input.address), input.claimedAt, lower(input.collateralTransactionId)],
+      );
+      return;
+    }
+    await this.run(
+      `DELETE FROM faucet_claims
+        WHERE chain_id = $1 AND account = $2 AND claimed_at = $3 AND status = 'PENDING'`,
+      [input.chainId, lower(input.address), input.claimedAt],
+    );
+  }
+
   async listFaucetClaims(): Promise<FaucetClaim[]> {
-    const rows = await this.rows(`SELECT * FROM faucet_claims ORDER BY window_start DESC LIMIT 500`);
+    const rows = await this.rows(
+      `SELECT * FROM faucet_claims WHERE status = 'SENT' ORDER BY window_start DESC LIMIT 500`,
+    );
     return rows.map(faucetClaimRecord);
   }
 
@@ -1391,6 +1591,9 @@ export class DisabledStore implements ApiStore {
   async countDecisionsSince(): Promise<number> { this.fail(); }
   async recordAgentSeen(): Promise<void> { this.fail(); }
   async insertFaucetClaim(): Promise<void> { this.fail(); }
+  async reserveFaucetClaim(): Promise<FaucetReservation> { this.fail(); }
+  async completeFaucetClaim(): Promise<void> { this.fail(); }
+  async releaseFaucetClaim(): Promise<void> { this.fail(); }
   async getFaucetClaim(): Promise<FaucetClaim | null> { this.fail(); }
   async listFaucetClaims(): Promise<FaucetClaim[]> { this.fail(); }
   async putAudit(): Promise<void> { this.fail(); }

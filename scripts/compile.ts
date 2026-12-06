@@ -1,12 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { CONTRACTS_DIR, fail, isMain } from "./lib/common.ts";
+import { foundryCommand } from "./lib/foundry.ts";
 
 /**
  * Compiles the Foundry project. Artifacts land in contracts/out/<Name>.sol/<Name>.json
- * and are required by every deploy and seed script.
+ * and are required by every deploy and seed script. Falls back to the Foundry
+ * Docker image when `forge` is not installed.
  */
 export function compileContracts(): void {
-  const result = spawnSync("forge", ["build"], {
+  const { command, args } = foundryCommand("forge", ["build"], { cwd: CONTRACTS_DIR });
+  const result = spawnSync(command, args, {
     cwd: CONTRACTS_DIR,
     stdio: "inherit",
     env: process.env,

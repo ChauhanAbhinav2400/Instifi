@@ -22,6 +22,8 @@ export async function hydrateDecisionMessages(input: {
   chain: ChainReads;
   messages: HcsMessageRow[];
   chainId: number;
+  /** The deployment's LenderAgentRegistry; a body naming another is skipped. */
+  registry?: Address | null;
   now: () => number;
 }): Promise<{ inserted: number; skipped: number }> {
   let inserted = 0;
@@ -46,6 +48,7 @@ async function hydrateOne(
     apiStore: ApiStore;
     chain: ChainReads;
     chainId: number;
+    registry?: Address | null;
     now: () => number;
   },
   message: HcsMessageRow,
@@ -58,9 +61,10 @@ async function hydrateOne(
   const body = decisionBody(payload.body);
   // No signature or no body means a compact commitment. Skip it deliberately.
   if (!signature || !body) return null;
-  // The body names its chain; a decision signed for another deployment must not
-  // be replayed onto this topic.
-  if (typeof body.chainId === "number" && body.chainId !== input.chainId) return null;
+  // The body names its chain and registry; a decision signed for another
+  // deployment must not be replayed onto this topic. Mirrors POST /decisions.
+  if (body.chainId !== input.chainId) return null;
+  if (input.registry && body.registry.toLowerCase() !== input.registry.toLowerCase()) return null;
 
   const decisionHash = hashCanonicalJson(body);
   if (typeof payload.decisionHash === "string") {
@@ -84,6 +88,13 @@ async function hydrateOne(
     if (!raw) return null;
     agent = agentFromChain(input.chainId, body.agentId, raw);
     await input.apiStore.upsertAgent(agent);
+  }
+  // The signature only proves `body.runtime` signed it; that key must be the
+  // runtime registered for the agent, and the policy must be the pinned one,
+  // exactly as POST /decisions enforces.
+  if (agent.runtime.toLowerCase() !== body.runtime.toLowerCase()) return null;
+  if (agent.policyHash && agent.policyHash.toLowerCase() !== body.policyHash.toLowerCase()) {
+    return null;
   }
 
   const record: DecisionRecord = {

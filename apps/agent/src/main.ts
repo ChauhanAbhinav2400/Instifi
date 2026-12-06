@@ -17,6 +17,7 @@ import { Logger } from "./log.ts";
 import { acquireStateLock, loadState, saveState, stateFilePath, type AgentState } from "./state.ts";
 import { runOnce, runWatch } from "./watch.ts";
 import { HcsFollower } from "./hcs-follow.ts";
+import { Heartbeat } from "./heartbeat.ts";
 import type { Address, Policy } from "./types.ts";
 
 type Mode = "init" | "setup" | "join" | "watch" | "once" | "status" | "help";
@@ -251,6 +252,10 @@ async function runAgent(args: Args, env: Record<string, string | undefined>, mod
   const offers = new OffersClient({ account: signer.account(), marketplace, rpcUrl, chainId, logger });
   const publisher = new DecisionPublisher({ apiUrl: config.apiUrl, signer, timeoutMs: config.httpTimeoutMs, logger });
   const follower = args.follow === "hcs" ? createHcsFollower(config, state, logger, path) : null;
+  const heartbeat = new Heartbeat({
+    apiUrl: config.apiUrl, agentId: state.agentId as string, chainId, runtime, signer, logger,
+    timeoutMs: config.httpTimeoutMs,
+  });
   const release = acquireStateLock(path);
   try {
     const options = {
@@ -262,6 +267,7 @@ async function runAgent(args: Args, env: Record<string, string | undefined>, mod
       save: (next: AgentState) => saveState(path, next),
     };
     if (mode === "once") {
+      await heartbeat.beat();
       const result = await runOnce(options);
       saveState(path, state);
       if (result.kind === "stopped" && result.stopReason && !["pause_file", "signal"].includes(result.stopReason)) {
@@ -275,9 +281,11 @@ async function runAgent(args: Args, env: Record<string, string | undefined>, mod
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     let stopReason: string | null = null;
+    heartbeat.start(controller.signal);
     try {
       stopReason = await runWatch({ ...options, signal: controller.signal });
     } finally {
+      heartbeat.stop();
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);
     }

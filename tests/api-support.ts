@@ -1,6 +1,6 @@
 import { MemoryStore } from "../apps/api/src/store.ts";
 import type { ApiConfig } from "../apps/api/src/config.ts";
-import type { ChainReads, OracleReading } from "../apps/api/src/chain.ts";
+import type { ChainReads, OracleReading, TransactionReceiptView } from "../apps/api/src/chain.ts";
 import type {
   AgentRecord,
   LoanRecord,
@@ -89,7 +89,7 @@ export class FakeChain implements ChainReads {
   priceUpdatedAt: number;
   maxAge = 3_600;
   agents = new Map<string, OnchainAgent>();
-  receipts = new Map<string, { status: "success" | "reverted"; blockNumber: string }>();
+  receipts = new Map<string, TransactionReceiptView>();
   metadata = new Map<string, OnchainMetadata>();
   accounting = new Map<
     string,
@@ -230,9 +230,7 @@ export class FakeChain implements ChainReads {
       error: null,
     };
   }
-  async transactionReceipt(
-    txHash: `0x${string}`,
-  ): Promise<{ status: "success" | "reverted"; blockNumber: string } | null> {
+  async transactionReceipt(txHash: `0x${string}`): Promise<TransactionReceiptView | null> {
     return this.receipts.get(txHash.toLowerCase()) ?? null;
   }
   async maxLtvBps(): Promise<number | null> {
@@ -258,6 +256,9 @@ export class FakeChain implements ChainReads {
   }
   async allowance(): Promise<string | null> {
     return "0";
+  }
+  async hasCode(): Promise<boolean | null> {
+    return true;
   }
 
   registerMetadataTx(txHash: string, agentId: string, hashes: OnchainMetadata): void {

@@ -194,7 +194,7 @@ export function CreateRequestDialog({ open, onClose }: { open: boolean; onClose:
 
       const outcome = await tx.run({
         steps,
-        refresh: ["/api/market", "/api/requests", "/api/balances", "/api/loans"],
+        refresh: ["/api/market", "/api/balances", "/api/loans"],
         successMessage: "Request published on-chain. Independent lenders can now discover it.",
         onConfirmed: ({ receipts }) => {
           for (const receipt of receipts) {

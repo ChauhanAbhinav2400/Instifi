@@ -20,7 +20,7 @@ export default function LenderPage() {
   const wallet = useWallet();
 
   const agents = useApiQuery<{ agents: AgentSummary[] }>(
-    wallet.account ? `/api/agents?operator=${wallet.account}` : null,
+    wallet.account ? `/api/agents?operator=${wallet.account}&limit=100` : null,
     { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
   const balances = useBalances(wallet.account, { poll: false });

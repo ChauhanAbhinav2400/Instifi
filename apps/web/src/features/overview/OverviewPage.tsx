@@ -22,7 +22,15 @@ export default function OverviewPage() {
   const wallet = useWallet();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
+  // Counts come from the synced rows (status, heartbeat): no chain read per
+  // agent on every poll. Synced rows carry no vault accounting, so the lender
+  // ranking keeps a live read on the slow cadence.
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents?source=db&limit=100", {
+    interval: POLL.live,
+  });
+  const lenders = useApiQuery<{ agents: AgentSummary[] }>("/api/agents?limit=100", {
+    interval: POLL.slow,
+  });
   const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=50", {
     interval: POLL.live,
   });
@@ -46,7 +54,8 @@ export default function OverviewPage() {
   // accounting lives on chain, so this list cannot come from the synced rows.
   const openRequests = requests.data?.requests?.length ?? 0;
   const myActiveLoans = (loans.data?.loans ?? []).filter((loan) => loan.status === "ACTIVE").length;
-  const topLenders = [...agentList]
+  const lenderList = (lenders.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
+  const topLenders = [...lenderList]
     .sort((a, b) => {
       const left = BigInt(a.vaultAccounting?.availableLiquidity ?? "0");
       const right = BigInt(b.vaultAccounting?.availableLiquidity ?? "0");
@@ -118,16 +127,16 @@ export default function OverviewPage() {
         >
           <DataState
             state={
-              agents.loading && !agents.data
+              lenders.loading && !lenders.data
                 ? "loading"
-                : agents.error && !agents.data
+                : lenders.error && !lenders.data
                   ? "error"
                   : topLenders.length === 0
                     ? "empty"
                     : "success"
             }
-            error={agents.error}
-            onRetry={agents.refetch}
+            error={lenders.error}
+            onRetry={lenders.refetch}
             emptyTitle="No lender agents are registered yet."
             emptyBody="The directory fills as operators onboard runtimes."
           >

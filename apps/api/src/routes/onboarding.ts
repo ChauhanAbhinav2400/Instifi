@@ -8,6 +8,7 @@ import { newestFirst, paginate } from "../pagination.ts";
 import { assertValidPolicy } from "../policy.ts";
 import {
   AgentListQuery,
+  AgentOffersQuery,
   CancelBody,
   ConfirmBody,
   ConsentBody,
@@ -363,33 +364,30 @@ export async function registerOnboardingRoutes(
       if (!sameAddress(record.runtime, body.runtime)) {
         throw new AppError("runtime_mismatch", "Join runtime does not match the invited runtime.");
       }
-      if (body.signature) {
-        const deadline = body.signatureDeadline ?? record.deadline;
-        assertSignatureDeadline(now(), deadline);
-        // The runtime may sign with a checksummed address and the invite's own
-        // deadline. Accept both canonical forms instead of failing a valid
-        // signature over address casing alone.
-        const messages = new Set<string>();
-        for (const runtimeForm of [record.runtime.toLowerCase() as `0x${string}`, getAddress(record.runtime)]) {
-          for (const candidate of new Set([deadline, record.deadline])) {
-            messages.add(
-              joinMessage({ chainId: record.chainId, id: record.id, runtime: runtimeForm, deadline: candidate }),
-            );
-          }
+      // The signature is mandatory and binds only the short-lived
+      // signatureDeadline: a signature over the invite's own (long) deadline
+      // would stay replayable for the invite's whole life.
+      assertSignatureDeadline(now(), body.signatureDeadline);
+      // The runtime may sign with a checksummed address. Accept both canonical
+      // forms instead of failing a valid signature over address casing alone.
+      let valid = false;
+      for (const runtimeForm of [record.runtime.toLowerCase() as `0x${string}`, getAddress(record.runtime)]) {
+        const message = joinMessage({
+          chainId: record.chainId,
+          id: record.id,
+          runtime: runtimeForm,
+          deadline: body.signatureDeadline,
+        });
+        if (await recoversTo(message, body.signature, record.runtime)) {
+          valid = true;
+          break;
         }
-        let valid = false;
-        for (const message of messages) {
-          if (await recoversTo(message, body.signature, record.runtime)) {
-            valid = true;
-            break;
-          }
-        }
-        if (!valid) {
-          throw new AppError(
-            "join_signature_invalid",
-            "Join signature does not recover to the invited runtime.",
-          );
-        }
+      }
+      if (!valid) {
+        throw new AppError(
+          "join_signature_invalid",
+          "Join signature does not recover to the invited runtime.",
+        );
       }
 
       // A profile the operator supplied in the invite form is authoritative. Only
@@ -947,32 +945,42 @@ export async function registerOnboardingRoutes(
     requireProductStore(ctx);
     const agents = await store.listAgents();
     // A vault can back more than one registered agent; count its free cash once.
-    const vaults = [
-      ...new Set(
-        agents
-          .filter((agent) => agent.status !== "RETIRED")
-          .map((agent) => agent.vault.toLowerCase()),
-      ),
-    ];
+    // The synced row's accounting is the fallback when the live read fails.
+    const vaults = new Map<string, AgentRecord["accounting"]>();
+    for (const agent of agents) {
+      if (agent.status === "RETIRED") continue;
+      const vault = agent.vault.toLowerCase();
+      if (!vaults.get(vault)) vaults.set(vault, agent.accounting ?? null);
+    }
     let available = 0n;
     let reserved = 0n;
     let disbursed = 0n;
-    for (const vault of vaults) {
-      const accounting = await chain.vaultAccounting(vault as `0x${string}`).catch(() => null);
-      if (!accounting) continue;
-      available += BigInt(accounting.available);
-      reserved += BigInt(accounting.reserved);
-      disbursed += BigInt(accounting.disbursed);
+    let stale = false;
+    for (const [vault, stored] of vaults) {
+      const live = chain.available
+        ? await chain.vaultAccounting(vault as `0x${string}`).catch(() => null)
+        : null;
+      if (live) {
+        available += BigInt(live.available);
+        reserved += BigInt(live.reserved);
+        disbursed += BigInt(live.disbursed);
+        continue;
+      }
+      stale = true;
+      if (!stored) continue;
+      available += BigInt(stored.availableLiquidity);
+      reserved += BigInt(stored.totalReserved);
+      disbursed += BigInt(stored.totalDisbursed);
     }
     const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
     reply.header("cache-control", "public, max-age=5");
     return {
-      vaults: vaults.length,
+      vaults: vaults.size,
       availableLiquidity: available.toString(),
       totalReserved: reserved.toString(),
       totalDisbursed: disbursed.toString(),
       asOfBlock: block,
-      stale: false,
+      stale,
     };
   });
 
@@ -1008,9 +1016,13 @@ export async function registerOnboardingRoutes(
   /* ---------------------------------------------------------------- */
   mount(app, API_BASES, "/agents/:id/offers", async (request, reply) => {
     const params = request.params as { id: string };
+    const query = parseWith(AgentOffersQuery, request.query);
     requireProductStore(ctx);
     const records = await store.listOffers();
-    const offers = records.filter((offer) => offer.agentId === params.id);
+    const offers = records.filter(
+      (offer) =>
+        offer.agentId === params.id && (!query.status || offer.status === query.status),
+    );
     reply.header("cache-control", "public, max-age=5");
     return { offers, items: offers, nextCursor: null, asOfBlock: "0", stale: false };
   });

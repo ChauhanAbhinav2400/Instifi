@@ -7,6 +7,7 @@ import { isApiError } from "../../api/client.ts";
 import type { Loan, LiquidationSummary, OracleSnapshot } from "../../api/types.ts";
 import {
   formatBps,
+  formatDate,
   formatDateTime,
   formatRelative,
   formatToken,
@@ -23,6 +24,7 @@ import { PageHeading, Panel, DefinitionList } from "../../ui/Panel.tsx";
 import { StatusBadge } from "../../ui/Badge.tsx";
 import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { ProgressMeter } from "../../ui/ProgressMeter.tsx";
+import { loanToValuePercent } from "./ltv.ts";
 import { TxProgress } from "../../ui/TxProgress.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
@@ -415,18 +417,16 @@ function LoanCard({
     (loan.paymentWindowClosed === true || (closesAt !== null && Date.now() >= closesAt));
 
   const ltv = useMemo(() => {
-    if (!oracle || oracle.stale || Number(oracle.price) <= 0) return null;
-    try {
-      const collateral = BigInt(loan.collateral);
-      const price = BigInt(oracle.price);
-      if (price <= 0n) return null;
-      const value = (collateral * price) / 10n ** BigInt(oracle.decimals);
-      if (value <= 0n) return null;
-      return Number((BigInt(loan.outstandingObligation) * 10_000n) / value) / 100;
-    } catch {
-      return null;
-    }
-  }, [loan.collateral, loan.outstandingObligation, oracle]);
+    if (!oracle || oracle.stale) return null;
+    return loanToValuePercent({
+      obligation: loan.outstandingObligation,
+      loanDecimals: config.loanAsset.decimals,
+      collateral: loan.collateral,
+      collateralDecimals: config.collateralAsset.decimals,
+      price: oracle.price,
+      priceDecimals: oracle.decimals,
+    });
+  }, [loan.collateral, loan.outstandingObligation, oracle, config.loanAsset.decimals, config.collateralAsset.decimals]);
 
   return (
     <SpotlightCard
@@ -497,7 +497,8 @@ function LoanCard({
       </div>
 
       <p className="loan-sub">
-        Vault {shortAddress(loan.vault)} · transaction {shortHash(loan.txHash)}
+        Vault {shortAddress(loan.vault)}
+        {loan.txHash ? <> · transaction {shortHash(loan.txHash)}</> : null}
       </p>
 
       <details className="loan-schedule">
@@ -572,12 +573,13 @@ function ScheduleTable({ loan }: { loan: Loan }) {
   return (
     <div className="table-wrap">
       <table className="table">
-        <caption>Installment schedule for loan {loan.loanId}</caption>
+        <caption className="sr-only">Installment schedule for loan {loan.loanId}</caption>
         <thead>
           <tr>
             <th scope="col">#</th>
             <th scope="col" className="num">Principal</th>
             <th scope="col" className="num">Interest</th>
+            <th scope="col" className="num">Total</th>
             <th scope="col">Due</th>
             <th scope="col">Status</th>
           </tr>
@@ -590,14 +592,21 @@ function ScheduleTable({ loan }: { loan: Loan }) {
                 <th scope="row">{installment.index}</th>
                 <td className="num">{formatToken(installment.principal, config.loanAsset.decimals, config.loanAsset.symbol)}</td>
                 <td className="num">{formatToken(installment.interest, config.loanAsset.decimals, config.loanAsset.symbol)}</td>
-                <td>{formatDateTime(installment.dueAt)}</td>
-                <td>
+                <td className="num">{formatToken(
+                  (BigInt(installment.principal || "0") + BigInt(installment.interest || "0")).toString(),
+                  config.loanAsset.decimals,
+                  config.loanAsset.symbol,
+                )}</td>
+                <td className="nowrap" title={formatDateTime(installment.dueAt)}>{formatDate(installment.dueAt)}</td>
+                <td className="nowrap">
                   {paid ? (
-                    <span>
-                      Paid <span className="muted">{formatDateTime(installment.paidAt)}</span>
+                    <span className="badge badge-success" title={formatDateTime(installment.paidAt)}>
+                      Paid · {formatDate(installment.paidAt)}
                     </span>
+                  ) : installment.index === loan.nextInstallmentIndex ? (
+                    <span className="badge badge-accent">Next due</span>
                   ) : (
-                    <span>Unpaid</span>
+                    <span className="muted">Scheduled</span>
                   )}
                 </td>
               </tr>

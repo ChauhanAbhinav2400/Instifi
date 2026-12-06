@@ -131,3 +131,17 @@ test("metadata hashes are read from the HashesSet event, not the tx hash alone",
   assert.equal(metadataHashesFromLogs([log], ADDR(0x9), "7"), null);
   assert.equal(metadataHashesFromLogs([], registry, "7"), null);
 });
+test("a blank FAUCET_PRIVATE_KEY falls back to KEEPER_PRIVATE_KEY", () => {
+  const config = { ...testConfig(), rpcUrl: "http://127.0.0.1:8545" };
+  // `.env.example` ships `FAUCET_PRIVATE_KEY=`; that empty string used to win
+  // over the keeper key and left the local faucet unavailable.
+  const faucet = createFaucet(config, {
+    NODE_ENV: "development",
+    FAUCET_PRIVATE_KEY: "",
+    KEEPER_PRIVATE_KEY: OPERATOR_KEY,
+  });
+  assert.equal(faucet.kind, "local");
+
+  const none = createFaucet(config, { NODE_ENV: "development", FAUCET_PRIVATE_KEY: "  " });
+  assert.equal(none.kind, "unavailable");
+});

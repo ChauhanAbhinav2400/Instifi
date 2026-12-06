@@ -1041,7 +1041,17 @@ td {
   font-variant-numeric: tabular-nums;
   vertical-align: top;
 }
-tbody tr:last-child td { border-bottom: 0; }
+tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
+tbody th {
+  background: transparent;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-weight: 400;
+  border-bottom: 1px solid var(--line);
+}
+th.num, td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.num { font-family: var(--font-mono); }
+.nowrap { white-space: nowrap; }
 
 /* ---------- Lists & rows ------------------------------------------------- */
 
@@ -1179,7 +1189,7 @@ tbody tr:last-child td { border-bottom: 0; }
 
 .offer-grid, .loan-grid { display: grid; gap: 14px; list-style: none; }
 .offer-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
-.loan-grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+.loan-grid { grid-template-columns: minmax(0, 1fr); }
 
 .offer-card, .loan-card, .agent-card {
   display: flex;
@@ -1227,7 +1237,18 @@ tbody tr:last-child td { border-bottom: 0; }
   font-weight: 500;
   letter-spacing: -0.03em;
 }
-.loan-schedule { font-size: 12.5px; }
+.loan-card .loan-stats { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.loan-schedule { display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
+.loan-schedule > summary {
+  width: fit-content;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.loan-schedule > summary:hover { color: var(--fg); }
+.loan-schedule .table { font-size: 12.5px; }
+.loan-schedule td, .loan-schedule th { padding: 8px 12px; }
 
 /* Leaderboard */
 .leaderboard-podium { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1381,6 +1402,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .request-row { padding: 12px 16px; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .loan-grid, .offer-grid, .contract-list { grid-template-columns: minmax(0, 1fr); }
+  .loan-card .loan-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vault-grid { grid-template-columns: minmax(0, 1fr); }
   .definition-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .definition-row dd { text-align: left; }

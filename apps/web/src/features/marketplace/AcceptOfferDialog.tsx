@@ -119,7 +119,7 @@ export function AcceptOfferDialog({
 
       const outcome = await tx.run({
         steps,
-        refresh: ["/api/offers", "/api/market", "/api/loans", "/api/agents", "/api/balances"],
+        refresh: ["/api/market", "/api/loans", "/api/agents", "/api/vaults/summary", "/api/balances"],
         successMessage: "Loan created. Collateral locked and iUSDC sent to your wallet.",
         onConfirmed: ({ receipts }) => {
           let loanId: string | null = null;
@@ -132,7 +132,7 @@ export function AcceptOfferDialog({
             const last = events[events.length - 1];
             if (last?.args?.loanId !== undefined) loanId = String(last.args.loanId);
           }
-          invalidate(["/api/loans", "/api/market", "/api/offers", "/api/agents"]);
+          invalidate(["/api/loans", "/api/market", "/api/agents", "/api/vaults/summary"]);
           onClose();
           router.navigate(loanId ? `/loans?loan=${loanId}` : "/loans");
         },

@@ -531,3 +531,277 @@ test("an already registered agent recovers its registration hash from indexed ev
   assert.equal(updated?.txHash, txHash);
   await api.close();
 });
+
+test("request detail counts offers the same way as the request list", async () => {
+  const clock = { t: CLOCK };
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    offers: [
+      offerRecord({ offerId: "17", aprBps: 950, status: "RESERVED" }),
+      offerRecord({ offerId: "18", aprBps: 500, status: "REPLACED" }),
+      offerRecord({ offerId: "19", aprBps: 400, status: "RESERVED", expiresAt: CLOCK - 10 }),
+      offerRecord({ offerId: "20", aprBps: 300, status: "CANCELLED" }),
+    ],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain: new FakeChain(() => clock.t),
+    now: () => clock.t,
+  });
+  const list = await api.app.inject({ method: "GET", url: "/api/market/requests" });
+  const listed = (list.json().items as Array<{ requestId: string; offerCount: number; bestAprBps: number | null }>)
+    .find((item) => item.requestId === "42")!;
+  const detail = (await api.app.inject({ method: "GET", url: "/api/market/requests/42" })).json().request;
+  assert.equal(listed.offerCount, 1);
+  assert.equal(listed.bestAprBps, 950);
+  assert.equal(detail.offerCount, listed.offerCount);
+  assert.equal(detail.bestAprBps, listed.bestAprBps);
+  await api.close();
+});
+
+test("loan list and detail carry the creating txHash, null when unknown", async () => {
+  const clock = { t: CLOCK };
+  const known = `0x${"ab".repeat(32)}` as `0x${string}`;
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    loans: [loanRecord({ loanId: "11", createdTxHash: known }), loanRecord({ loanId: "12", requestId: "43" })],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain: new FakeChain(() => clock.t),
+    now: () => clock.t,
+  });
+  const list = await api.app.inject({ method: "GET", url: "/api/loans" });
+  assert.equal(list.statusCode, 200);
+  const byId = new Map(
+    (list.json().loans as Array<{ loanId: string; txHash: string | null }>).map((loan) => [loan.loanId, loan]),
+  );
+  assert.equal(byId.get("11")!.txHash, known);
+  assert.ok("txHash" in byId.get("12")!);
+  assert.equal(byId.get("12")!.txHash, null);
+
+  const detail = await api.app.inject({ method: "GET", url: "/api/loans/11" });
+  assert.equal(detail.json().loan.txHash, known);
+  await api.close();
+});
+
+test("a replacement counts the reservation replaceOffer releases as free liquidity", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  // The vault holds exactly one principal, all of it reserved by offer 17.
+  chain.accounting.set(ADDR(0xa3).toLowerCase(), {
+    available: "0",
+    reserved: "5000000000",
+    disbursed: "0",
+    principalRepaid: "0",
+    interestReceived: "0",
+  });
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    offers: [offerRecord()],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const terms = { agentId: "7", aprBps: 900, collateral: "2200000000000000000", expiresAt: clock.t + 3_600 };
+
+  const replace = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/replace",
+    headers: { "content-type": "application/json" },
+    payload: { requestId: "42", offerId: "17", ...terms },
+  });
+  assert.equal(replace.statusCode, 200, replace.body);
+  assert.equal(replace.json().tx.functionName, "replaceOffer");
+  assert.equal(replace.json().checks.liquiditySufficient, true);
+
+  // A fresh offer from another vault with no free liquidity is still refused.
+  await store.upsertOffer(offerRecord({ status: "CANCELLED" }));
+  const fresh = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/offer",
+    headers: { "content-type": "application/json" },
+    payload: { requestId: "42", ...terms },
+  });
+  assert.equal(fresh.statusCode, 409);
+  assert.equal(fresh.json().error.code, "vault_liquidity_insufficient");
+  await api.close();
+});
+
+test("an offer whose final installment exceeds the borrower maximum is refused", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  // At 9.50% over 12 months the EMI is 438417559 and the final one 438417563;
+  // the contract rejects the offer when either exceeds maxMonthlyPayment.
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord({ maxInstallment: "438417560" })],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const offer = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/offer",
+    headers: { "content-type": "application/json" },
+    payload: {
+      requestId: "42",
+      agentId: "7",
+      aprBps: 950,
+      collateral: "2200000000000000000",
+      expiresAt: clock.t + 3_600,
+    },
+  });
+  assert.equal(offer.json().error?.code, "borrower_limits_exceeded", offer.body);
+  await api.close();
+});
+
+test("concurrent faucet claims with different idempotency keys pay out once", async () => {
+  const clock = { t: CLOCK };
+  let funded = 0;
+  const faucet: Faucet = {
+    kind: "test",
+    available: true,
+    reason: null,
+    amounts: { loan: "10000000000", collateral: "10000000000000000000" },
+    async association() {
+      return true;
+    },
+    async fund(): Promise<FaucetTransfer> {
+      funded += 1;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { loanTransactionId: `loan-${funded}`, collateralTransactionId: `0x${"1".repeat(64)}` };
+    },
+  };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    faucet,
+    now: () => clock.t,
+  });
+  const claims = await Promise.all(
+    Array.from({ length: 4 }, (_, index) =>
+      api.app.inject({
+        method: "POST",
+        url: "/api/faucet",
+        headers: { "content-type": "application/json", "idempotency-key": `faucet-race-${index}` },
+        payload: { address: ADDR(0xd4) },
+      }),
+    ),
+  );
+  assert.equal(funded, 1);
+  assert.deepEqual(
+    claims.map((claim) => claim.statusCode).sort(),
+    [200, 429, 429, 429],
+  );
+  await api.close();
+});
+
+test("a faucet claim that minted collateral but not the loan keeps its cooldown and never re-mints", async () => {
+  const { withCollateralDelivered } = await import("../apps/api/src/faucet.ts");
+  const clock = { t: CLOCK };
+  const collateral = `0x${"2".repeat(64)}` as `0x${string}`;
+  const calls: Array<string | null> = [];
+  let associated = false;
+  const faucet: Faucet = {
+    kind: "hedera",
+    available: true,
+    reason: null,
+    amounts: { loan: "10000000000", collateral: "10000000000000000000" },
+    async association() {
+      return associated;
+    },
+    async fund(_address, options): Promise<FaucetTransfer> {
+      calls.push(options?.collateralTransactionId ?? null);
+      const minted = options?.collateralTransactionId ?? collateral;
+      if (!associated) {
+        throw withCollateralDelivered(new AppError("needs_association", "Associate iUSDC first."), minted);
+      }
+      return { loanTransactionId: "0.0.5@1.2", collateralTransactionId: minted };
+    },
+  };
+  const store = seededStore({});
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain: new FakeChain(() => clock.t),
+    faucet,
+    now: () => clock.t,
+  });
+  const claim = (key: string) =>
+    api.app.inject({
+      method: "POST",
+      url: "/api/faucet",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      payload: { address: ADDR(0xd5) },
+    });
+
+  assert.equal((await claim("faucet-partial-1")).json().error.code, "needs_association");
+  assert.equal((await store.getFaucetClaim(ADDR(0xd5)))?.status, "PARTIAL");
+  // Still unassociated: the retry does not mint collateral again.
+  assert.equal((await claim("faucet-partial-2")).json().error.code, "needs_association");
+  associated = true;
+  const ok = await claim("faucet-partial-3");
+  assert.equal(ok.statusCode, 200);
+  assert.equal(ok.json().collateralAsset.transactionId, collateral);
+  assert.deepEqual(calls, [null, collateral, collateral]);
+  // Fully delivered: the cooldown now applies.
+  assert.equal((await claim("faucet-partial-4")).statusCode, 429);
+  assert.equal(calls.length, 3);
+  await api.close();
+});
+
+test("a faucet failure that delivered nothing releases the cooldown", async () => {
+  const clock = { t: CLOCK };
+  let fail = true;
+  const faucet: Faucet = {
+    kind: "test",
+    available: true,
+    reason: null,
+    amounts: { loan: "10000000000", collateral: "10000000000000000000" },
+    async association() {
+      return true;
+    },
+    async fund(): Promise<FaucetTransfer> {
+      if (fail) throw new Error("rpc down");
+      return { loanTransactionId: "loan-ok", collateralTransactionId: `0x${"3".repeat(64)}` };
+    },
+  };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    faucet,
+    now: () => clock.t,
+  });
+  const claim = (key: string) =>
+    api.app.inject({
+      method: "POST",
+      url: "/api/faucet",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      payload: { address: ADDR(0xd6) },
+    });
+  assert.equal((await claim("faucet-down-1")).json().error.code, "faucet_failed");
+  fail = false;
+  assert.equal((await claim("faucet-down-2")).statusCode, 200);
+  await api.close();
+});

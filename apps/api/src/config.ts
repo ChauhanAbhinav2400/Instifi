@@ -83,7 +83,11 @@ interface ManifestShape {
   loanAsset?: { symbol?: string; decimals?: number; kind?: string; tokenId?: string; address?: string };
   oracle?: { kind?: string; feed?: string; maxAge?: number; source?: string; address?: string };
   topics?: { market?: string; decisions?: string; economics?: string };
+  schedule?: { intervalSeconds?: number; graceSeconds?: number };
 }
+
+const positive = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 
 export interface LoadConfigOptions {
   env?: NodeJS.ProcessEnv;
@@ -95,8 +99,8 @@ export function loadConfig(options: LoadConfigOptions = {}): ApiConfig {
   const env = options.env ?? process.env;
   const manifestPath = env.DEPLOYMENT_MANIFEST ?? "deployments/local.json";
   const apiBase = (env.PUBLIC_API_BASE_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
-  const publicOrigin = (env.PUBLIC_WEB_URL ?? "http://127.0.0.1:5173").replace(/\/$/, "");
-  const corsOrigins = (env.CORS_ORIGINS ?? "http://127.0.0.1:5173")
+  const publicOrigin = (env.PUBLIC_WEB_URL ?? "http://127.0.0.1:5200").replace(/\/$/, "");
+  const corsOrigins = (env.CORS_ORIGINS ?? "http://127.0.0.1:5200,http://localhost:5200")
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -207,8 +211,16 @@ export function loadConfig(options: LoadConfigOptions = {}): ApiConfig {
     },
     topics,
     schedule: {
-      intervalSeconds: numberFromEnv(env.LOAN_INTERVAL_SECONDS, 2_592_000),
-      graceSeconds: numberFromEnv(env.LOAN_GRACE_SECONDS, 259_200),
+      // Env overrides, then the schedule deploy.ts recorded in the manifest,
+      // then the 30-day / 3-day testnet defaults.
+      intervalSeconds: numberFromEnv(
+        env.LOAN_INTERVAL_SECONDS,
+        positive(manifest?.schedule?.intervalSeconds) ?? 2_592_000,
+      ),
+      graceSeconds: numberFromEnv(
+        env.LOAN_GRACE_SECONDS,
+        positive(manifest?.schedule?.graceSeconds) ?? 259_200,
+      ),
       liquidationThresholdBps: numberFromEnv(env.LIQUIDATION_THRESHOLD_BPS, 8_500),
       maxInstallments: 36,
     },

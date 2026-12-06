@@ -112,7 +112,7 @@ const PROJECTION_KINDS: Record<string, string[]> = {
   HashesSet: ["agents"],
 };
 
-function projectionKinds(events: DecodedEvent[]): string[] {
+export function projectionKinds(events: DecodedEvent[]): string[] {
   const kinds = new Set<string>();
   for (const event of events) {
     for (const kind of PROJECTION_KINDS[event.eventName] ?? []) kinds.add(kind);

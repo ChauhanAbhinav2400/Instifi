@@ -22,6 +22,8 @@ export type Manifest = {
   oracle: { kind: "chainlink" | "simulation"; feed?: Address; maxAge: number; source: string };
   topics?: { publisher: Address; market: string; decisions: string; economics: string };
   borrower?: Address;
+  /** Installment schedule the InstallmentLoan was deployed with, in seconds. */
+  schedule?: { intervalSeconds: number; graceSeconds: number };
 };
 
 export const manifestPath = () =>

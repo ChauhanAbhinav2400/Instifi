@@ -65,6 +65,7 @@ abstract contract BaseTest is Test {
         pool = LiquidationPool(address(loans.pool()));
         escrow = CollateralEscrow(address(loans.escrow()));
         factory = new LenderVaultFactory(address(iUSDC), address(market), address(loans));
+        registry.installVaultFactory(address(factory));
         metadata = new MetadataRegistry(address(registry));
 
         iUSDC.mint(operator, 1_000_000e6);

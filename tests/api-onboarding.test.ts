@@ -63,6 +63,20 @@ function prepareBody(deadline: number) {
   };
 }
 
+/** A runtime-signed join body: the API requires signature + signatureDeadline. */
+async function signedJoin(
+  id: string,
+  now: number,
+  extra: Record<string, unknown> = {},
+  signer = runtime,
+) {
+  const signatureDeadline = now + 300;
+  const signature = await signer.signMessage({
+    message: joinMessage({ chainId: 31337, id, runtime: runtime.address, deadline: signatureDeadline }),
+  });
+  return { runtime: runtime.address, signature, signatureDeadline, ...extra };
+}
+
 function jsonHeaders(extra: Record<string, string> = {}) {
   return { "content-type": "application/json", ...extra };
 }
@@ -143,7 +157,7 @@ test("onboarding happy path: prepare -> invite -> join -> consent -> registered"
     method: "POST",
     url: `/api/agents/onboard/${record.id}/join`,
     headers: jsonHeaders({ "idempotency-key": "join-000002" }),
-    payload: { runtime: runtime.address },
+    payload: await signedJoin(record.id, clock.t),
   });
   assert.equal(secondJoin.statusCode, 409);
   assert.equal(secondJoin.json().error.code, "join_already_consumed");
@@ -288,7 +302,7 @@ test("onboarding negative cases are typed", async () => {
     method: "POST",
     url: `/api/agents/onboard/${record.id}/join`,
     headers: jsonHeaders({ "idempotency-key": "join-wrong1" }),
-    payload: { runtime: ADDR(0xdead) },
+    payload: await signedJoin(record.id, clock.t, { runtime: ADDR(0xdead) }),
   });
   assert.equal(wrongRuntimeJoin.statusCode, 403);
   assert.equal(wrongRuntimeJoin.json().error.code, "runtime_mismatch");
@@ -297,7 +311,7 @@ test("onboarding negative cases are typed", async () => {
     method: "POST",
     url: `/api/agents/onboard/${record.id}/join`,
     headers: jsonHeaders({ "idempotency-key": "join-good01" }),
-    payload: { runtime: runtime.address },
+    payload: await signedJoin(record.id, clock.t),
   });
   assert.equal(join.statusCode, 200);
   const digest = join.json().digest;
@@ -356,7 +370,7 @@ test("onboarding negative cases are typed", async () => {
     method: "POST",
     url: `/api/agents/onboard/${record.id}/join`,
     headers: jsonHeaders({ "idempotency-key": "join-late01" }),
-    payload: { runtime: runtime.address },
+    payload: await signedJoin(record.id, clock.t),
   });
   assert.equal(lateJoin.statusCode, 410);
   assert.equal(lateJoin.json().error.code, "onboarding_expired");
@@ -426,7 +440,7 @@ test("the operator may leave the profile to the runtime", async () => {
     method: "POST",
     url: `/api/agents/onboard/${record.id}/join`,
     headers: jsonHeaders({ "idempotency-key": "join-default-profile" }),
-    payload: { runtime: runtime.address, profile: chosen },
+    payload: await signedJoin(record.id, clock.t, { profile: chosen }),
   });
   assert.equal(joined.statusCode, 200);
   assert.equal(joined.json().metadataHash, hashCanonicalJson(chosen));
@@ -464,10 +478,9 @@ test("an operator supplied profile is not replaced at join", async () => {
     method: "POST",
     url: `/api/agents/onboard/${record.id}/join`,
     headers: jsonHeaders({ "idempotency-key": "join-operator-profile" }),
-    payload: {
-      runtime: runtime.address,
+    payload: await signedJoin(record.id, clock.t, {
       profile: { name: "Runtime Renamed", description: "Should not win.", services: [] },
-    },
+    }),
   });
   assert.equal(joined.statusCode, 200);
   assert.equal(joined.json().metadataHash, hashCanonicalJson(profile));
@@ -475,4 +488,149 @@ test("an operator supplied profile is not replaced at join", async () => {
   const polled = await api.app.inject({ method: "GET", url: `/api/agents/onboard/${record.id}` });
   assert.equal(polled.json().profile.name, profile.name);
   await api.close();
+});
+
+test("join requires a runtime signature over the body's signatureDeadline", async () => {
+  const { api, clock } = await makeApi();
+  const deadline = clock.t + 900;
+  const prepare = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite/prepare",
+    headers: jsonHeaders(),
+    payload: prepareBody(deadline),
+  });
+  const signature = await operator.signMessage({ message: prepare.json().message });
+  const invite = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite",
+    headers: jsonHeaders({ "idempotency-key": "invite-join-sig" }),
+    payload: { ...prepareBody(deadline), signature },
+  });
+  const record = invite.json();
+  const url = `/api/agents/onboard/${record.id}/join`;
+
+  // Unsigned: anyone who knows the invite id could otherwise pick the profile.
+  const unsigned = await api.app.inject({
+    method: "POST",
+    url,
+    headers: jsonHeaders({ "idempotency-key": "join-unsigned" }),
+    payload: { runtime: runtime.address, profile: { name: "Hijack", description: "x", services: [] } },
+  });
+  assert.equal(unsigned.statusCode, 400);
+
+  // A signature over the invite's own deadline is no longer accepted: only the
+  // short-lived signatureDeadline in the body is bound.
+  const inviteDeadlineSig = await runtime.signMessage({
+    message: joinMessage({ chainId: 31337, id: record.id, runtime: runtime.address, deadline: record.deadline }),
+  });
+  const replayable = await api.app.inject({
+    method: "POST",
+    url,
+    headers: jsonHeaders({ "idempotency-key": "join-invite-deadline" }),
+    payload: { runtime: runtime.address, signature: inviteDeadlineSig, signatureDeadline: clock.t + 300 },
+  });
+  assert.equal(replayable.statusCode, 401);
+  assert.equal(replayable.json().error.code, "join_signature_invalid");
+
+  // Signed by another key.
+  const other = privateKeyToAccount(`0x${"5a".repeat(32)}`);
+  const forged = await api.app.inject({
+    method: "POST",
+    url,
+    headers: jsonHeaders({ "idempotency-key": "join-forged" }),
+    payload: await signedJoin(record.id, clock.t, {}, other),
+  });
+  assert.equal(forged.json().error.code, "join_signature_invalid");
+
+  const ok = await api.app.inject({
+    method: "POST",
+    url,
+    headers: jsonHeaders({ "idempotency-key": "join-signed-ok" }),
+    payload: await signedJoin(record.id, clock.t),
+  });
+  assert.equal(ok.statusCode, 200);
+  await api.close();
+});
+
+test("a registered-on-chain invite past its consent deadline can still be confirmed", async () => {
+  const { api, chain, clock } = await makeApi();
+  const deadline = clock.t + 900;
+  const prepare = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite/prepare",
+    headers: jsonHeaders(),
+    payload: prepareBody(deadline),
+  });
+  const inviteSig = await operator.signMessage({ message: prepare.json().message });
+  const record = (
+    await api.app.inject({
+      method: "POST",
+      url: "/api/agents/onboard/invite",
+      headers: jsonHeaders({ "idempotency-key": "invite-late-confirm" }),
+      payload: { ...prepareBody(deadline), signature: inviteSig },
+    })
+  ).json();
+  const joined = (
+    await api.app.inject({
+      method: "POST",
+      url: `/api/agents/onboard/${record.id}/join`,
+      headers: jsonHeaders({ "idempotency-key": "join-late-confirm" }),
+      payload: await signedJoin(record.id, clock.t),
+    })
+  ).json();
+  const consent = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/consent`,
+    headers: jsonHeaders({ "idempotency-key": "consent-late-confirm" }),
+    payload: { signature: await runtime.signMessage({ message: { raw: joined.digest } }) },
+  });
+  assert.equal(consent.json().status, "CONSENTED");
+
+  const txHash = `0x${"cd".repeat(32)}` as `0x${string}`;
+  chain.registerAgent({
+    agentId: "7",
+    txHash,
+    operator: operator.address,
+    runtime: runtime.address,
+    vault: VAULT,
+    metadataURI: record.metadataURI,
+    metadataHash: record.metadataHash,
+    policyHash: record.policyHash,
+    status: 1,
+    now: clock.t,
+  });
+  const registrationTx = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/registration-tx`,
+    headers: jsonHeaders({ "idempotency-key": "registration-tx-late" }),
+    payload: { txHash, agentId: "7", vault: VAULT },
+  });
+  assert.equal(registrationTx.statusCode, 200);
+
+  // The operator only gets to confirm after the consent deadline passed.
+  clock.t = deadline + 60;
+  const polled = await api.app.inject({ method: "GET", url: `/api/agents/onboard/${record.id}` });
+  assert.equal(polled.json().status, "CONSENTED");
+
+  const confirm = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/confirm`,
+    headers: jsonHeaders({ "idempotency-key": "confirm-late-01" }),
+    payload: { txHash, agentId: "7", vault: VAULT },
+  });
+  assert.equal(confirm.statusCode, 200);
+  assert.equal(confirm.json().status, "REGISTERED");
+  await api.close();
+});
+
+test("a CONSENTED invite without a registration tx still expires", async () => {
+  const record = { id: "invite-consented", status: "CONSENTED", deadline: 100, updatedAt: 100, txHash: null };
+  const ctx = {
+    now: () => 200,
+    events: { publish: () => undefined },
+    store: {
+      updateOnboarding: async (_id: string, patch: Record<string, unknown>) => ({ ...record, ...patch }),
+    },
+  } as never;
+  assert.equal((await expireIfNeeded(ctx, record as never)).status, "EXPIRED");
 });

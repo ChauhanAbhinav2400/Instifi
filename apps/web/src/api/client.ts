@@ -118,6 +118,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       method,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      // React Query owns freshness. Letting the browser serve a cached GET for
+      // the API's max-age showed pre-transaction state right after a receipt.
+      cache: "no-cache",
       signal: options.signal ?? AbortSignal.timeout(options.timeoutMs ?? 20_000),
     });
   } catch (cause) {

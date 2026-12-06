@@ -155,8 +155,10 @@ export class MarketClient {
     this.fetchImpl = options.fetchImpl ?? (globalThis.fetch as FetchLike);
   }
   async listOpenRequests(cursor?: string | null): Promise<RequestPage> {
+    // One API serves one chain, and its strict query schema rejects unknown
+    // keys: sending chainId made every `once`/`watch` tick fail with
+    // invalid_request. The chain is checked against /api/health instead.
     const query = new URLSearchParams({ status: "OPEN" });
-    if (this.chainId) query.set("chainId", String(this.chainId));
     if (cursor) query.set("cursor", cursor);
     const record = asRecord(
       await this.getJson(`/api/v1/market/requests?${query}`),

@@ -7,6 +7,7 @@ import {
   fail,
   isMain,
 } from "./lib/common.ts";
+import { foundryCommand, removeContainer } from "./lib/foundry.ts";
 
 export type AnvilHandle = {
   proc: ChildProcess;
@@ -91,7 +92,8 @@ export async function startAnvil(options: StartOptions = {}): Promise<AnvilHandl
     throw new Error(`port_in_use: 127.0.0.1:${port} is already listening`);
   }
 
-  const proc = spawn(
+  const containerName = `instifi-anvil-${port}-${process.pid}`;
+  const resolved = foundryCommand(
     "anvil",
     [
       "--host",
@@ -108,8 +110,12 @@ export async function startAnvil(options: StartOptions = {}): Promise<AnvilHandl
       balance,
       "--silent",
     ],
-    { stdio: ["ignore", "pipe", "pipe"], env: process.env },
+    { containerName },
   );
+  const proc = spawn(resolved.command, resolved.args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: process.env,
+  });
 
   let stderr = "";
   let spawnError: Error | null = null;
@@ -122,10 +128,12 @@ export async function startAnvil(options: StartOptions = {}): Promise<AnvilHandl
 
   const stop = async () => {
     await stopProcess(proc);
+    if (resolved.docker) removeContainer(containerName);
   };
 
   try {
-    await waitForChain(rpcUrl, 31337, options.timeoutMs ?? 30000);
+    // The Docker fallback may need to start a container first.
+    await waitForChain(rpcUrl, 31337, options.timeoutMs ?? (resolved.docker ? 90000 : 30000));
   } catch (error) {
     await stop();
     const detail = spawnError
@@ -137,7 +145,8 @@ export async function startAnvil(options: StartOptions = {}): Promise<AnvilHandl
   }
 
   proc.once("exit", (code, signal) => {
-    if (code !== 0 && signal !== "SIGTERM" && signal !== "SIGINT") {
+    // 143/130: the Docker client reports the forwarded SIGTERM/SIGINT as a code.
+    if (code !== 0 && code !== 143 && code !== 130 && signal !== "SIGTERM" && signal !== "SIGINT") {
       console.error(`anvil exited unexpectedly: code=${code} signal=${signal}`);
     }
   });

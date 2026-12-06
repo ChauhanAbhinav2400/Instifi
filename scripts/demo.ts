@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { compileContracts } from "./compile.ts";
 import { deployLocal } from "./deploy.ts";
 import { startAnvil, type AnvilHandle } from "./local-chain.ts";
+import { isMain } from "./lib/common.ts";
 
 const API_PORT = process.env.API_PORT ?? "4000";
 const WEB_PORT = process.env.WEB_PORT ?? "5200";
@@ -56,9 +57,26 @@ async function waitFor(url: string, label: string, children: Child[], timeoutMs 
   throw new Error(`timeout: ${label} did not become healthy at ${url}`);
 }
 
+/**
+ * The API refuses to become healthy without PostgreSQL, so without
+ * DATABASE_URL the demo used to wait the full 180 s health timeout.
+ */
+export function demoPreflight(env: NodeJS.ProcessEnv, deployOnly: boolean): string | null {
+  if (deployOnly) return null;
+  if ((env.DATABASE_URL ?? "").trim()) return null;
+  return (
+    "DATABASE_URL is not set. The API needs PostgreSQL: start one (see README \"Run locally\"), " +
+    "run `pnpm db:migrate`, then export DATABASE_URL=postgres://... and retry. " +
+    "Use --deploy-only to deploy contracts without the API."
+  );
+}
+
 async function main(): Promise<void> {
   const deployOnly = process.argv.includes("--deploy-only");
   const skipWeb = process.argv.includes("--skip-web");
+
+  const problem = demoPreflight(process.env, deployOnly);
+  if (problem) throw new Error(problem);
 
   console.log("demo: compiling contracts");
   compileContracts();
@@ -136,7 +154,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(async (error) => {
-  console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
-  process.exit(1);
-});
+if (isMain(import.meta.url)) {
+  main().catch(async (error) => {
+    console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  });
+}

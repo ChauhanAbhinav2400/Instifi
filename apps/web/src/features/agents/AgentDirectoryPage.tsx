@@ -24,7 +24,9 @@ export default function AgentDirectoryPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("ALL");
 
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents?limit=100", {
+    interval: POLL.live,
+  });
   // Retired agents keep their history but are not part of the directory.
   const visible = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
 

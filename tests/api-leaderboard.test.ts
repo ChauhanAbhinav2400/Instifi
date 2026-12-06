@@ -129,8 +129,50 @@ test("ties break on offers, then accepted offers, then agent id", () => {
 
 test("an API decision counts as audited only when a decisions topic is configured", () => {
   const decisions = [decision({ agentId: "1", hcs: null, source: "API" })];
-  const withTopic = scoreLeaderboard(input({ agents: [agent("1")], decisions, hcsConfigured: true }));
-  const withoutTopic = scoreLeaderboard(input({ agents: [agent("1")], decisions, hcsConfigured: false }));
+  const offers = [offer({ offerId: "10", agentId: "1" })];
+  const withTopic = scoreLeaderboard(input({ agents: [agent("1")], decisions, offers, hcsConfigured: true }));
+  const withoutTopic = scoreLeaderboard(input({ agents: [agent("1")], decisions, offers, hcsConfigured: false }));
   assert.equal(withTopic.entries[0]!.components.audit, 100);
   assert.equal(withoutTopic.entries[0]!.components.audit, 0);
+});
+
+const abstain = (agentId: string, index: number): DecisionRecord =>
+  decision({ agentId, kind: "ABSTAINED", action: "ABSTAIN", decisionId: `a-${agentId}-${index}` });
+
+test("signed abstains with zero offers earn nothing", () => {
+  const decisions = Array.from({ length: 500 }, (_, index) => abstain("1", index));
+  const result = scoreLeaderboard(input({ agents: [agent("1")], decisions }));
+  const entry = result.entries[0]!;
+  assert.equal(entry.components.guardrails, 0);
+  assert.equal(entry.components.audit, 0);
+  assert.equal(entry.components.liveData, 0);
+  assert.equal(entry.score, 0);
+});
+
+test("guardrails and audit are ratios, so abstain volume does not raise them", () => {
+  const offers = [offer({ offerId: "10", agentId: "1" }), offer({ offerId: "11", agentId: "2" })];
+  const base = [
+    decision({ agentId: "1", decisionId: "s-1" }),
+    decision({ agentId: "1", kind: "ACTION_FAILED", action: "FAIL", decisionId: "f-1" }),
+  ];
+  const spam = Array.from({ length: 200 }, (_, index) => abstain("2", index));
+  const result = scoreLeaderboard(
+    input({
+      agents: [agent("1"), agent("2")],
+      offers,
+      decisions: [...base, decision({ agentId: "2", decisionId: "s-2" }), ...spam],
+    }),
+  );
+  const one = result.entries.find((entry) => entry.agentId === "1")!;
+  const two = result.entries.find((entry) => entry.agentId === "2")!;
+  assert.equal(one.components.guardrails, 50, "one failure in two decisions");
+  assert.equal(two.components.guardrails, 100);
+  assert.equal(two.components.audit, 100);
+
+  const quiet = scoreLeaderboard(
+    input({ agents: [agent("2")], offers, decisions: [decision({ agentId: "2", decisionId: "s-2" })] }),
+  ).entries[0]!;
+  assert.equal(quiet.components.guardrails, two.components.guardrails);
+  assert.equal(quiet.components.audit, two.components.audit);
+  assert.equal(quiet.score, two.score, "200 extra abstains add nothing");
 });

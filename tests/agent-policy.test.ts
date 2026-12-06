@@ -179,6 +179,42 @@ test("healthy_request_produces_bid", () => {
   }
 });
 
+test("expired_own_offer_is_cancelled_even_behind_a_live_one", () => {
+  const own = (offerId: string, expiresAt: number) => ({
+    offerId,
+    requestId: "42",
+    agentId: "7",
+    aprBps: 600,
+    collateral: "100",
+    expiresAt,
+    status: "RESERVED",
+    reservedAmount: "100000000000",
+  });
+  const decision = evaluate(
+    policy,
+    facts({ offers: [own("9", CHAIN_TIME + 300), own("8", CHAIN_TIME - 1)] }),
+  );
+  assert.equal(decision.kind, "CANCEL");
+  assert.equal(decision.kind === "CANCEL" ? decision.offerId : "", "8");
+  assert.equal(decision.kind === "CANCEL" ? decision.reason : "", "offer_expired");
+});
+
+test("expired_live_offer_from_chain_is_cancelled_when_missing_from_the_list", () => {
+  const live = {
+    offerId: "5",
+    requestId: "42",
+    agentId: "7",
+    aprBps: 600,
+    collateral: "100",
+    expiresAt: CHAIN_TIME - 10,
+    status: "RESERVED",
+    reservedAmount: "100000000000",
+  };
+  const decision = evaluate(policy, facts({ offers: [], liveOffer: live }));
+  assert.equal(decision.kind, "CANCEL");
+  assert.equal(decision.kind === "CANCEL" ? decision.offerId : "", "5");
+});
+
 test("expired_request_cancels_own_offer", () => {
   const ownOffer = {
     offerId: "9",

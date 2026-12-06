@@ -474,13 +474,15 @@ export async function registerMarketRoutes(
     const offers = await offerViewsFor(ctx, record);
     const oracle = await readOracle(ctx).catch(() => emptyOracle(ctx));
     const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    // Count only live reservations, the same rule the request list uses.
+    const live = offers.filter((offer) => offer.status === "RESERVED" && offer.expiresAt > now());
     reply.header("cache-control", "public, max-age=5");
     return {
       request: {
         ...requestTermsOf(ctx, record),
-        offerCount: offers.length,
+        offerCount: live.length,
         bestAprBps:
-          offers.length === 0 ? null : Math.min(...offers.map((offer) => offer.aprBps)),
+          live.length === 0 ? null : Math.min(...live.map((offer) => offer.aprBps)),
       } satisfies RequestTerms,
       offers,
       oracle,
@@ -744,7 +746,12 @@ async function buildOffer(
   }
 
   const quoted = quoteTerms(record.principal, body.aprBps, record.durationMonths);
-  if (toBig(quoted.installment) > toBig(record.maxInstallment)) {
+  // The contract rejects the offer when either the regular installment or the
+  // rounded-up final one exceeds maxMonthlyPayment (_priceOffer).
+  if (
+    toBig(quoted.installment) > toBig(record.maxInstallment) ||
+    toBig(quoted.finalInstallment) > toBig(record.maxInstallment)
+  ) {
     throw new AppError("borrower_limits_exceeded", "Installment exceeds the borrower maximum.", {
       maxInstallment: record.maxInstallment,
     });
@@ -783,7 +790,15 @@ async function buildOffer(
   }
 
   const accounting = agent ? await readAccounting(ctx, agent.vault, agent.accounting) : null;
-  if (accounting && toBig(accounting.availableLiquidity) < toBig(record.principal)) {
+  // replaceOffer releases the previous offer's reservation before reserving
+  // the new one, so that amount counts as free for a replacement. Without it a
+  // vault holding exactly one principal could never reprice its own offer.
+  const released =
+    previous && agent && previous.vault.toLowerCase() === agent.vault.toLowerCase()
+      ? toBig(previous.reservedAmount || "0")
+      : 0n;
+  const spendable = accounting ? toBig(accounting.availableLiquidity) + released : null;
+  if (accounting && spendable !== null && spendable < toBig(record.principal)) {
     throw new AppError(
       "vault_liquidity_insufficient",
       "Vault free liquidity is below the principal.",
@@ -837,10 +852,7 @@ async function buildOffer(
       ltvWithin8000: ltv <= MAX_LTV_BPS,
       oracleFresh: oracle.fresh,
       agentEligible: eligible,
-      liquiditySufficient:
-        accounting === null
-          ? true
-          : toBig(accounting.availableLiquidity) >= toBig(record.principal),
+      liquiditySufficient: spendable === null ? true : spendable >= toBig(record.principal),
       noDuplicateActiveOffer: true,
     },
     oracle,

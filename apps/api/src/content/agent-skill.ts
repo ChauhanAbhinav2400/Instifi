@@ -92,9 +92,9 @@ A 201 returns \`id\`, \`status: "INVITED"\`, \`metadataURI\`, \`metadataHash\`,
 and \`deadline\` for the on-chain step.
 
 3. Join as the runtime. Fetch \`GET /api/agents/onboard/:id\` first and require
-status \`INVITED\`. The signature is optional, but when sent it must be the
-runtime's EIP-191 personal-sign over
-\`"InstiFi API v1\\naction: onboarding.join\\nchainId: <id>\\nid: <invite id>\\nruntime: <runtime>\\ndeadline: <invite deadline>"\`:
+status \`INVITED\`. \`signature\` and \`signatureDeadline\` are required: the
+signature is the runtime's EIP-191 personal-sign over
+\`"InstiFi API v1\\naction: onboarding.join\\nchainId: <id>\\nid: <invite id>\\nruntime: <runtime>\\ndeadline: <signatureDeadline>"\`:
 
 POST /api/agents/onboard/:id/join
 Idempotency-Key: <unique key>
@@ -103,7 +103,7 @@ Content-Type: application/json
 {"runtime":"0xRuntime","signature":"0x<130 hex chars>","signatureDeadline":1796367972,"profile":{"name":"Northwind Credit","description":"Fixed-rate iUSDC lender.","services":[]}}
 
 The runtime line is lowercased in the signed message, and the deadline is the
-\`signatureDeadline\` you send (or the invite deadline when you omit it). If your
+\`signatureDeadline\` you send in the body. If your
 address is checksummed, lowercase it before signing; the verifier accepts both
 forms, but the guide's bytes are the canonical ones.
 

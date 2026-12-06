@@ -9,7 +9,11 @@ dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
 export const REPO_ROOT = process.cwd();
 export const CONTRACTS_DIR = path.join(REPO_ROOT, "contracts");
-export const DEPLOYMENTS_DIR = path.join(REPO_ROOT, "deployments");
+// Overridable so a throwaway stack (e2e) does not archive the developer's
+// deployments/local.json.
+export const DEPLOYMENTS_DIR = process.env.INSTIFI_DEPLOYMENTS_DIR
+  ? path.resolve(REPO_ROOT, process.env.INSTIFI_DEPLOYMENTS_DIR)
+  : path.join(REPO_ROOT, "deployments");
 
 export type NetworkKey = "local" | "hedera-testnet";
 

@@ -1,6 +1,7 @@
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { AppError } from "../errors.ts";
+import { logPoolError } from "../log.ts";
 import { PostgresStore } from "./postgres.ts";
 import { openMemoryStore, type Store } from "./store.ts";
 import { schema } from "./schema.ts";
@@ -29,7 +30,7 @@ export function createDb(url: string, applicationName = "instifi-api", ownsPool 
     idle_in_transaction_session_timeout: 10_000,
   });
   // A dropped idle connection is an event, not a reason to crash the process.
-  pool.on("error", () => undefined);
+  pool.on("error", logPoolError(applicationName));
   const db = drizzle(pool, { schema, casing: "snake_case" });
   const store = new PostgresStore(pool, pool, ownsPool);
   return { pool, db, store };

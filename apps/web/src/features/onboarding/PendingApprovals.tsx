@@ -118,7 +118,7 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
         hashTxHash,
       });
       toast.show({ tone: "success", message: `Agent #${agentId} registered and confirmed.` });
-      invalidate(["/api/fleet", "/api/agents", "/api/agents/onboard"]);
+      invalidate(["/api/agents", "/api/agents/onboard"]);
       router.navigate("/lender");
     } catch (cause) {
       setFailure({
@@ -182,7 +182,7 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
               args: [record.runtime, vault, record.metadataURI, deadlineUnix, record.consent.signature],
             },
           ],
-          refresh: ["/api/fleet", "/api/agents"],
+          refresh: ["/api/agents"],
           successMessage: "Registration transaction confirmed.",
         });
         if (!outcome) return;
@@ -236,7 +236,7 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
               args: [agentId, record.metadataHash, record.policyHash],
             },
           ],
-          refresh: ["/api/fleet", "/api/agents"],
+          refresh: ["/api/agents"],
           successMessage: "Profile and policy hashes pinned.",
         });
         if (!hashOutcome) return;

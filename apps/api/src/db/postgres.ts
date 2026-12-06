@@ -562,6 +562,16 @@ export class PostgresStore implements Store {
         row.updatedBlock,
       ],
     );
+    // A loan hydrated from chain state first carries the zero placeholder hash.
+    // Fill in the real creation hash when its event is indexed, without letting
+    // an older event overwrite the payment fields guarded above.
+    await this.execute(
+      `UPDATE loans SET created_tx_hash = $3, updated_at = now()
+        WHERE chain_id = $1 AND loan_id = $2
+          AND created_tx_hash = '0x0000000000000000000000000000000000000000000000000000000000000000'
+          AND $3 <> '0x0000000000000000000000000000000000000000000000000000000000000000'`,
+      [row.chainId, row.loanId, row.createdTxHash],
+    );
   }
 
   async setLoanStatus(row: {
@@ -966,6 +976,9 @@ export class PostgresStore implements Store {
       `UPDATE outbox
           SET status = CASE WHEN attempts >= $4 THEN 'DEAD' ELSE 'PENDING' END,
               lease_owner = NULL, lease_expires_at = NULL,
+              -- A definite failure burns this transaction id; the next attempt
+              -- generates a fresh one (only an UNKNOWN outcome reuses it).
+              transaction_id = NULL, submitted_at = NULL,
               last_error = $3,
               available_at = now() + make_interval(secs => least(power(2, attempts) * 5, 600)),
               updated_at = now()
@@ -1092,15 +1105,19 @@ export class PostgresStore implements Store {
     topicKind?: string;
     afterSequence?: string;
     limit: number;
+    newest?: boolean;
   }): Promise<HcsMessageRow[]> {
     const values: unknown[] = [input.chainId, input.afterSequence ?? "0", input.limit];
     const kind = input.topicKind ? " AND topic_kind = $4" : "";
     if (input.topicKind) values.push(input.topicKind);
     const rows = await this.query(
-      `SELECT * FROM hcs_messages
-        WHERE chain_id = $1 AND sequence_number > $2${kind}
-        ORDER BY sequence_number ASC
-        LIMIT $3`,
+      `SELECT * FROM (
+        SELECT * FROM hcs_messages
+         WHERE chain_id = $1 AND sequence_number > $2${kind}
+         ORDER BY sequence_number ${input.newest ? "DESC" : "ASC"}
+         LIMIT $3
+       ) AS page
+       ORDER BY sequence_number ASC`,
       values,
     );
     return rows.map((row) => ({

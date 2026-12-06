@@ -166,7 +166,7 @@ export type FinancingRequest = {
   offerCount?: number;
 };
 
-export type OfferStatus = "RESERVED" | "ACCEPTED" | "CANCELLED" | "EXPIRED" | "REJECTED";
+export type OfferStatus = "RESERVED" | "ACCEPTED" | "CANCELLED" | "EXPIRED" | "REJECTED" | "REPLACED";
 export type Offer = {
   offerId: string;
   requestId: string;

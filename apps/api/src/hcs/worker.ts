@@ -137,6 +137,7 @@ export function startHcsWorkers(options: HcsWorkerOptions): HcsWorkers {
                 chain: options.chain,
                 messages,
                 chainId: config.chainId,
+                registry: config.contracts.LenderAgentRegistry ?? null,
                 now: () => Math.floor(now() / 1000),
               });
             } catch (error) {

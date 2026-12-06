@@ -117,6 +117,22 @@ export function invalidate(
   );
 }
 
+/**
+ * The API caches balance reads for 3 s, so a refetch fired right after a write
+ * can still get the pre-write value; with a 15 s poll the strip then lagged.
+ * Refetch now and once more just after that window.
+ */
+export const WRITE_SETTLE_MS = 3_500;
+export function invalidateAfterWrite(
+  prefix: string | string[],
+  options: { delayMs?: number; run?: (prefix: string | string[]) => void } = {},
+): () => void {
+  const run = options.run ?? ((value: string | string[]) => invalidate(value));
+  run(prefix);
+  const timer = setTimeout(() => run(prefix), options.delayMs ?? WRITE_SETTLE_MS);
+  return () => clearTimeout(timer);
+}
+
 export function invalidateAll(): void {
   void queryClient.invalidateQueries();
 }
