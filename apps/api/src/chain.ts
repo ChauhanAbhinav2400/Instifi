@@ -31,6 +31,11 @@ export interface OracleReading {
 
 export interface ChainReads {
   readonly available: boolean;
+  /**
+   * The same reads without the read-through cache. Set by the caching wrapper;
+   * a caller that must see the state right after a receipt reads through it.
+   */
+  readonly uncached?: ChainReads;
   blockNumber(): Promise<string>;
   chainId(): Promise<number | null>;
   getRequest(requestId: string): Promise<Record<string, unknown> | null>;
@@ -840,7 +845,7 @@ export function isEmptyStruct(raw: Record<string, unknown>, addressField: string
   return address === ZERO_ADDRESS || address === "" || Number(raw[stampField] ?? 0) === 0;
 }
 
-function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
+export function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
   const cache = new Map<string, { value: Promise<unknown>; at: number }>();
   const lastGood = new Map<string, unknown>();
   const refreshing = new Map<string, Promise<unknown>>();
@@ -852,6 +857,7 @@ function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
 
   return new Proxy(inner, {
     get(target, property, receiver) {
+      if (property === "uncached") return target;
       const value = Reflect.get(target, property, receiver);
       if (typeof property !== "string" || !CACHED_READS.has(property) || typeof value !== "function") {
         return typeof value === "function" ? value.bind(target) : value;

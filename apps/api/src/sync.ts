@@ -221,7 +221,14 @@ export interface TransactionSyncResult {
  * makes the very next GET current. The chain stays the source of truth: the
  * logs only choose what to re-read, nothing is trusted from the caller.
  */
-export async function syncTransaction(ctx: ServiceContext, txHash: Hex): Promise<TransactionSyncResult> {
+export async function syncTransaction(cachedCtx: ServiceContext, txHash: Hex): Promise<TransactionSyncResult> {
+  // The console calls this right after its own receipt, so every read must be
+  // current. Through the 10 s read cache an accept re-read the offer as
+  // RESERVED, resolved no accepted offer for the loan and failed the insert
+  // (loans_offer_fkey), and the request stayed OPEN.
+  const ctx: ServiceContext = cachedCtx.chain.uncached
+    ? { ...cachedCtx, chain: cachedCtx.chain.uncached }
+    : cachedCtx;
   const result: TransactionSyncResult = { status: "pending", agents: [], requests: [], loans: [], kinds: [] };
   if (!ctx.chain.available) return result;
   const receipt = await ctx.chain.transactionReceipt(txHash);

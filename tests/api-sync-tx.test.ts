@@ -133,3 +133,34 @@ test("POST /sync/tx rejects a malformed hash", async () => {
   assert.equal(response.statusCode, 400);
   await server.close();
 });
+
+test("POST /sync/tx reads through the chain read cache", async () => {
+  const { cachedChain } = await import("../apps/api/src/chain.ts");
+  const fake = chainWithLoan();
+  const chain = cachedChain(fake, 10_000);
+  const server = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store: seededStore({}),
+    chain,
+    chainSync: false,
+    hcsWorkers: false,
+    now: () => CLOCK,
+  });
+  // A console poll (or the background sync) warms the cache with paidCount 0.
+  await syncFromChain(server.ctx);
+  assert.equal((await chain.getLoan("1"))?.paidCount, 0);
+
+  fake.loans.set("1", { ...fake.loans.get("1")!, paid: "174000000", paidCount: 1 });
+  assert.equal((await chain.getLoan("1"))?.paidCount, 0, "the cached read is still stale");
+  const txHash = HASH(0x52);
+  fake.receipts.set(txHash.toLowerCase(), {
+    status: "success",
+    blockNumber: "10",
+    logs: [installmentPaidLog(1n, server.ctx.config.contracts.InstallmentLoan as `0x${string}`, txHash)],
+  });
+  const response = await server.app.inject({ method: "POST", url: "/api/sync/tx", payload: { hash: txHash } });
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal((await server.ctx.store.getLoan("1"))?.paidCount, 1);
+  await server.close();
+});
