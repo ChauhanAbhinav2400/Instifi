@@ -773,8 +773,12 @@ pre { margin: 0; }
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .capital-form { display: flex; flex-direction: column; gap: 12px; }
 
-progress, .progress {
+/* The wrapper lays out the label, caption and the bar. Only the element gets
+   the track geometry; applying it to .progress clipped the header to 6px. */
+.progress { display: flex; flex-direction: column; gap: 6px; }
+progress {
   appearance: none;
+  display: block;
   width: 100%;
   height: 6px;
   border: 0;
