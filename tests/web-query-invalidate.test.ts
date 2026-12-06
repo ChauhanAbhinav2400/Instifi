@@ -74,8 +74,8 @@ test("no invalidation list names a route that does not exist", () => {
     for (const key of DEAD_KEYS) assert.ok(!FAMILIES[kind].includes(JSON.parse(key)), `${kind} ${key}`);
   }
   const offenders = sources(root)
-    // The wallet provider is owned elsewhere; normalize.ts maps a legacy body, not a key.
-    .filter((path) => !path.includes("/wallet/") && !path.endsWith("normalize.ts"))
+    // normalize.ts maps a legacy body, not a key.
+    .filter((path) => !path.endsWith("normalize.ts"))
     .filter((path) => {
       const text = readFileSync(path, "utf8");
       return DEAD_KEYS.some((key) => text.includes(key));

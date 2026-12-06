@@ -133,7 +133,7 @@ export function WalletProvider({ config, children }: { config: AppConfig; childr
         setChainId(nextChain);
         setStatus(computeStatus(next, nextChain));
       });
-      invalidate(["/api/balances", "/api/loans", "/api/fleet", "/api/agents"]);
+      invalidate(["/api/balances", "/api/loans", "/api/agents"]);
       toast.show({
         tone: "warning",
         message: "Wallet account changed. Review the connected address before signing.",
@@ -224,7 +224,7 @@ export function WalletProvider({ config, children }: { config: AppConfig; childr
     setChainId(null);
     setStatus("disconnected");
     setLastError(null);
-    invalidate(["/api/balances", "/api/loans", "/api/fleet", "/api/agents"]);
+    invalidate(["/api/balances", "/api/loans", "/api/agents"]);
     if (provider) {
       try {
         await provider.request({

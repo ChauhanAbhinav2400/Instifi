@@ -20,10 +20,6 @@ for (const theme of ["light", "dark"] as const) {
 
     for (const { path, heading } of PAGES) {
       test(`${path} renders without console errors`, async ({ page, consoleErrors }) => {
-        test.fixme(
-          path === "/diagnostics",
-          "APP BUG: DiagnosticsPage polls GET /api/diagnostics, which no API route serves (404); route lives in routes/ops.ts",
-        );
         await page.goto(path);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         await expect(page.locator("main h1").first()).toHaveText(heading);

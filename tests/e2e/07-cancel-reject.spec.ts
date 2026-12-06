@@ -21,7 +21,13 @@ test("borrower rejects a lender offer", async ({ page, wallet }) => {
   const offer = page.getByRole("article", { name: "E2E Lender" }).first();
   await expect(offer).toContainText("RESERVED", { timeout: 30_000 });
   await offer.getByRole("button", { name: "Reject" }).click();
-  await expect(offer).toContainText("REJECTED", { timeout: 30_000 });
-  await expect(offer.getByRole("button", { name: "Reject" })).toHaveCount(0);
-  await expect(offer.getByRole("button", { name: "Review this offer" })).toBeDisabled();
+  // A rejected offer leaves the live list and moves under "Show history".
+  const main = page.getByRole("main");
+  const history = main.getByRole("button", { name: /Show history \(\d+\)/ });
+  await expect(history).toBeVisible({ timeout: 30_000 });
+  await history.click();
+  const rejected = page.getByRole("article", { name: "E2E Lender" }).filter({ hasText: "REJECTED" }).first();
+  await expect(rejected).toBeVisible();
+  await expect(rejected.getByRole("button", { name: "Reject" })).toHaveCount(0);
+  await expect(rejected.getByRole("button", { name: "Review this offer" })).toBeDisabled();
 });
