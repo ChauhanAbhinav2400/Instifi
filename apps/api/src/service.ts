@@ -765,6 +765,11 @@ export async function expireIfNeeded(
     return record;
   }
   if (ctx.now() < record.deadline) return record;
+  // registration-tx only stores a txHash after the registry shows this
+  // runtime registered, so the consent deadline is already spent on chain.
+  // Expiring now would leave /confirm (which requires CONSENTED) failing for
+  // an agent that really is registered.
+  if (record.status === "CONSENTED" && record.txHash) return record;
   const updated = await ctx.store.updateOnboarding(record.id, {
     status: "EXPIRED",
     updatedAt: ctx.now(),

@@ -551,3 +551,86 @@ test("join requires a runtime signature over the body's signatureDeadline", asyn
   assert.equal(ok.statusCode, 200);
   await api.close();
 });
+
+test("a registered-on-chain invite past its consent deadline can still be confirmed", async () => {
+  const { api, chain, clock } = await makeApi();
+  const deadline = clock.t + 900;
+  const prepare = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite/prepare",
+    headers: jsonHeaders(),
+    payload: prepareBody(deadline),
+  });
+  const inviteSig = await operator.signMessage({ message: prepare.json().message });
+  const record = (
+    await api.app.inject({
+      method: "POST",
+      url: "/api/agents/onboard/invite",
+      headers: jsonHeaders({ "idempotency-key": "invite-late-confirm" }),
+      payload: { ...prepareBody(deadline), signature: inviteSig },
+    })
+  ).json();
+  const joined = (
+    await api.app.inject({
+      method: "POST",
+      url: `/api/agents/onboard/${record.id}/join`,
+      headers: jsonHeaders({ "idempotency-key": "join-late-confirm" }),
+      payload: await signedJoin(record.id, clock.t),
+    })
+  ).json();
+  const consent = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/consent`,
+    headers: jsonHeaders({ "idempotency-key": "consent-late-confirm" }),
+    payload: { signature: await runtime.signMessage({ message: { raw: joined.digest } }) },
+  });
+  assert.equal(consent.json().status, "CONSENTED");
+
+  const txHash = `0x${"cd".repeat(32)}` as `0x${string}`;
+  chain.registerAgent({
+    agentId: "7",
+    txHash,
+    operator: operator.address,
+    runtime: runtime.address,
+    vault: VAULT,
+    metadataURI: record.metadataURI,
+    metadataHash: record.metadataHash,
+    policyHash: record.policyHash,
+    status: 1,
+    now: clock.t,
+  });
+  const registrationTx = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/registration-tx`,
+    headers: jsonHeaders({ "idempotency-key": "registration-tx-late" }),
+    payload: { txHash, agentId: "7", vault: VAULT },
+  });
+  assert.equal(registrationTx.statusCode, 200);
+
+  // The operator only gets to confirm after the consent deadline passed.
+  clock.t = deadline + 60;
+  const polled = await api.app.inject({ method: "GET", url: `/api/agents/onboard/${record.id}` });
+  assert.equal(polled.json().status, "CONSENTED");
+
+  const confirm = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/confirm`,
+    headers: jsonHeaders({ "idempotency-key": "confirm-late-01" }),
+    payload: { txHash, agentId: "7", vault: VAULT },
+  });
+  assert.equal(confirm.statusCode, 200);
+  assert.equal(confirm.json().status, "REGISTERED");
+  await api.close();
+});
+
+test("a CONSENTED invite without a registration tx still expires", async () => {
+  const record = { id: "invite-consented", status: "CONSENTED", deadline: 100, updatedAt: 100, txHash: null };
+  const ctx = {
+    now: () => 200,
+    events: { publish: () => undefined },
+    store: {
+      updateOnboarding: async (_id: string, patch: Record<string, unknown>) => ({ ...record, ...patch }),
+    },
+  } as never;
+  assert.equal((await expireIfNeeded(ctx, record as never)).status, "EXPIRED");
+});
