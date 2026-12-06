@@ -307,6 +307,8 @@ export const LoanView = z
     chainId: z.number().int().positive(),
     borrower: Address,
     vault: Address,
+    /** acceptOffer transaction that created the loan; null until indexed. */
+    txHash: Bytes32.nullable(),
     loanToken: Address,
     collateralToken: Address,
     principal: Atomic,
@@ -499,6 +501,8 @@ export const DecisionsQuery = PageQuery.extend({
 }).strict();
 
 export const FaucetBody = z.object({ address: Address }).strict();
+
+export const SyncTxBody = z.object({ hash: Bytes32 }).strict();
 
 export const HcsMessagesQuery = z
   .object({

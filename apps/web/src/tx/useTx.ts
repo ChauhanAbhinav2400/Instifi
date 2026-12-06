@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { BaseError, type Abi, type Address, type Hex, type TransactionReceipt } from "viem";
 import { TX_CONFIRMATIONS, TX_WAIT_TIMEOUT_MS, describeWaitFailure } from "./confirm.ts";
 import { invalidate } from "../api/query.ts";
+import { apiRequest } from "../api/client.ts";
 import type { AppConfig } from "../api/types.ts";
 import { useToast } from "../ui/Toast.tsx";
 import { useWallet } from "../wallet/WalletProvider.tsx";
@@ -216,6 +217,15 @@ export function useTx({ config }: TxContext) {
           error: null,
           message: "Confirmed on-chain.",
         });
+        // Converge the API's projection on exactly what these transactions
+        // touched before refetching; otherwise the next GET still shows the
+        // pre-transaction row until the 15 s sync cycle. Best effort: a slow or
+        // failed sync only falls back to the background cycle.
+        await Promise.allSettled(
+          hashes.map((hash) =>
+            apiRequest("/api/sync/tx", { method: "POST", body: { hash }, timeoutMs: 6_000 }),
+          ),
+        );
         // Dialogs may forget `refresh`; a confirmed write always moves at least
         // one of these projections, and the indexer pushes the authoritative
         // update a moment later.

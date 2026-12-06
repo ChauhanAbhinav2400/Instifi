@@ -5,7 +5,7 @@ import { AppError, parseWith } from "../errors.ts";
 import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
-import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, HeartbeatBody, type DecisionView } from "../schemas.ts";
+import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, SyncTxBody, HeartbeatBody, type DecisionView } from "../schemas.ts";
 import { decisionView, readOracle, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
@@ -18,6 +18,7 @@ import { mirrorHealth } from "../db/hcs-mirror.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
 import { decisionQuotaVerdict, isDuplicateAbstain } from "../decision-limits.ts";
 import { HEARTBEAT_MIN_INTERVAL_SECONDS, heartbeatMessage } from "../agent-heartbeat.ts";
+import { syncTransaction } from "../sync.ts";
 
 const RATE = (max: number): RouteShorthandOptions => ({
   config: { rateLimit: { max, timeWindow: "1 minute" } },
@@ -214,6 +215,27 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     await events.attach(reply.raw, ip, lastEventId);
     return reply;
   }, RATE(60));
+
+  /* ---------------------------------------------------------------- */
+  /* POST /api/sync/tx                                                */
+  /* ---------------------------------------------------------------- */
+  // Called by the console right after its own receipt so the next GET shows
+  // the new state instead of waiting for the 15 s sync/indexer cycle. Only the
+  // ids named in the receipt's logs are re-read from the contracts.
+  mountPost(
+    app,
+    API_BASES,
+    "/sync/tx",
+    async (request, reply) => {
+      const body = parseWith(SyncTxBody, request.body);
+      requireProductStore(ctx);
+      const result = await syncTransaction(ctx, body.hash);
+      reply.header("cache-control", "no-store");
+      if (result.status === "pending") reply.code(202);
+      return result;
+    },
+    RATE(60),
+  );
 
   /* ---------------------------------------------------------------- */
   /* POST /api/faucet                                                 */

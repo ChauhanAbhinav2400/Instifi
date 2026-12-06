@@ -1,4 +1,5 @@
-import type { Address } from "./types.ts";
+import type { Address, Hex } from "./types.ts";
+import { decodeContractLogs, projectionKinds } from "./indexer/worker.ts";
 import { AppError } from "./errors.ts";
 import {
   agentStatus,
@@ -78,6 +79,102 @@ function agentFromChain(ctx: ServiceContext, agentId: string, raw: Record<string
   };
 }
 
+/** Converge one registry agent into the store. Returns true when the row changed. */
+export async function syncAgentFromChain(ctx: ServiceContext, agentId: string): Promise<boolean> {
+  const raw = await ctx.chain.getAgent(agentId);
+  if (!raw) return false;
+  const existing = await ctx.store.getAgent(agentId);
+  const hashes = await ctx.chain.metadataHashes(agentId).catch(() => null);
+  const next = agentFromChain(ctx, agentId, raw);
+  // The registry is the source of truth for the pinned hashes. A read that
+  // cannot supply them must not overwrite the ones already stored with 0x0.
+  next.metadataHash = hashes?.metadataHash ?? existing?.metadataHash ?? null;
+  next.policyHash = hashes?.policyHash ?? existing?.policyHash ?? null;
+  next.name = next.name ?? existing?.name ?? null;
+  next.description = next.description ?? existing?.description ?? null;
+  next.metadataURI = next.metadataURI ?? existing?.metadataURI ?? null;
+  // Convergence, not just first fill: a status change or a rotated runtime on
+  // chain must reach the row. A retired agent left as ACTIVE in the database
+  // would still pass the offer preflight.
+  if (
+    existing &&
+    existing.status === next.status &&
+    existing.operator === next.operator &&
+    existing.runtime === next.runtime &&
+    existing.vault === next.vault &&
+    existing.metadataURI === next.metadataURI &&
+    existing.metadataHash === next.metadataHash &&
+    existing.policyHash === next.policyHash &&
+    existing.registeredAt === next.registeredAt
+  ) {
+    return false;
+  }
+  await ctx.store.upsertAgent(next);
+  return true;
+}
+
+/** Converge one request and the offers hanging off it. */
+export async function syncRequestFromChain(
+  ctx: ServiceContext,
+  requestId: string,
+  options: { limit?: number } = {},
+): Promise<{ request: boolean; offers: number }> {
+  const result = { request: false, offers: 0 };
+  const existingRequest = await ctx.store.getRequest(requestId);
+  const rawRequest = await ctx.chain.getRequest(requestId);
+  if (!rawRequest) return result;
+  const request = await requestFromChain(ctx, requestId, rawRequest);
+  if (
+    !existingRequest ||
+    existingRequest.status !== request.status ||
+    existingRequest.loanId !== request.loanId ||
+    existingRequest.expiresAt !== request.expiresAt
+  ) {
+    await ctx.store.upsertRequest(request);
+    result.request = true;
+  }
+
+  const offerIds = await ctx.chain.getRequestOfferIds(requestId).catch(() => []);
+  for (const offerId of offerIds.slice(0, options.limit ?? 200)) {
+    const raw = await ctx.chain.getOffer(offerId);
+    if (!raw) continue;
+    const next = await offerFromChain(ctx, request, offerId, raw);
+    const existing = await ctx.store.getOffer(offerId);
+    if (
+      existing &&
+      existing.status === next.status &&
+      existing.expiresAt === next.expiresAt &&
+      existing.aprBps === next.aprBps &&
+      existing.collateral === next.collateral
+    ) {
+      continue;
+    }
+    await ctx.store.upsertOffer(next);
+    result.offers += 1;
+  }
+  return result;
+}
+
+/** Converge one loan into the store. Returns true when the row changed. */
+export async function syncLoanFromChain(ctx: ServiceContext, loanId: string): Promise<boolean> {
+  const raw = await ctx.chain.getLoan(loanId);
+  if (!raw) return false;
+  const next = await loanFromChain(ctx, loanId, raw);
+  const existing = await ctx.store.getLoan(loanId);
+  if (
+    existing &&
+    existing.status === next.status &&
+    existing.paid === next.paid &&
+    existing.paidCount === next.paidCount &&
+    existing.outstandingObligation === next.outstandingObligation &&
+    existing.nextDue === next.nextDue
+  ) {
+    return false;
+  }
+  await ctx.store.upsertLoan(next);
+  return true;
+}
+
 export async function syncFromChain(
   ctx: ServiceContext,
   options: { limit?: number } = {},
@@ -88,98 +185,91 @@ export async function syncFromChain(
   if (!counts) return { ...EMPTY, skipped: true };
 
   const result: SyncResult = { ...EMPTY, skipped: false };
+  const ids = (count: number) => Array.from({ length: Math.min(count, limit) }, (_, i) => String(i + 1));
 
-  const agentIds = Array.from({ length: Math.min(counts.agents, limit) }, (_, i) => String(i + 1));
-  for (const agentId of agentIds) {
-    const raw = await ctx.chain.getAgent(agentId);
-    if (!raw) continue;
-    const existing = await ctx.store.getAgent(agentId);
-    const hashes = await ctx.chain.metadataHashes(agentId).catch(() => null);
-    const next = agentFromChain(ctx, agentId, raw);
-    // The registry is the source of truth for the pinned hashes. A read that
-    // cannot supply them must not overwrite the ones already stored with 0x0.
-    next.metadataHash = hashes?.metadataHash ?? existing?.metadataHash ?? null;
-    next.policyHash = hashes?.policyHash ?? existing?.policyHash ?? null;
-    next.name = next.name ?? existing?.name ?? null;
-    next.description = next.description ?? existing?.description ?? null;
-    next.metadataURI = next.metadataURI ?? existing?.metadataURI ?? null;
-    // Convergence, not just first fill: a status change or a rotated runtime on
-    // chain must reach the row. A retired agent left as ACTIVE in the database
-    // would still pass the offer preflight.
-    if (
-      existing &&
-      existing.status === next.status &&
-      existing.operator === next.operator &&
-      existing.runtime === next.runtime &&
-      existing.vault === next.vault &&
-      existing.metadataURI === next.metadataURI &&
-      existing.metadataHash === next.metadataHash &&
-      existing.policyHash === next.policyHash &&
-      existing.registeredAt === next.registeredAt
-    ) {
-      continue;
+  for (const agentId of ids(counts.agents)) {
+    if (await syncAgentFromChain(ctx, agentId)) result.agents += 1;
+  }
+  for (const requestId of ids(counts.requests)) {
+    const synced = await syncRequestFromChain(ctx, requestId, { limit });
+    if (synced.request) result.requests += 1;
+    result.offers += synced.offers;
+  }
+  for (const loanId of ids(counts.loans)) {
+    if (await syncLoanFromChain(ctx, loanId)) result.loans += 1;
+  }
+  return result;
+}
+
+export interface TransactionSyncResult {
+  /** `pending` when the node has no receipt yet; the caller may retry. */
+  status: "success" | "reverted" | "pending";
+  agents: string[];
+  requests: string[];
+  loans: string[];
+  /** Projection kinds the console should refetch (market, loans, agents). */
+  kinds: string[];
+}
+
+/**
+ * Converge exactly what one confirmed transaction touched.
+ *
+ * The background sync and the event indexer run on a 15 s cadence, so a
+ * console that refetched right after its own receipt read the old row and the
+ * loan card, offer list or request status lagged by up to a cycle. The
+ * receipt's logs name the affected ids; re-reading those from the contracts
+ * makes the very next GET current. The chain stays the source of truth: the
+ * logs only choose what to re-read, nothing is trusted from the caller.
+ */
+export async function syncTransaction(ctx: ServiceContext, txHash: Hex): Promise<TransactionSyncResult> {
+  const result: TransactionSyncResult = { status: "pending", agents: [], requests: [], loans: [], kinds: [] };
+  if (!ctx.chain.available) return result;
+  const receipt = await ctx.chain.transactionReceipt(txHash);
+  if (!receipt) return result;
+  result.status = receipt.status;
+  if (receipt.status !== "success" || !receipt.logs?.length) return result;
+
+  const events = decodeContractLogs({
+    chainId: ctx.config.chainId,
+    logs: receipt.logs,
+    contracts: ctx.config.contracts as Record<string, Address | undefined>,
+    blockTimes: new Map(),
+  });
+  const id = (value: unknown): string | null =>
+    typeof value === "string" && /^[1-9][0-9]*$/.test(value) ? value : null;
+  const agents = new Set<string>();
+  const requests = new Set<string>();
+  const loans = new Set<string>();
+  for (const event of events) {
+    const payload = event.payload;
+    const agentId = id(payload.agentId);
+    const requestId = id(payload.requestId);
+    const loanId = id(payload.loanId);
+    const offerId = id(payload.offerId);
+    if (agentId) agents.add(agentId);
+    if (requestId) requests.add(requestId);
+    if (loanId) loans.add(loanId);
+    // Offer-only events (status changes) name the offer, not its request.
+    if (offerId && !requestId) {
+      const offer = await ctx.store.getOffer(offerId);
+      if (offer) requests.add(offer.requestId);
     }
-    await ctx.store.upsertAgent(next);
-    result.agents += 1;
+  }
+  // A loan event also moves its request (ACCEPTED, then terminal states).
+  for (const loanId of loans) {
+    const loan = await ctx.store.getLoan(loanId);
+    if (loan) requests.add(loan.requestId);
   }
 
-  const requestIds = Array.from({ length: Math.min(counts.requests, limit) }, (_, i) => String(i + 1));
-  for (const requestId of requestIds) {
-    const existingRequest = await ctx.store.getRequest(requestId);
-    const rawRequest = await ctx.chain.getRequest(requestId);
-    if (!rawRequest) continue;
-    const request = await requestFromChain(ctx, requestId, rawRequest);
-    if (
-      !existingRequest ||
-      existingRequest.status !== request.status ||
-      existingRequest.loanId !== request.loanId ||
-      existingRequest.expiresAt !== request.expiresAt
-    ) {
-      await ctx.store.upsertRequest(request);
-      result.requests += 1;
-    }
+  for (const agentId of agents) await syncAgentFromChain(ctx, agentId);
+  for (const requestId of requests) await syncRequestFromChain(ctx, requestId);
+  for (const loanId of loans) await syncLoanFromChain(ctx, loanId);
 
-    // Offers hang off a request; hydrate the ones this database has never seen.
-    const offerIds = await ctx.chain.getRequestOfferIds(requestId).catch(() => []);
-    for (const offerId of offerIds.slice(0, limit)) {
-      const raw = await ctx.chain.getOffer(offerId);
-      if (!raw) continue;
-      const next = await offerFromChain(ctx, request, offerId, raw);
-      const existing = await ctx.store.getOffer(offerId);
-      if (
-        existing &&
-        existing.status === next.status &&
-        existing.expiresAt === next.expiresAt &&
-        existing.aprBps === next.aprBps &&
-        existing.collateral === next.collateral
-      ) {
-        continue;
-      }
-      await ctx.store.upsertOffer(next);
-      result.offers += 1;
-    }
-  }
-
-  const loanIds = Array.from({ length: Math.min(counts.loans, limit) }, (_, i) => String(i + 1));
-  for (const loanId of loanIds) {
-    const raw = await ctx.chain.getLoan(loanId);
-    if (!raw) continue;
-    const next = await loanFromChain(ctx, loanId, raw);
-    const existing = await ctx.store.getLoan(loanId);
-    if (
-      existing &&
-      existing.status === next.status &&
-      existing.paid === next.paid &&
-      existing.paidCount === next.paidCount &&
-      existing.outstandingObligation === next.outstandingObligation &&
-      existing.nextDue === next.nextDue
-    ) {
-      continue;
-    }
-    await ctx.store.upsertLoan(next);
-    result.loans += 1;
-  }
-
+  result.agents = [...agents];
+  result.requests = [...requests];
+  result.loans = [...loans];
+  result.kinds = projectionKinds(events);
+  if (result.kinds.length > 0) ctx.events.publish("projection", { kinds: result.kinds });
   return result;
 }
 

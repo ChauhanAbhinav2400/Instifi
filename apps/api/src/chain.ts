@@ -7,10 +7,18 @@ import {
   toHex,
   type Address,
   type Hex,
+  type Log,
   type PublicClient,
 } from "viem";
 import { AppError } from "./errors.ts";
 import type { ApiConfig } from "./config.ts";
+
+export interface TransactionReceiptView {
+  status: "success" | "reverted";
+  blockNumber: string;
+  /** Raw logs, when the reader has them; the tx sync decodes them. */
+  logs?: readonly Log[];
+}
 
 export interface OracleReading {
   price: string | null;
@@ -65,7 +73,7 @@ export interface ChainReads {
   poolLiquidity(): Promise<string | null>;
   poolHaircutBps(): Promise<number | null>;
   oracle(): Promise<OracleReading>;
-  transactionReceipt(txHash: Hex): Promise<{ status: "success" | "reverted"; blockNumber: string } | null>;
+  transactionReceipt(txHash: Hex): Promise<TransactionReceiptView | null>;
   maxLtvBps(): Promise<number | null>;
   minPrincipal(): Promise<string | null>;
   maxPrincipal(): Promise<string | null>;
@@ -375,7 +383,7 @@ class UnavailableChain implements ChainReads {
       error: "rpc_not_configured",
     };
   }
-  async transactionReceipt(): Promise<{ status: "success" | "reverted"; blockNumber: string } | null> { return null; }
+  async transactionReceipt(): Promise<TransactionReceiptView | null> { return null; }
   async maxLtvBps(): Promise<number | null> { return null; }
   async minPrincipal(): Promise<string | null> { return null; }
   async maxPrincipal(): Promise<string | null> { return null; }
@@ -655,14 +663,13 @@ class ViemChain implements ChainReads {
     }
   }
 
-  async transactionReceipt(
-    txHash: Hex,
-  ): Promise<{ status: "success" | "reverted"; blockNumber: string } | null> {
+  async transactionReceipt(txHash: Hex): Promise<TransactionReceiptView | null> {
     try {
       const receipt = await this.client.getTransactionReceipt({ hash: txHash });
       return {
         status: receipt.status === "success" ? "success" : "reverted",
         blockNumber: receipt.blockNumber.toString(),
+        logs: receipt.logs,
       };
     } catch {
       return null;
