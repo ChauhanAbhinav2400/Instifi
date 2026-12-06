@@ -531,3 +531,33 @@ test("an already registered agent recovers its registration hash from indexed ev
   assert.equal(updated?.txHash, txHash);
   await api.close();
 });
+
+test("request detail counts offers the same way as the request list", async () => {
+  const clock = { t: CLOCK };
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    offers: [
+      offerRecord({ offerId: "17", aprBps: 950, status: "RESERVED" }),
+      offerRecord({ offerId: "18", aprBps: 500, status: "REPLACED" }),
+      offerRecord({ offerId: "19", aprBps: 400, status: "RESERVED", expiresAt: CLOCK - 10 }),
+      offerRecord({ offerId: "20", aprBps: 300, status: "CANCELLED" }),
+    ],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain: new FakeChain(() => clock.t),
+    now: () => clock.t,
+  });
+  const list = await api.app.inject({ method: "GET", url: "/api/market/requests" });
+  const listed = (list.json().items as Array<{ requestId: string; offerCount: number; bestAprBps: number | null }>)
+    .find((item) => item.requestId === "42")!;
+  const detail = (await api.app.inject({ method: "GET", url: "/api/market/requests/42" })).json().request;
+  assert.equal(listed.offerCount, 1);
+  assert.equal(listed.bestAprBps, 950);
+  assert.equal(detail.offerCount, listed.offerCount);
+  assert.equal(detail.bestAprBps, listed.bestAprBps);
+  await api.close();
+});

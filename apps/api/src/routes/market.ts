@@ -474,13 +474,15 @@ export async function registerMarketRoutes(
     const offers = await offerViewsFor(ctx, record);
     const oracle = await readOracle(ctx).catch(() => emptyOracle(ctx));
     const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    // Count only live reservations, the same rule the request list uses.
+    const live = offers.filter((offer) => offer.status === "RESERVED" && offer.expiresAt > now());
     reply.header("cache-control", "public, max-age=5");
     return {
       request: {
         ...requestTermsOf(ctx, record),
-        offerCount: offers.length,
+        offerCount: live.length,
         bestAprBps:
-          offers.length === 0 ? null : Math.min(...offers.map((offer) => offer.aprBps)),
+          live.length === 0 ? null : Math.min(...live.map((offer) => offer.aprBps)),
       } satisfies RequestTerms,
       offers,
       oracle,
