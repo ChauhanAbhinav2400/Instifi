@@ -7,8 +7,19 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 import {Agent, AgentStatus} from "../types/ProtocolTypes.sol";
 import {ILenderVault} from "../interfaces/ILenderVault.sol";
 
+interface IVaultFactory {
+    function isVault(address vault) external view returns (bool);
+    function loanToken() external view returns (address);
+}
+
 contract LenderAgentRegistry {
     address public immutable loanToken;
+    /// Deploys the registry; may install the vault factory once.
+    address public immutable deployer;
+    /// Only vaults created by this factory can back an agent. The factory is
+    /// deployed after the marketplace, which needs this registry, so it is
+    /// installed once after construction instead of passed in.
+    address public vaultFactory;
 
     uint64 public agentCount;
 
@@ -42,6 +53,10 @@ contract LenderAgentRegistry {
     error Registry__NotOperator(uint64 agentId, address caller);
     error Registry__AgentRetired(uint64 agentId);
     error Registry__InvalidStatus(AgentStatus status);
+    error Registry__NotDeployer(address caller);
+    error Registry__VaultFactoryAlreadyInstalled(address factory);
+    error Registry__VaultFactoryNotInstalled();
+    error Registry__InvalidVaultFactory(address factory);
 
     constructor(address loanToken_) {
         if (loanToken_ == address(0) || loanToken_.code.length == 0) {
@@ -51,6 +66,18 @@ contract LenderAgentRegistry {
             revert Registry__VaultTokenMismatch(address(0), loanToken_);
         }
         loanToken = loanToken_;
+        deployer = msg.sender;
+    }
+
+    event VaultFactoryInstalled(address indexed factory);
+
+    function installVaultFactory(address factory) external {
+        if (msg.sender != deployer) revert Registry__NotDeployer(msg.sender);
+        if (vaultFactory != address(0)) revert Registry__VaultFactoryAlreadyInstalled(vaultFactory);
+        if (factory == address(0) || factory.code.length == 0) revert Registry__InvalidVaultFactory(factory);
+        if (IVaultFactory(factory).loanToken() != loanToken) revert Registry__InvalidVaultFactory(factory);
+        vaultFactory = factory;
+        emit VaultFactoryInstalled(factory);
     }
 
     function runtimeDigest(
@@ -89,7 +116,12 @@ contract LenderAgentRegistry {
         if (agentIdOfWallet[runtime] != 0) {
             revert Registry__RuntimeAlreadyRegistered(runtime, agentIdOfWallet[runtime]);
         }
-        if (vault.code.length == 0) revert Registry__InvalidVault(vault);
+        if (vaultFactory == address(0)) revert Registry__VaultFactoryNotInstalled();
+        // A look-alike vault could pass every getter check below and then
+        // never pay borrowers on disburse; only factory vaults are trusted.
+        if (vault.code.length == 0 || !IVaultFactory(vaultFactory).isVault(vault)) {
+            revert Registry__InvalidVault(vault);
+        }
         if (ILenderVault(vault).operator() != msg.sender) {
             revert Registry__VaultOperatorMismatch(vault, msg.sender);
         }

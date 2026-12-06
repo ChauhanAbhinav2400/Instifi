@@ -58,6 +58,7 @@ contract CreditMarketplace is ReentrancyGuard {
         uint64 indexed offerId, uint64 indexed requestId, uint64 indexed loanId, address borrower
     );
 
+    error Marketplace__DisbursementShort(uint256 expected, uint256 received);
     error Marketplace__InvalidPrincipal(uint256 principal);
     error Marketplace__InvalidDuration(uint8 durationMonths);
     error Marketplace__InvalidApr(uint16 aprBps);
@@ -447,7 +448,13 @@ contract CreditMarketplace is ReentrancyGuard {
             offer.collateralAmountRequired
         );
         request.loanId = loanId;
+        // The loan and its collateral lock exist only if the borrower is paid.
+        uint256 balanceBefore = loanToken.balanceOf(request.borrower);
         ILenderVault(offer.vault).disburse(offerId, request.borrower);
+        uint256 received = loanToken.balanceOf(request.borrower) - balanceBefore;
+        if (received < request.principal) {
+            revert Marketplace__DisbursementShort(request.principal, received);
+        }
 
         emit OfferStatusChanged(offerId, offer.requestId, OfferStatus.ACCEPTED);
         emit RequestStatusChanged(offer.requestId, RequestStatus.FUNDED, loanId);

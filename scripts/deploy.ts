@@ -527,6 +527,11 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     const metadata = await deployOne(ctx, "MetadataRegistry", "MetadataRegistry", [registry.address]);
 
     await send(ctx, "InstallmentLoan", loans.address, "installMarketplace", [marketplace.address]);
+    // Registration only accepts vaults this factory created.
+    const installedFactory = await read(manifest, "LenderAgentRegistry", registry.address, "vaultFactory");
+    if (String(installedFactory).toLowerCase() !== factory.address.toLowerCase()) {
+      await send(ctx, "LenderAgentRegistry", registry.address, "installVaultFactory", [factory.address]);
+    }
 
     const escrow = getAddress(await read(manifest, "InstallmentLoan", loans.address, "escrow"));
     const pool = getAddress(await read(manifest, "InstallmentLoan", loans.address, "pool"));
@@ -609,6 +614,11 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     const metadata = await deployOne(ctx, "MetadataRegistry", "MetadataRegistry", [registry.address]);
 
     await send(ctx, "InstallmentLoan", loans.address, "installMarketplace", [marketplace.address]);
+    // Registration only accepts vaults this factory created.
+    const installedFactory = await read(manifest, "LenderAgentRegistry", registry.address, "vaultFactory");
+    if (String(installedFactory).toLowerCase() !== factory.address.toLowerCase()) {
+      await send(ctx, "LenderAgentRegistry", registry.address, "installVaultFactory", [factory.address]);
+    }
 
     const escrow = getAddress(await read(manifest, "InstallmentLoan", loans.address, "escrow"));
     const pool = getAddress(await read(manifest, "InstallmentLoan", loans.address, "pool"));
