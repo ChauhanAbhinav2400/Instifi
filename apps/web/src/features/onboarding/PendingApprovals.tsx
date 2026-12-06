@@ -205,11 +205,22 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
           vault,
         });
       } else {
-        registrationHash = (record.registration?.txHash ?? "0x") as Hex;
-        if (!/^0x[0-9a-fA-F]{64}$/.test(registrationHash)) {
-          setError("This agent is already registered, but the registration transaction hash is missing.");
+        // The runtime, or an earlier attempt that lost the response, already
+        // registered this agent. Recover the transaction hash from the indexed
+        // AgentRegistered event so pinning and confirmation can continue.
+        let recovered = record.registration?.txHash ?? null;
+        if (!recovered || !/^0x[0-9a-fA-F]{64}$/.test(recovered)) {
+          const result = await api.post<{ txHash: Hex }>(
+            `/api/agents/onboard/${record.inviteId}/recover-registration`,
+            {},
+          );
+          recovered = result.txHash;
+        }
+        if (!recovered || !/^0x[0-9a-fA-F]{64}$/.test(recovered)) {
+          setError("This agent is registered, but its registration transaction could not be recovered. Retry in a moment or contact the operator.");
           return;
         }
+        registrationHash = recovered as Hex;
       }
 
       let hashTxHash: Hex | undefined;
