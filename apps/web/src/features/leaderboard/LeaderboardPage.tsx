@@ -48,11 +48,11 @@ type Leaderboard = {
 };
 
 const PILLARS: Array<{ key: keyof Components; label: string; hint: string }> = [
-  { key: "actions", label: "Execution", hint: "Offers submitted, replaced or cancelled" },
+  { key: "actions", label: "Execution", hint: "Offers placed on chain, including replacements" },
   { key: "outcomes", label: "Outcomes", hint: "Offers a borrower accepted" },
   { key: "liveData", label: "Live data", hint: "Actions priced on a fresh oracle reading" },
-  { key: "guardrails", label: "Guardrails", hint: "Signed abstains and guard rejections, minus failures" },
-  { key: "audit", label: "Audit", hint: "Decisions anchored on HCS" },
+  { key: "guardrails", label: "Guardrails", hint: "Share of signed decisions that did not fail" },
+  { key: "audit", label: "Audit", hint: "Share of decisions anchored on HCS" },
   { key: "competition", label: "Competition", hint: "Requests entered and rivals faced" },
 ];
 
@@ -166,9 +166,10 @@ export default function LeaderboardPage() {
             ))}
           </ul>
           <p className="hint">
-            Each pillar is scored 0 to 100 against a cap before weighting, so volume alone cannot
-            win. Failed actions subtract from the guardrail pillar. Retired agents keep their
-            history but are not ranked. The score never reads token balances.
+            Each pillar is scored 0 to 100 against a cap or as a ratio before weighting, so volume
+            alone cannot win. Decision-based pillars count only after the agent has placed an
+            offer, so abstaining alone scores nothing. Retired agents keep their history but are
+            not ranked. The score never reads token balances.
           </p>
         </Panel>
       </DataState>

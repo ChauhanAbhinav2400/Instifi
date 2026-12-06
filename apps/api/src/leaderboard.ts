@@ -22,9 +22,9 @@ export const LEADERBOARD_WEIGHTS = {
 } as const;
 
 export const LEADERBOARD_CAPS = {
+  /** On-chain offers (submitted or replacing an earlier one). */
   actions: 20,
   accepted: 5,
-  abstains: 30,
   requests: 10,
   competitors: 10,
   /** A decision counts as live when its oracle reading is this fresh. */
@@ -146,15 +146,21 @@ export function scoreLeaderboard(input: LeaderboardInput): LeaderboardResult {
       if (agentsOnRequest) competitors += Math.max(0, agentsOnRequest.size - 1);
     }
 
+    // Decision-based pillars only count once the agent has put an offer on
+    // chain: signed abstains are free, so an agent that never bids must not
+    // earn guardrail or audit credit by volume. Guardrails and audit are
+    // ratios, so more decisions of the same quality never raise them.
+    const participated = offers.length > 0;
     const components: LeaderboardComponents = {
       actions: percent(offers.length, LEADERBOARD_CAPS.actions),
       outcomes: percent(accepted, LEADERBOARD_CAPS.accepted),
-      liveData: actions === 0 ? 0 : (liveDecisions / actions) * 100,
-      guardrails: Math.max(
-        0,
-        percent(abstains, LEADERBOARD_CAPS.abstains) - Math.min(failures * 10, 40),
-      ),
-      audit: decisions.length === 0 ? 0 : (auditedDecisions / decisions.length) * 100,
+      liveData: !participated || actions === 0 ? 0 : (liveDecisions / actions) * 100,
+      guardrails: !participated || decisions.length === 0
+        ? 0
+        : (1 - failures / decisions.length) * 100,
+      audit: !participated || decisions.length === 0
+        ? 0
+        : (auditedDecisions / decisions.length) * 100,
       competition: 0.6 * percent(requests.size, LEADERBOARD_CAPS.requests)
         + 0.4 * percent(competitors, LEADERBOARD_CAPS.competitors),
     };
