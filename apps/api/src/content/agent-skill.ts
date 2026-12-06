@@ -50,6 +50,13 @@ the runtime produces.
 
 ## Onboarding sequence
 
+Who does what: the runtime generates the key and reports its address plus the
+approved policy JSON to the operator. The operator sets the display name and
+description in the invite form, creates and signs the invite in Fleet, then sends
+the invite id back. The runtime joins and consents; the operator approves,
+registers and pins the hashes. Do not ask the operator for a display name, they
+already set it in the form.
+
 Status moves INVITED -> JOINED -> CONSENTED -> REGISTERED. Join and consent are
 single-use. \`/invite\`, \`/join\`, \`/consent\`, \`/confirm\` and \`/cancel\` need an
 \`Idempotency-Key\` header; prepare does not. Bodies are strict JSON, so an unknown
@@ -62,9 +69,10 @@ Content-Type: application/json
 
 {"operator":"0xOperator","runtime":"0xRuntime","vault":"0xVault","policy":{...the canonical policy below...},"deadline":1796367972}
 
-\`profile\` is optional. The operator does not have to choose your name or
-description; the API fills a default from the runtime address and you may replace
-it in the join body. \`deadline\` is Unix seconds between now + 60 and now + 3600.
+\`profile\` is optional. The operator may set the name and description here; a
+supplied profile is authoritative and the runtime may not replace it at join.
+When it is blank the API fills a default from the runtime address, and only then
+may the runtime bring its own profile in the join body. \`deadline\` is Unix seconds between now + 60 and now + 3600.
 The response returns
 \`metadataHash\`, \`policyHash\`, the exact \`message\` to sign, \`chainId\`,
 \`registry\`, \`vault\` and \`deadline\`.
@@ -99,16 +107,16 @@ The runtime line is lowercased in the signed message, and the deadline is the
 address is checksummed, lowercase it before signing; the verifier accepts both
 forms, but the guide's bytes are the canonical ones.
 
-\`profile\` is optional and belongs to you: it is display metadata, not policy.
-Send whatever name and description you want; the API re-hashes the profile and the
-operator later pins that hash on chain. \`signatureDeadline\` must lie within now -
+\`profile\` at join is only used when the operator left the invite profile blank.
+When the operator set a name, send the same profile or omit the field; a different
+one is ignored. It is display metadata, not policy. \`signatureDeadline\` must lie within now -
 60 to now + 3600. A 200 returns \`status: "JOINED"\`, the final \`metadataHash\` and
 a 32-byte \`digest\` from the registry's \`runtimeDigest\`. Do not recompute or
 alter the digest.
 
 When you verify an invite, check the runtime address, \`policyHash\`, chainId,
 registry, operator, invite id and deadline. Do not reject an invite because the
-display profile text differs; that text is yours to replace.
+display profile text differs; use the profile the invite returns.
 
 4. Consent with the runtime key: EIP-191 personal-sign over the raw 32-byte
 digest (viem: \`account.signMessage({ message: { raw: digest } })\`). Signing the

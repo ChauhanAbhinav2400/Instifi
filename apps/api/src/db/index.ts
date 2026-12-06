@@ -52,6 +52,7 @@ export function openStore(options: OpenStoreOptions = {}): Store {
  * `not_configured` error so no product path can silently use a mock.
  */
 export class DisabledStore implements Store {
+  async findAgentRegistrationTx(): Promise<string | null> { return null; }
   readonly kind = "disabled" as const;
   readonly disabled = true;
 

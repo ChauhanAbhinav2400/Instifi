@@ -66,7 +66,7 @@ export async function registerOnboardingRoutes(
   app: FastifyInstance,
   ctx: ServiceContext,
 ): Promise<void> {
-  const { config, store, chain, events, idempotency, now } = ctx;
+  const { config, store, chain, dataStore, events, idempotency, now } = ctx;
 
   const registry = () => {
     if (!config.contracts.LenderAgentRegistry) {
@@ -191,8 +191,8 @@ export async function registerOnboardingRoutes(
       const profile = body.profile ?? defaultProfile(body.runtime);
       const metadataHash = hashCanonicalJson(profile);
       const policyHash = hashCanonicalJson(body.policy);
-      // Name and description are not part of the operator's signature; the
-      // runtime may replace them at join and the API re-hashes the profile.
+      // Name and description are not part of the operator's signature. When the
+      // operator supplied them, they stay authoritative through join.
       const message = inviteMessage({
         chainId,
         operator: body.operator,
@@ -392,8 +392,12 @@ export async function registerOnboardingRoutes(
         }
       }
 
-      // The runtime owns the display profile; the operator never had to type it.
-      const profile = body.profile ?? record.profile;
+      // A profile the operator supplied in the invite form is authoritative. Only
+      // when the operator left it blank (the API defaulted it) may the runtime
+      // bring its own display profile at join.
+      const operatorPickedProfile =
+        hashCanonicalJson(record.profile) !== hashCanonicalJson(defaultProfile(record.runtime));
+      const profile = operatorPickedProfile ? record.profile : body.profile ?? record.profile;
       const metadataHash = hashCanonicalJson(profile);
 
       const nonce = await chain.consentNonce(record.operator);
@@ -489,6 +493,81 @@ export async function registerOnboardingRoutes(
       throw error;
     }
   });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/:id/recover-registration                    */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, ONBOARDING_BASES, "/:id/recover-registration", async (request, reply) => {
+    const params = request.params as { id: string };
+    const record = await requireRecord(params.id);
+    if (record.status === "REGISTERED" && record.txHash) {
+      return {
+        id: record.id,
+        status: record.status,
+        agentId: record.agentId,
+        vault: record.vault,
+        txHash: record.txHash,
+      };
+    }
+    if (record.status !== "CONSENTED") {
+      throw new AppError(
+        "invalid_state_transition",
+        `recover-registration requires CONSENTED, current status is ${record.status}.`,
+      );
+    }
+    requireChain(chain.available);
+    if (!dataStore) {
+      throw new AppError("not_configured", "Registration recovery needs the indexed chain events.");
+    }
+    // The runtime may have registered itself, or a previous approval may have
+    // sent the transaction and lost the hash. The agent is the source of truth.
+    const agentId = await chain.agentIdOfWallet(record.runtime);
+    if (!agentId || agentId === "0") {
+      throw new AppError(
+        "agent_not_found",
+        "The registry has no agent for this runtime yet. Register with a wallet instead of recovering.",
+        { runtime: record.runtime },
+      );
+    }
+    const txHash = await dataStore.findAgentRegistrationTx(config.chainId, agentId);
+    if (!txHash) {
+      throw new AppError(
+        "unavailable",
+        "The agent is registered on chain but its registration event is not indexed yet. Retry in a moment.",
+        { agentId },
+      );
+    }
+    const onchain = await chain.getAgent(agentId);
+    if (
+      !onchain ||
+      !sameAddress(String(onchain.operator), record.operator) ||
+      !sameAddress(String(onchain.runtime), record.runtime) ||
+      !sameAddress(String(onchain.vault), record.vault) ||
+      String(onchain.metadataURI) !== record.metadataURI
+    ) {
+      throw new AppError(
+        "registration_mismatch",
+        "The registered agent does not match this invite.",
+        { agentId },
+      );
+    }
+    const receipt = await chain.transactionReceipt(txHash as `0x${string}`);
+    if (!receipt || receipt.status !== "success") {
+      throw new AppError(
+        "registration_tx_failed",
+        "The indexed registration transaction is missing or reverted.",
+        { txHash },
+      );
+    }
+    await store.updateOnboarding(record.id, {
+      agentId,
+      vault: record.vault,
+      txHash: txHash as `0x${string}`,
+      updatedAt: now(),
+    });
+    reply.code(200);
+    return { id: record.id, status: record.status, agentId, vault: record.vault, txHash };
+  }, RATE(60));
 
   /* ---------------------------------------------------------------- */
   /* POST /agents/onboard/:id/consent                                 */

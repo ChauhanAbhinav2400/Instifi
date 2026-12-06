@@ -435,3 +435,44 @@ test("the operator may leave the profile to the runtime", async () => {
   assert.equal(polled.json().profile.name, "Runtime Chosen");
   await api.close();
 });
+
+test("an operator supplied profile is not replaced at join", async () => {
+  const { api, clock } = await makeApi();
+  const deadline = clock.t + 900;
+  const body = prepareBody(deadline);
+
+  const prepare = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite/prepare",
+    headers: jsonHeaders(),
+    payload: body,
+  });
+  assert.equal(prepare.statusCode, 200);
+  const prepared = prepare.json();
+
+  const signature = await operator.signMessage({ message: prepared.message });
+  const invite = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite",
+    headers: jsonHeaders({ "idempotency-key": "invite-operator-profile" }),
+    payload: { ...body, signature },
+  });
+  assert.equal(invite.statusCode, 201);
+  const record = invite.json();
+
+  const joined = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/join`,
+    headers: jsonHeaders({ "idempotency-key": "join-operator-profile" }),
+    payload: {
+      runtime: runtime.address,
+      profile: { name: "Runtime Renamed", description: "Should not win.", services: [] },
+    },
+  });
+  assert.equal(joined.statusCode, 200);
+  assert.equal(joined.json().metadataHash, hashCanonicalJson(profile));
+
+  const polled = await api.app.inject({ method: "GET", url: `/api/agents/onboard/${record.id}` });
+  assert.equal(polled.json().profile.name, profile.name);
+  await api.close();
+});

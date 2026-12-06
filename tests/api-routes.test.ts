@@ -7,6 +7,7 @@ import {
   ADDR,
   CLOCK,
   FakeChain,
+  HASH,
   agentRecord,
   loanRecord,
   offerRecord,
@@ -446,5 +447,87 @@ test("the leaderboard route ranks every registered agent", async () => {
   assert.equal(body.entries.length, 1);
   assert.equal(body.entries[0].agentId, "7");
   assert.equal(typeof body.weights.actions, "number");
+  await api.close();
+});
+
+test("an already registered agent recovers its registration hash from indexed events", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({ agents: [agentRecord()] });
+  const { openMemoryStore } = await import("../apps/api/src/db/index.ts");
+  const dataStore = openMemoryStore();
+  const id = "e00478c5ce86b048d32742d2a909eda5";
+  const runtime = ADDR(0xa2);
+  const registry = ADDR(3);
+  const metadataURI = `http://127.0.0.1:4000/api/agents/onboard/${id}/registration.json`;
+  const txHash = HASH(0x91);
+  await store.insertOnboarding({
+    id,
+    chainId: 31337,
+    registry,
+    status: "CONSENTED",
+    operator: ADDR(0xa1),
+    runtime,
+    vault: ADDR(0xa3),
+    profile: { name: "Northline Credit", description: "Recovered", services: [] },
+    metadataURI,
+    metadataHash: HASH(0x11),
+    policyHash: HASH(0x22),
+    deadline: CLOCK + 3_600,
+    expiresAt: CLOCK + 3_600,
+    digest: HASH(0x33),
+    consent: `0x${"ab".repeat(65)}`,
+    agentId: null,
+    txHash: null,
+    hashTxHash: null,
+    cancelledAt: null,
+    registeredAt: null,
+    createdAt: CLOCK - 600,
+    updatedAt: CLOCK - 600,
+  });
+  chain.agents.set("12", {
+    agentId: "12",
+    operator: ADDR(0xa1),
+    runtime,
+    vault: ADDR(0xa3),
+    metadataURI,
+    status: 1,
+    registeredAt: CLOCK - 300,
+    updatedAt: CLOCK - 300,
+  });
+  chain.agentIdOfWallet = async () => "12";
+  chain.receipts.set(txHash, { status: "success", blockNumber: "1" });
+  await dataStore.insertChainEvent({
+    chainId: 31337,
+    txHash,
+    logIndex: 0,
+    blockNumber: "1",
+    blockHash: HASH(0x44),
+    blockTime: CLOCK - 300,
+    contractAddress: registry,
+    eventName: "AgentRegistered",
+    topic0: HASH(0x55),
+    payload: { agentId: "12", runtime },
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    dataStore,
+    hcsWorkers: false,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${id}/recover-registration`,
+    headers: { "content-type": "application/json" },
+    payload: {},
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(response.json().agentId, "12");
+  assert.equal(response.json().txHash, txHash);
+  const updated = await store.getOnboarding(id);
+  assert.equal(updated?.txHash, txHash);
   await api.close();
 });
