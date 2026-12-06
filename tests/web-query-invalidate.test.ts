@@ -33,3 +33,16 @@ test("unrelated paths never match", () => {
   assert.equal(matchesInvalidate("/api/loans", AGENT_PREFIXES, ONBOARDING_EXCEPT), false);
   assert.equal(matchesInvalidate("/api/health", AGENT_PREFIXES, ONBOARDING_EXCEPT), false);
 });
+
+test("a write refetches now and again after the API balance cache window", async (t) => {
+  const { invalidateAfterWrite, WRITE_SETTLE_MS } = await import("../apps/web/src/api/query.ts");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls: Array<string | string[]> = [];
+  invalidateAfterWrite(["/api/balances"], { run: (prefix) => calls.push(prefix) });
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(WRITE_SETTLE_MS - 1);
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(1);
+  assert.deepEqual(calls, [["/api/balances"], ["/api/balances"]]);
+  assert.ok(WRITE_SETTLE_MS > 3_000, "must outlast the API's 3 s balance cache");
+});

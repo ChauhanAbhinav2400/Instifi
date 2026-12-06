@@ -4,7 +4,7 @@ import { useAppConfig } from "./ConfigProvider.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { HealthBanner, WalletDialog } from "./WalletDialog.tsx";
 import { useWallet } from "../wallet/WalletProvider.tsx";
-import { useApiQuery, invalidate } from "../api/query.ts";
+import { useApiQuery, invalidateAfterWrite } from "../api/query.ts";
 import { usePendingApprovals } from "../api/onboarding.ts";
 import { useBalances } from "../api/balances.ts";
 import { useProjectionStream } from "../api/stream.ts";
@@ -388,7 +388,7 @@ function FaucetButton() {
         tone: "success",
         message: `Claimed 10,000 test ${config.loanAsset.symbol} and 10 ${config.collateralAsset.symbol}${gas}.`,
       });
-      invalidate(["/api/balances", "/api/oracle"]);
+      invalidateAfterWrite(["/api/balances", "/api/oracle"]);
       setNeedsAssociation(false);
     } catch (cause) {
       if (isApiError(cause, "needs_association")) {

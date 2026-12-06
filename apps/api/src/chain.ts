@@ -909,7 +909,10 @@ export function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
         // Stale-while-revalidate: an expired entry is answered immediately and
         // refreshed behind the response. A five-second poll used to block for the
         // whole RPC round-trip every single time, which is what felt slow.
-        if (lastGood.has(key)) {
+        // Short reads are the ones a user re-reads right after a write (the
+        // faucet, a deposit): answering those stale kept the balance strip on
+        // the pre-transaction value for a whole poll cycle, so they wait.
+        if (lastGood.has(key) && !SHORT_READS.has(readName)) {
           void refresh().catch(() => undefined);
           return Promise.resolve(lastGood.get(key));
         }
