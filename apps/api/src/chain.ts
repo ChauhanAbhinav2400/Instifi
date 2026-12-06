@@ -90,6 +90,8 @@ export interface ChainReads {
   /** Highest ids on chain, so a fresh database can hydrate from the deployment. */
   counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null>;
   allowance(token: Address, owner: Address, spender: Address): Promise<string | null>;
+  /** Whether bytecode is deployed at the address; null when it cannot be read. */
+  hasCode(address: Address): Promise<boolean | null>;
 }
 
 const ERC20_ABI = [
@@ -401,6 +403,7 @@ class UnavailableChain implements ChainReads {
     return null;
   }
   async allowance(): Promise<string | null> { return null; }
+  async hasCode(): Promise<boolean | null> { return null; }
 }
 
 class ViemChain implements ChainReads {
@@ -723,6 +726,15 @@ class ViemChain implements ChainReads {
   async nativeBalance(account: Address): Promise<string | null> {
     try {
       return String(await this.client.getBalance({ address: account }));
+    } catch {
+      return null;
+    }
+  }
+
+  async hasCode(address: Address): Promise<boolean | null> {
+    try {
+      const code = await this.client.getCode({ address });
+      return code !== undefined && code !== "0x";
     } catch {
       return null;
     }

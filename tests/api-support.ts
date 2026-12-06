@@ -257,6 +257,9 @@ export class FakeChain implements ChainReads {
   async allowance(): Promise<string | null> {
     return "0";
   }
+  async hasCode(): Promise<boolean | null> {
+    return true;
+  }
 
   registerMetadataTx(txHash: string, agentId: string, hashes: OnchainMetadata): void {
     this.metadataTx.set(`${txHash.toLowerCase()}:${agentId}`, hashes);

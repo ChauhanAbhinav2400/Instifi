@@ -19,6 +19,7 @@ import { API_BASES, mount, mountPost } from "./surface.ts";
 import { decisionQuotaVerdict, isDuplicateAbstain } from "../decision-limits.ts";
 import { HEARTBEAT_MIN_INTERVAL_SECONDS, heartbeatMessage } from "../agent-heartbeat.ts";
 import { syncTransaction } from "../sync.ts";
+import { toolCatalog } from "./mcp.ts";
 
 const RATE = (max: number): RouteShorthandOptions => ({
   config: { rateLimit: { max, timeWindow: "1 minute" } },
@@ -195,6 +196,110 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
 
     reply.code(status === "unavailable" ? 503 : 200);
     return body;
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/diagnostics                                             */
+  /* ---------------------------------------------------------------- */
+  // Read-only projection for the diagnostics page. Composed from the same
+  // reads as /config and /health; it never echoes env values or secrets, and
+  // the RPC URL is reduced to its host so keys in the path or query stay out.
+  mount(app, API_BASES, "/diagnostics", async (_request, reply) => {
+    const [health, rpcChainId, rpcBlock, oracle, contracts] = await Promise.all([
+      store.health(),
+      chain.available ? chain.chainId().catch(() => null) : Promise.resolve(null),
+      chain.available ? chain.blockNumber().catch(() => null) : Promise.resolve(null),
+      readOracle(ctx).catch(() => null),
+      Promise.all(
+        Object.entries(config.contracts).map(async ([name, address]) => {
+          const present = chain.available ? await chain.hasCode(address).catch(() => null) : null;
+          return [name, { address, codePresent: present === true }] as const;
+        }),
+      ),
+    ]);
+    const event = ctx.eventIndexer?.status() ?? null;
+    const sync = ctx.chainSync?.status() ?? null;
+    const indexerError = event?.lastError ?? sync?.lastError ?? null;
+    const lastBlock = event?.cursor ?? rpcBlock ?? "0";
+    const lagBlocks =
+      rpcBlock !== null && /^\d+$/.test(lastBlock) && BigInt(rpcBlock) > BigInt(lastBlock)
+        ? Number(BigInt(rpcBlock) - BigInt(lastBlock))
+        : 0;
+    const hcsState = hcs?.status() ?? null;
+
+    let status: "ok" | "degraded" | "unavailable" = "ok";
+    if (
+      config.manifestError ||
+      health.status !== "ok" ||
+      (rpcChainId !== null && rpcChainId !== config.chainId)
+    ) {
+      status = "unavailable";
+    } else if (!chain.available || rpcChainId === null || !oracle?.fresh || indexerError) {
+      status = "degraded";
+    }
+
+    reply.header("cache-control", "no-store");
+    return {
+      checkedAt: now(),
+      api: {
+        version: "1.4.0",
+        uptimeSeconds: Math.max(0, Math.floor(process.uptime())),
+        status,
+      },
+      network: {
+        name: config.network,
+        chainId: config.chainId,
+        rpcHost: redactedRpcHost(config.rpcUrl),
+        blockNumber: rpcBlock ?? "0",
+      },
+      capabilities: config.capabilities,
+      manifest: {
+        schemaVersion: "instifi.lender",
+        deploymentBlock: config.deploymentBlock ?? "0",
+        oracle: {
+          kind: config.oracle.kind,
+          source: config.oracle.source,
+          maxAge: config.oracle.maxAgeSeconds,
+        },
+      },
+      contracts: Object.fromEntries(contracts),
+      oracle: {
+        price: oracle?.price ?? "0",
+        decimals: config.loanAsset.decimals,
+        updatedAt: oracle?.updatedAt ?? 0,
+        ageSeconds: oracle?.ageSeconds ?? 0,
+        stale: !(oracle?.fresh ?? false),
+        source: config.oracle.source,
+      },
+      indexer: {
+        lastBlock,
+        lagBlocks,
+        status: indexerError ? "degraded" : "ok",
+      },
+      database: {
+        status: health.status === "ok" ? "ok" : "unavailable",
+        migrations: dataStore ? "managed" : "not_configured",
+        latencyMs: health.latencyMs ?? 0,
+      },
+      mcp: {
+        enabled: true,
+        url: `${config.apiBase.replace(/\/$/, "")}/mcp`,
+        tools: toolCatalog().map((tool) => tool.name),
+      },
+      hcs: {
+        configured: config.capabilities.hcs,
+        ...(config.topics?.market ? { marketTopic: config.topics.market } : {}),
+        ...(config.topics?.decisions ? { decisionsTopic: config.topics.decisions } : {}),
+        ...(hcsState?.lastSequence && hcsState.lastIngestAt
+          ? {
+              cursor: {
+                sequence: Number(hcsState.lastSequence),
+                consensusTimestamp: hcsState.lastIngestAt,
+              },
+            }
+          : {}),
+      },
+    };
   });
 
   /* ---------------------------------------------------------------- */
@@ -881,6 +986,16 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       ],
     };
   });
+}
+
+/** The RPC host only: credentials, path and query can carry provider keys. */
+function redactedRpcHost(rpcUrl: string | null): string {
+  if (!rpcUrl) return "Not configured";
+  try {
+    return new URL(rpcUrl).host || "Redacted";
+  } catch {
+    return "Redacted";
+  }
 }
 
 function headerValue(value: string | string[] | undefined): string | undefined {
