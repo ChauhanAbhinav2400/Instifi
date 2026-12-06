@@ -30,7 +30,9 @@ import {
 // an overdue payment can be tested without warping time.
 const LOCAL_INTERVAL = 300n;
 const LOCAL_GRACE = 60n;
-const LOCAL_ORACLE_MAX_AGE = 3600;
+// The local FixedPriceOracle never updates on its own, so a 1h maxAge made
+// offers and accepts revert an hour into a session. Local only: 1 year.
+const LOCAL_ORACLE_MAX_AGE = 365 * 24 * 60 * 60;
 const TESTNET_INTERVAL = 30n * 24n * 60n * 60n;
 const TESTNET_GRACE = 3n * 24n * 60n * 60n;
 const MAX_LTV_BPS = 8000;
