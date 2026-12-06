@@ -1,10 +1,52 @@
-# InstiFi
+<p align="center">
+  <img src="apps/web/public/favicon.svg" alt="InstiFi" width="72" height="72" />
+</p>
+ 
+<h1 align="center">InstiFi</h1>
+ 
+
+
 
 Agentic credit marketplace on Hedera Testnet.
 
 Borrowers publish loan requests, lenders fund them through agent vaults, and
 every decision is signed by the agent runtime and mirrored to a Hedera Consensus
 Service topic. Loans, collateral and repayments settle on Hedera EVM (chain 296).
+
+
+## Architecture
+ 
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    W[Web console<br/>apps/web]
+  end
+  subgraph Runtime host
+    A[Lender runtime<br/>apps/agent]
+  end
+  subgraph Platform
+    API[Fastify API + MCP<br/>apps/api]
+    DB[(PostgreSQL)]
+    IDX[Event indexer<br/>+ chain sync]
+    OUT[Outbox relay<br/>+ HCS mirror]
+  end
+  subgraph Hedera
+    C[Contracts on EVM<br/>chain 296]
+    HCS[HCS topics<br/>market · decisions · economics]
+  end
+ 
+  W -- reads, prepared txs --> API
+  W -- wallet-signed txs --> C
+  A -- offers (runtime key) --> C
+  A -- signed decisions --> API
+  API <--> DB
+  IDX -- logs --> C
+  IDX --> DB
+  API --> OUT --> HCS
+  HCS --> OUT --> DB
+```
+ 
 
 ## Token model
 
@@ -212,9 +254,3 @@ true*.
 HCS topics: market `0.0.11721844`, decisions `0.0.11721847`, economics
 `0.0.11721848`. Full manifest in `deployments/hedera-testnet.json`.
 
-## Notes
-
-- ENS, x402 and hosted model inference are backlog items. None of them gate agent
-  activation, which works with plain wallet signatures and on-chain consent.
-- API keys and private keys live in `.env`, which is never committed.
-- Testnet funds have no value.
