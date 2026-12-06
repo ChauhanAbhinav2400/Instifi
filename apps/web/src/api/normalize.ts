@@ -59,8 +59,21 @@ function explorerFor(network: string, chainId: number): string | undefined {
   return undefined;
 }
 
-function rpcFor(network: string, chainId: number, raw: Raw): string {
+/** Build-time RPC override (`VITE_RPC_URL`); undefined outside Vite. */
+function viteRpcUrl(): string | undefined {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  const value = env?.VITE_RPC_URL?.trim();
+  return value ? value : undefined;
+}
+
+/**
+ * The browser's read RPC. `/api/config` does not publish `rpcUrl` today, so a
+ * local chain on any port but 8545 needs `VITE_RPC_URL`; without it every
+ * balance and receipt read hit a dead port.
+ */
+export function rpcFor(network: string, chainId: number, raw: Raw, override = viteRpcUrl()): string {
   if (typeof raw.rpcUrl === "string" && raw.rpcUrl) return raw.rpcUrl;
+  if (override) return override;
   if (chainId === 296) return "https://testnet.hashio.io/api";
   if (network === "hedera-local") return "http://127.0.0.1:7546";
   return "http://127.0.0.1:8545";

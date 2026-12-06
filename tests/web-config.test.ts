@@ -40,3 +40,10 @@ test("a deployment without a factory reports undefined, not the zero address", (
   const out = adaptConfig(config({})) as { contracts: Record<string, string | undefined> };
   assert.equal(out.contracts.LenderVaultFactory, undefined);
 });
+test("the browser RPC prefers /api/config, then VITE_RPC_URL, then the network default", async () => {
+  const { rpcFor } = await import("../apps/web/src/api/normalize.ts");
+  assert.equal(rpcFor("anvil-test", 31337, { rpcUrl: "http://a:1" }, "http://b:2"), "http://a:1");
+  assert.equal(rpcFor("anvil-test", 31337, {}, "http://127.0.0.1:8546"), "http://127.0.0.1:8546");
+  assert.equal(rpcFor("anvil-test", 31337, {}, undefined), "http://127.0.0.1:8545");
+  assert.equal(rpcFor("hedera-testnet", 296, {}, undefined), "https://testnet.hashio.io/api");
+});
