@@ -12,16 +12,16 @@ import { SelectField } from "../../ui/Field.tsx";
 import { AnimatedList } from "../../ui/reactbits/AnimatedList.tsx";
 import { DecisionCard } from "./DecisionCard.tsx";
 
-type Filter = "all" | "market" | "BID" | "ABSTAIN" | "REPRICE" | "CANCEL" | "BUY_REPORT";
+type Filter = "all" | "market" | "SUBMIT" | "REPLACE" | "ABSTAIN" | "CANCEL";
 
+// Values are the signed decision actions, so the filter matches rows directly.
 const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: "all", label: "All records" },
   { value: "market", label: "Market publications" },
-  { value: "BID", label: "BID" },
+  { value: "SUBMIT", label: "SUBMIT · creates the offer" },
+  { value: "REPLACE", label: "REPRICE · replaces the offer" },
   { value: "ABSTAIN", label: "ABSTAIN" },
-  { value: "REPRICE", label: "REPRICE" },
   { value: "CANCEL", label: "CANCEL" },
-  { value: "BUY_REPORT", label: "BUY_REPORT" },
 ];
 
 type FeedItem =
