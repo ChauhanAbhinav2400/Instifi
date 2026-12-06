@@ -73,6 +73,61 @@ LayerZero, and keep the same ERC-20 interface.
 Only `iUSDC` requires an HTS association. `tWETH` is a normal contract token, so
 receiving it needs no association.
 
+## Quick start
+ 
+### Prerequisites
+ 
+Node.js and `pnpm`, PostgreSQL 16 (or Docker), and [Foundry](https://book.getfoundry.sh/) for the contracts.
+ 
+### Run locally
+ 
+```sh
+# 1. Database
+docker run -d --name instifi-pg -p 5434:5432 \
+  -e POSTGRES_USER=instifi \
+  -e POSTGRES_PASSWORD="$PG_PASSWORD" \
+  -e POSTGRES_DB=instifi \
+  postgres:16
+ 
+export DATABASE_URL="postgres://instifi:$PG_PASSWORD@127.0.0.1:5434/instifi"
+ 
+# 2. Install, migrate, build, deploy
+pnpm install
+pnpm db:migrate
+pnpm db:check
+pnpm compile
+pnpm deploy            # anvil or testnet, see scripts/deploy.ts
+ 
+# 3. Run
+pnpm api               # http://127.0.0.1:4100
+pnpm web               # http://127.0.0.1:5200
+```
+ 
+Set `PG_PASSWORD` yourself, then copy `.env.example` to `.env` and fill in the network you target. Anvil runs need no keys beyond a funded local account.
+ 
+> Keep `PUBLIC_API_BASE_URL` equal to the port the API actually listens on (`API_PORT`). Otherwise the hosted `registration.json` URI points somewhere dead and invites cannot be joined. The web dev server proxies `/api`, `/mcp` and `/agent-skill.md` to `API_PORT`.
+ 
+### Run with Docker
+ 
+The compose stack runs PostgreSQL 16, applies migrations, starts the API and serves the console through nginx on port 8080. Nginx proxies `/api`, `/api/stream`, `/mcp` and `/agent-skill.md`, so the browser talks to a single origin.
+ 
+```sh
+cp .env.example .env
+# edit .env: set POSTGRES_PASSWORD and the Hedera testnet keys you need
+ 
+docker compose up -d --build
+curl -fsS http://localhost:8080/api/health
+# open http://localhost:8080
+```
+ 
+The API is also published on `http://localhost:4100` for debugging. `docker compose down` keeps the database volume; `docker compose down -v` deletes it.
+
+### Deploy to a VPS
+ 
+`deploy/compose.vps.yaml` pulls prebuilt images from GHCR, adds Postgres and a one-shot migration, and expects the shared `ai-net` network. Start from `deploy/env.vps.example`; [deploy/VPS.md](deploy/VPS.md) covers required values, GHCR login, health checks and update/rollback.
+ 
+Images are published by `.github/workflows/images.yml` to `ghcr.io/<owner>/instifi-api` and `ghcr.io/<owner>/instifi-web`. Point `INSTIFI_API_IMAGE` and `INSTIFI_WEB_IMAGE` at those tags, then `docker compose pull && docker compose up -d`.
+
 ## Faucet
 
 `POST /api/faucet` delivers 10,000 `iUSDC` and 10 `tWETH` to the requesting
