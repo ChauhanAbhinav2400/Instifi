@@ -28,7 +28,7 @@ export default function FleetPage() {
   const factory = config.contracts.LenderVaultFactory ?? null;
 
   const agents = useApiQuery<{ agents: AgentSummary[] }>(
-    wallet.account ? `/api/agents?operator=${wallet.account}` : null,
+    wallet.account ? `/api/agents?operator=${wallet.account}&limit=100` : null,
     { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
   const onboarding = useApiQuery<{ items: OnboardingRecord[] }>(

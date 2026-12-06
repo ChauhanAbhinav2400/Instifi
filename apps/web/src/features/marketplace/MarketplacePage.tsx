@@ -22,6 +22,7 @@ import {
 import { CreateRequestDialog } from "../requests/CreateRequestDialog.tsx";
 import { AcceptOfferDialog } from "./AcceptOfferDialog.tsx";
 import { POLL } from "../../api/intervals.ts";
+import { MAX_PAGE_LIMIT, mergeRequestLists } from "./lists.ts";
 
 type RequestList = { requests: FinancingRequest[]; nextCursor: string | null };
 type SortKey = "aprBps" | "installment" | "collateralRequired" | "totalRepayment";
@@ -43,16 +44,25 @@ export default function MarketplacePage() {
   const [sortAnnouncement, setSortAnnouncement] = useState("");
   const [reviewOfferId, setReviewOfferId] = useState<string | null>(null);
 
-  const requests = useApiQuery<RequestList>("/api/market/requests?limit=100", {
+  // One page per status: a single mixed page lets cancelled and expired rows
+  // crowd open requests out.
+  const openPage = useApiQuery<RequestList>(
+    `/api/market/requests?status=OPEN&limit=${MAX_PAGE_LIMIT}`,
+    { interval: POLL.live },
+  );
+  const fundedPage = useApiQuery<RequestList>(
+    `/api/market/requests?status=FUNDED&limit=${MAX_PAGE_LIMIT}`,
+    { interval: POLL.live },
+  );
+  const agents = useApiQuery<{ agents: AgentSummary[] }>(`/api/agents?limit=${MAX_PAGE_LIMIT}`, {
     interval: POLL.live,
   });
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
   const detail = useApiQuery<{ request: FinancingRequest }>(
     selectedId ? `/api/market/requests/${selectedId}` : null,
     { interval: POLL.live, enabled: Boolean(selectedId) },
   );
   const offers = useApiQuery<{ offers: Offer[] }>(
-    selectedId ? `/api/market/requests/${selectedId}/offers` : null,
+    selectedId ? `/api/market/requests/${selectedId}/offers?limit=${MAX_PAGE_LIMIT}` : null,
     { interval: POLL.live, enabled: Boolean(selectedId) },
   );
 
@@ -60,16 +70,16 @@ export default function MarketplacePage() {
     setReviewOfferId(null);
   }, [wallet.account]);
 
-  const list = useMemo(() => {
-    const items = requests.data?.requests ?? [];
-    return [...items]
-      .filter((request) => request.status === "OPEN" || request.status === "FUNDED")
-      .sort((a, b) => {
-        const right = typeof b.createdAt === "number" ? b.createdAt : Date.parse(String(b.createdAt)) || 0;
-        const left = typeof a.createdAt === "number" ? a.createdAt : Date.parse(String(a.createdAt)) || 0;
-        return right - left;
-      });
-  }, [requests.data]);
+  const list = useMemo(
+    () => mergeRequestLists(openPage.data?.requests, fundedPage.data?.requests),
+    [openPage.data, fundedPage.data],
+  );
+  const requestsLoading = openPage.loading && !openPage.data;
+  const requestsError = openPage.data ? null : openPage.error;
+  const refetchRequests = () => {
+    openPage.refetch();
+    fundedPage.refetch();
+  };
   // A funded request is a past financing round that found a lender, so it stays
   // visible next to the open ones instead of disappearing from the board.
   const openRequests = list.filter((request) => request.status === "OPEN");
@@ -220,16 +230,16 @@ export default function MarketplacePage() {
         >
           <DataState
             state={
-              requests.loading && !requests.data
+              requestsLoading
                 ? "loading"
-                : requests.error && !requests.data
+                : requestsError
                   ? "error"
                   : list.length === 0
                     ? "empty"
                     : "success"
             }
-            error={requests.error}
-            onRetry={requests.refetch}
+            error={requestsError}
+            onRetry={refetchRequests}
             emptyTitle="No requests yet."
             emptyBody="Publish terms and independent lenders can discover the request."
             emptyAction={
@@ -282,7 +292,7 @@ export default function MarketplacePage() {
                 state="empty"
                 emptyTitle="That record no longer exists."
                 emptyBody="The request may have been filled or cancelled."
-                emptyAction={<Button size="sm" onClick={requests.refetch}>Refresh requests</Button>}
+                emptyAction={<Button size="sm" onClick={refetchRequests}>Refresh requests</Button>}
               />
             </Panel>
           ) : (

@@ -22,7 +22,9 @@ export default function OverviewPage() {
   const wallet = useWallet();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents?limit=100", {
+    interval: POLL.live,
+  });
   const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=50", {
     interval: POLL.live,
   });
