@@ -1229,6 +1229,15 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 .loan-schedule { font-size: 12.5px; }
 
+/* Leaderboard */
+.leaderboard-podium { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.leaderboard-score { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.leaderboard-agent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.leaderboard-table th[scope="row"] { width: 40px; }
+@media (max-width: 960px) {
+  .leaderboard-podium { grid-template-columns: minmax(0, 1fr); }
+}
+
 .vault-grid { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vault-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--r); background: var(--surface-2); }
 

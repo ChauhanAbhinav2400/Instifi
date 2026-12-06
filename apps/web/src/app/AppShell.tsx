@@ -37,6 +37,7 @@ const NAV_ITEMS: NavItemDef[] = [
   { to: "/loans", label: "My loans", short: "Loans", primary: true },
   { to: "/lender", label: "Lender dashboard", short: "Lender", primary: true },
   { to: "/agents", label: "Agent directory", short: "Agents", primary: true },
+  { to: "/leaderboard", label: "Smartest DeFi Agent", short: "Leaderboard" },
   { to: "/activity", label: "Live agent activity", short: "Activity" },
   { to: "/economics", label: "Economics", short: "Economics" },
   { to: "/fleet", label: "Fleet / onboarding", short: "Fleet", primary: true, badge: true },
