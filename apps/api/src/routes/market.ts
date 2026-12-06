@@ -746,7 +746,12 @@ async function buildOffer(
   }
 
   const quoted = quoteTerms(record.principal, body.aprBps, record.durationMonths);
-  if (toBig(quoted.installment) > toBig(record.maxInstallment)) {
+  // The contract rejects the offer when either the regular installment or the
+  // rounded-up final one exceeds maxMonthlyPayment (_priceOffer).
+  if (
+    toBig(quoted.installment) > toBig(record.maxInstallment) ||
+    toBig(quoted.finalInstallment) > toBig(record.maxInstallment)
+  ) {
     throw new AppError("borrower_limits_exceeded", "Installment exceeds the borrower maximum.", {
       maxInstallment: record.maxInstallment,
     });

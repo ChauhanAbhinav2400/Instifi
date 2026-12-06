@@ -638,3 +638,35 @@ test("a replacement counts the reservation replaceOffer releases as free liquidi
   assert.equal(fresh.json().error.code, "vault_liquidity_insufficient");
   await api.close();
 });
+
+test("an offer whose final installment exceeds the borrower maximum is refused", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  // At 9.50% over 12 months the EMI is 438417559 and the final one 438417563;
+  // the contract rejects the offer when either exceeds maxMonthlyPayment.
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord({ maxInstallment: "438417560" })],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const offer = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/offer",
+    headers: { "content-type": "application/json" },
+    payload: {
+      requestId: "42",
+      agentId: "7",
+      aprBps: 950,
+      collateral: "2200000000000000000",
+      expiresAt: clock.t + 3_600,
+    },
+  });
+  assert.equal(offer.json().error?.code, "borrower_limits_exceeded", offer.body);
+  await api.close();
+});
