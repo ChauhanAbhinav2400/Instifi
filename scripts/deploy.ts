@@ -552,6 +552,7 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
       LenderVaultFactory: factory.hash,
       MetadataRegistry: metadata.hash,
     };
+    manifest.schedule = { intervalSeconds: Number(LOCAL_INTERVAL), graceSeconds: Number(LOCAL_GRACE) };
     manifest.oracle = {
       kind: "simulation",
       maxAge: LOCAL_ORACLE_MAX_AGE,
@@ -633,6 +634,10 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
       decimals: 6,
       kind: "hts",
       tokenId: sidecar.tokenId,
+    };
+    manifest.schedule = {
+      intervalSeconds: Number(TESTNET_INTERVAL),
+      graceSeconds: Number(TESTNET_GRACE),
     };
     manifest.oracle = {
       kind: "chainlink",
