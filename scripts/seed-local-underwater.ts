@@ -96,7 +96,7 @@ async function main() {
 
   console.log("2. agent");
   const deadline = now + 1_800n;
-  const metadataURI = "http://127.0.0.1:4100/api/agents/onboard/local/registration.json";
+  const metadataURI = "http://127.0.0.1:4000/api/agents/onboard/local/registration.json";
   const nonce = (await publicClient.readContract({
     address: c.LenderAgentRegistry,
     abi: abi.registry,

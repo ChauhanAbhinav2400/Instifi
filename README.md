@@ -212,8 +212,8 @@ The documented local endpoints are:
 
 | Service | URL |
 |---|---|
-| API | `http://127.0.0.1:4100` |
-| Web console | `http://127.0.0.1:5173` |
+| API | `http://127.0.0.1:4000` (`API_PORT`) |
+| Web console | `http://127.0.0.1:5200` (`WEB_PORT`) |
 
 Set `PG_PASSWORD` yourself, then copy `.env.example` to `.env` and fill in the configuration for the network you are targeting. Anvil runs need no keys beyond a funded local account.
 
@@ -258,7 +258,7 @@ Open the web console at:
 http://localhost:8080
 ```
 
-The API is also exposed on port `4100` for debugging.
+The API is also exposed on port `4100` for debugging (the container listens on 4100; `pnpm api` outside Docker defaults to 4000).
 
 **Stop the application:**
 
