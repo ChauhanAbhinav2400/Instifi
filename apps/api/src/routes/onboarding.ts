@@ -8,6 +8,7 @@ import { newestFirst, paginate } from "../pagination.ts";
 import { assertValidPolicy } from "../policy.ts";
 import {
   AgentListQuery,
+  AgentOffersQuery,
   CancelBody,
   ConfirmBody,
   ConsentBody,
@@ -1008,9 +1009,13 @@ export async function registerOnboardingRoutes(
   /* ---------------------------------------------------------------- */
   mount(app, API_BASES, "/agents/:id/offers", async (request, reply) => {
     const params = request.params as { id: string };
+    const query = parseWith(AgentOffersQuery, request.query);
     requireProductStore(ctx);
     const records = await store.listOffers();
-    const offers = records.filter((offer) => offer.agentId === params.id);
+    const offers = records.filter(
+      (offer) =>
+        offer.agentId === params.id && (!query.status || offer.status === query.status),
+    );
     reply.header("cache-control", "public, max-age=5");
     return { offers, items: offers, nextCursor: null, asOfBlock: "0", stale: false };
   });

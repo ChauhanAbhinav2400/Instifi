@@ -469,6 +469,12 @@ export const OfferListQuery = PageQuery.extend({
     .transform((v) => v === "true"),
 }).strict();
 
+export const AgentOffersQuery = z
+  .object({
+    status: OfferStatus.optional(),
+  })
+  .strict();
+
 export const LoanListQuery = PageQuery.extend({
   borrower: Address.optional(),
   vault: Address.optional(),

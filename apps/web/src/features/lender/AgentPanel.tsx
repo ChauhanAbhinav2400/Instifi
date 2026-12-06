@@ -377,8 +377,8 @@ export function AgentPanel({
           }
           error={offers.error}
           onRetry={offers.refetch}
-          emptyTitle="No active offers."
-          emptyBody="Your runtime has not reserved capital."
+          emptyTitle="No reserved offers."
+          emptyBody="None of this agent's offers is holding capital right now."
         >
           <div className="table-wrap">
             <table className="table">
@@ -409,7 +409,9 @@ export function AgentPanel({
                       {offer.cleanupPending ? <p className="hint">Reservation cleanup pending</p> : null}
                     </td>
                     <td>
-                      {offer.cleanupPending ? (
+                      {offer.status !== "RESERVED" ? (
+                        <span className="muted">—</span>
+                      ) : offer.cleanupPending ? (
                         <Link to={`/marketplace/${offer.requestId}`}>Open request</Link>
                       ) : (
                         <Button
