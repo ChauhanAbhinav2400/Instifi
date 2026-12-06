@@ -9,6 +9,7 @@ import {
   FakeChain,
   agentRecord,
   loanRecord,
+  offerRecord,
   requestRecord,
   seededStore,
   testConfig,
@@ -394,5 +395,44 @@ test("available lending capital sums each registered vault once", async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().vaults, 1, "retired agents do not add vaults");
   assert.equal(response.json().availableLiquidity, "25000000000", "the shared vault is counted once");
+  await api.close();
+});
+
+test("duplicate reserved rows reconcile against the chain before listing", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    offers: [offerRecord({ offerId: "17" }), offerRecord({ offerId: "18" })],
+  });
+  const raw = {
+    requestId: "42",
+    agentId: "7",
+    aprBps: 950,
+    installmentCount: 12,
+    emiAmount: "438417559",
+    totalRepayment: "5261010712",
+    collateralAmountRequired: "2200000000000000000",
+    expiresAt: CLOCK + 3_600,
+    createdAt: CLOCK - 600,
+    vault: ADDR(0xa3),
+  };
+  chain.offers.set("17", { ...raw, status: 6 });
+  chain.offers.set("18", { ...raw, status: 1 });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({ method: "GET", url: "/api/market/requests/42/offers" });
+  assert.equal(response.statusCode, 200);
+  const reserved = (response.json().items as Array<{ offerId: string; status: string }>).filter(
+    (offer) => offer.status === "RESERVED",
+  );
+  assert.equal(reserved.length, 1, "only the chain's active offer stays reserved");
+  assert.equal(reserved[0].offerId, "18");
   await api.close();
 });

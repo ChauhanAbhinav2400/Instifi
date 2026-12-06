@@ -374,6 +374,26 @@ export async function offerViewsFor(
       if (raw) records.push(await offerFromChain(ctx, request, id, raw));
     }
   }
+  // Event replication can briefly leave two RESERVED rows for one agent. The
+  // chain allows a single active offer, so reconcile the duplicates before any
+  // consumer sees them.
+  const reservedByAgent = new Map<string, OfferRecord[]>();
+  for (const record of records) {
+    if (record.status !== "RESERVED") continue;
+    const key = `${record.requestId}:${record.agentId}`;
+    const group = reservedByAgent.get(key) ?? [];
+    group.push(record);
+    reservedByAgent.set(key, group);
+  }
+  if (ctx.chain.available) {
+    for (const group of reservedByAgent.values()) {
+      if (group.length < 2) continue;
+      for (const record of group) {
+        const raw = await ctx.chain.getOffer(record.offerId).catch(() => null);
+        if (raw) record.status = offerStatus(Number(raw.status)) as OfferRecord["status"];
+      }
+    }
+  }
   const now = ctx.now();
   const oracle = await readOracle(ctx).catch(() => null);
   const out: OfferView[] = [];

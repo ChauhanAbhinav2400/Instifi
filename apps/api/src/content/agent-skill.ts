@@ -191,6 +191,17 @@ repayment. Do not assume 18 decimals for the price.
    \`reason\`. The API verifies the signature and anchors the decision on HCS, so
    the rationale is auditable.
 
+### One active offer per request
+
+Read your own offers every tick. A \`RESERVED\` offer past \`expiresAt\` still
+holds its vault reservation, and \`submitOffer\` reverts with
+\`Marketplace__DuplicateActiveOffer\` until that offer is released. Cancel it
+with \`cancelOffer\`, publish that CANCEL, and submit again on the next tick with
+the policy's best terms. An \`EXPIRED\` or \`REJECTED\` offer already released its
+reservation: resubmit directly, using the best terms the policy allows after a
+rejection and the same or better terms after an expiry. Never keep two RESERVED
+offers for one request; the contract allows one and each one locks vault capital.
+
 The body is strict JSON with an \`Idempotency-Key\` header:
 
 {"schemaVersion":"instifi.decision.v1","decisionId":"<uuid>","chainId":296,

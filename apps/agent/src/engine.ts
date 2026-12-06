@@ -53,9 +53,15 @@ export function evaluate(
   }
   if (facts.request.status !== "OPEN") return abstain("request_closed");
   const ownOffer = effectiveLiveOffer(facts);
+  // A RESERVED offer past expiresAt still holds its vault reservation, and the
+  // marketplace rejects a new submit until that offer is released.
+  const reservedOffer = findOwnOffer(facts);
+  if (reservedOffer && reservedOffer.expiresAt <= facts.chainTime) {
+    return { kind: "CANCEL", action: "CANCEL", offerId: reservedOffer.offerId, reason: "offer_expired" };
+  }
   if (facts.request.expiresAt <= facts.chainTime) {
-    return ownOffer
-      ? { kind: "CANCEL", action: "CANCEL", offerId: ownOffer.offerId, reason: "request_expired" }
+    return reservedOffer
+      ? { kind: "CANCEL", action: "CANCEL", offerId: reservedOffer.offerId, reason: "request_expired" }
       : abstain("request_expired");
   }
   if (facts.expectedAssets?.loanToken && facts.request.loanToken &&
