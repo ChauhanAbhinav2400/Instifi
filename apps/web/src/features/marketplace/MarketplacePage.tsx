@@ -42,6 +42,7 @@ export default function MarketplacePage() {
   const [sort, setSort] = useState<SortKey>("aprBps");
   const [sortAnnouncement, setSortAnnouncement] = useState("");
   const [reviewOfferId, setReviewOfferId] = useState<string | null>(null);
+  const [showAccepted, setShowAccepted] = useState(true);
 
   const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=100", {
     interval: POLL.live,
@@ -106,6 +107,13 @@ export default function MarketplacePage() {
     });
   }, [offers.data, sort]);
 
+  // The board keeps the two states a borrower acts on: live offers still looking
+  // for a lender, and the accepted one. Replaced, expired and rejected offers
+  // stay out of the way.
+  const acceptedCount = sortedOffers.filter((offer) => offer.status === "ACCEPTED").length;
+  const visibleOffers = sortedOffers.filter(
+    (offer) => offer.status === "RESERVED" || (showAccepted && offer.status === "ACCEPTED"),
+  );
   const executableCount = sortedOffers.filter(executable).length;
   const reviewOffer = sortedOffers.find((offer) => offer.offerId === reviewOfferId) ?? null;
   const reviewAgent = reviewOffer ? agentMap.get(reviewOffer.agentId) ?? null : null;
@@ -276,12 +284,18 @@ export default function MarketplacePage() {
 
               <Panel
                 title="Offers"
-                description="Reserved capital only. APR, installment, and total come from the contract."
+                description="Live offers and the accepted one. APR, installment, and total come from the contract."
                 actions={
                   <div className="sort-row">
                     <span className="muted" aria-live="polite">
                       {executableCount} executable {executableCount === 1 ? "offer" : "offers"}
+                      {acceptedCount > 0 ? ` · ${acceptedCount} accepted` : ""}
                     </span>
+                    {acceptedCount > 0 ? (
+                      <Button variant="secondary" size="sm" onClick={() => setShowAccepted((value) => !value)}>
+                        {showAccepted ? "Hide accepted" : "Show accepted"}
+                      </Button>
+                    ) : null}
                     <label className="field" htmlFor="offer-sort">
                       <span className="field-label">Sort offers</span>
                       <select
@@ -311,17 +325,17 @@ export default function MarketplacePage() {
                       ? "loading"
                       : offers.error && !offers.data
                         ? "error"
-                        : sortedOffers.length === 0
+                        : visibleOffers.length === 0
                           ? "empty"
                           : "success"
                   }
                   error={offers.error}
                   onRetry={offers.refetch}
                   emptyTitle="Lenders are evaluating."
-                  emptyBody="No offers to show yet. The list refreshes every three seconds."
+                  emptyBody="No live offers to show yet. The list refreshes every three seconds."
                 >
                   <ul className="offer-grid">
-                    {sortedOffers.map((offer) => {
+                    {visibleOffers.map((offer) => {
                       const agent = agentMap.get(offer.agentId) ?? null;
                       return (
                         <li key={offer.offerId}>
