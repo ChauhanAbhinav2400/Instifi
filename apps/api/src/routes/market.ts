@@ -785,7 +785,15 @@ async function buildOffer(
   }
 
   const accounting = agent ? await readAccounting(ctx, agent.vault, agent.accounting) : null;
-  if (accounting && toBig(accounting.availableLiquidity) < toBig(record.principal)) {
+  // replaceOffer releases the previous offer's reservation before reserving
+  // the new one, so that amount counts as free for a replacement. Without it a
+  // vault holding exactly one principal could never reprice its own offer.
+  const released =
+    previous && agent && previous.vault.toLowerCase() === agent.vault.toLowerCase()
+      ? toBig(previous.reservedAmount || "0")
+      : 0n;
+  const spendable = accounting ? toBig(accounting.availableLiquidity) + released : null;
+  if (accounting && spendable !== null && spendable < toBig(record.principal)) {
     throw new AppError(
       "vault_liquidity_insufficient",
       "Vault free liquidity is below the principal.",
@@ -839,10 +847,7 @@ async function buildOffer(
       ltvWithin8000: ltv <= MAX_LTV_BPS,
       oracleFresh: oracle.fresh,
       agentEligible: eligible,
-      liquiditySufficient:
-        accounting === null
-          ? true
-          : toBig(accounting.availableLiquidity) >= toBig(record.principal),
+      liquiditySufficient: spendable === null ? true : spendable >= toBig(record.principal),
       noDuplicateActiveOffer: true,
     },
     oracle,

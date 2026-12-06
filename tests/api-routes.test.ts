@@ -590,3 +590,51 @@ test("loan list and detail carry the creating txHash, null when unknown", async 
   assert.equal(detail.json().loan.txHash, known);
   await api.close();
 });
+
+test("a replacement counts the reservation replaceOffer releases as free liquidity", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  // The vault holds exactly one principal, all of it reserved by offer 17.
+  chain.accounting.set(ADDR(0xa3).toLowerCase(), {
+    available: "0",
+    reserved: "5000000000",
+    disbursed: "0",
+    principalRepaid: "0",
+    interestReceived: "0",
+  });
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    offers: [offerRecord()],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const terms = { agentId: "7", aprBps: 900, collateral: "2200000000000000000", expiresAt: clock.t + 3_600 };
+
+  const replace = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/replace",
+    headers: { "content-type": "application/json" },
+    payload: { requestId: "42", offerId: "17", ...terms },
+  });
+  assert.equal(replace.statusCode, 200, replace.body);
+  assert.equal(replace.json().tx.functionName, "replaceOffer");
+  assert.equal(replace.json().checks.liquiditySufficient, true);
+
+  // A fresh offer from another vault with no free liquidity is still refused.
+  await store.upsertOffer(offerRecord({ status: "CANCELLED" }));
+  const fresh = await api.app.inject({
+    method: "POST",
+    url: "/api/market/prepare/offer",
+    headers: { "content-type": "application/json" },
+    payload: { requestId: "42", ...terms },
+  });
+  assert.equal(fresh.statusCode, 409);
+  assert.equal(fresh.json().error.code, "vault_liquidity_insufficient");
+  await api.close();
+});
