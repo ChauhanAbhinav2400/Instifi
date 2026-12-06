@@ -461,8 +461,9 @@ function OfferCard({
   const config = useAppConfig();
   const wallet = useWallet();
   const identity = identityCopy(agent?.identity ?? null);
-  const identityClass =
-    identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
+  const identityClass = !identity
+    ? ""
+    : identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
   const isBorrower = Boolean(wallet.account && request.borrower.toLowerCase() === wallet.account.toLowerCase());
   return (
     <SpotlightCard
@@ -505,9 +506,11 @@ function OfferCard({
         </div>
       </div>
 
-      <p className={`offer-identity ${identityClass}`}>
-        <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
-      </p>
+      {identity ? (
+        <p className={`offer-identity ${identityClass}`}>
+          <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
+        </p>
+      ) : null}
 
       <div className="offer-meta">
         <p>Lender vault free: {formatToken(vaultValue(agent?.vaultAccounting, "availableLiquidity"), config.loanAsset.decimals, config.loanAsset.symbol)}</p>

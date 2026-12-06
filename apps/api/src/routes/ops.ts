@@ -11,7 +11,7 @@ import type { DecisionRecord } from "../types.ts";
 import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
 import { CONTRACT_ABIS } from "../content/contracts.ts";
 import { LOCAL_NATIVE_AMOUNT } from "../faucet.ts";
-import { hcsMessageView } from "../hcs/view.ts";
+import { dedupeHcsMessages, hcsMessageView } from "../hcs/view.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
@@ -726,7 +726,10 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         lastPublishedAt: worker?.lastPublishedAt ?? null,
         lastSequence: Number(worker?.lastSequence ?? 0),
       },
-      messages: rows.slice(-20).reverse().map((row) => hcsMessageView(row, knownDecisions)),
+      messages: dedupeHcsMessages(rows)
+        .slice(-20)
+        .reverse()
+        .map((row) => hcsMessageView(row, knownDecisions)),
       nextCursor: null,
     };
   });
@@ -750,7 +753,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       (await store.listDecisions()).map((decision) => decision.decisionHash.toLowerCase()),
     );
     return {
-      items: rows.map((row) => hcsMessageView(row, knownDecisions)),
+      items: dedupeHcsMessages(rows).map((row) => hcsMessageView(row, knownDecisions)),
       nextCursor: rows.at(-1)?.sequenceNumber ?? query.after ?? null,
     };
   });

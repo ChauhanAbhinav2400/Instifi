@@ -17,15 +17,12 @@ export function identityCopy(identity: AgentSummary["identity"] | null | undefin
   label: string;
   body: string;
   tone: BadgeTone;
-} {
+} | null {
   const status: IdentityStatus = identity?.status ?? "NOT_CONFIGURED";
   switch (status) {
     case "NOT_CONFIGURED":
-      return {
-        label: "Not configured",
-        body: "Identity verification is not configured on this deployment.",
-        tone: "warning",
-      };
+      // Nothing to say when the optional identity layer is off; the card omits it.
+      return null;
     case "FAILED":
       return {
         label: "Verification failed",

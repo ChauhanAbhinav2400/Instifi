@@ -137,9 +137,11 @@ export default function AgentDetailPage() {
               <p className="strong">{agentName(agent)}</p>
               <p className="muted">{agentDescription(agent)}</p>
             </div>
-            <p className="identity-note">
-              <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
-            </p>
+            {identity ? (
+              <p className="identity-note">
+                <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
+              </p>
+            ) : null}
             {agent.profile?.services && agent.profile.services.length > 0 ? (
               <div>
                 <h3 className="panel-title">Services</h3>
