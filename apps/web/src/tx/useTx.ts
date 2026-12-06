@@ -237,7 +237,7 @@ export function useTx({ config }: TxContext) {
                 "/api/loans",
                 "/api/balances",
                 "/api/agents",
-                "/api/fleet",
+                "/api/vaults/summary",
                 "/api/decisions",
                 "/api/hcs",
               ],

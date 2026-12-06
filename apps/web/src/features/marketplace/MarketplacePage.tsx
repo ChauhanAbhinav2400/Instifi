@@ -133,7 +133,7 @@ export default function MarketplacePage() {
           args: [BigInt(offer.offerId)],
         },
       ],
-      refresh: ["/api/market", "/api/offers", "/api/agents"],
+      refresh: ["/api/market", "/api/agents", "/api/vaults/summary"],
       successMessage: "Reservation released.",
     });
   };
@@ -150,7 +150,7 @@ export default function MarketplacePage() {
           args: [BigInt(offer.offerId)],
         },
       ],
-      refresh: ["/api/offers", "/api/market", "/api/agents"],
+      refresh: ["/api/market", "/api/agents", "/api/vaults/summary"],
       successMessage: "Offer rejected. The reservation was released.",
     });
   };
@@ -167,7 +167,7 @@ export default function MarketplacePage() {
           args: [BigInt(request.requestId)],
         },
       ],
-      refresh: ["/api/market", "/api/requests", "/api/offers"],
+      refresh: ["/api/market", "/api/agents", "/api/vaults/summary"],
       successMessage: "Request cancelled. Losing reservations can now be released by anyone.",
     });
     if (outcome) {

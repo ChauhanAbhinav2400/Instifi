@@ -224,7 +224,7 @@ export function OnboardDialog({
       );
       setCreated(record);
       setStep("created");
-      invalidate(["/api/agents/onboard", "/api/agents", "/api/fleet"]);
+      invalidate(["/api/agents/onboard", "/api/agents"]);
       toast.show({
         tone: "success",
         message: `Invite #${record.inviteId} created. Send the agent prompt to the runtime operator.`,

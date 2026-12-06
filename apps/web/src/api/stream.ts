@@ -3,12 +3,20 @@ import { firstOnboardingTransition } from "./event-dedupe.ts";
 import { invalidate } from "./query.ts";
 import type { ProjectionEvent, ProjectionKind } from "./types.ts";
 
-const FAMILIES: Record<ProjectionKind, string[]> = {
-  market: ["/api/market", "/api/offers", "/api/loans", "/api/hcs", "/api/balances"],
-  loans: ["/api/loans", "/api/liquidation", "/api/market", "/api/agents", "/api/hcs", "/api/balances"],
-  agents: ["/api/agents", "/api/fleet"],
+export const FAMILIES: Record<ProjectionKind, string[]> = {
+  market: ["/api/market", "/api/loans", "/api/hcs", "/api/balances", "/api/vaults/summary"],
+  loans: [
+    "/api/loans",
+    "/api/liquidation",
+    "/api/market",
+    "/api/agents",
+    "/api/vaults/summary",
+    "/api/hcs",
+    "/api/balances",
+  ],
+  agents: ["/api/agents", "/api/vaults/summary"],
   balances: ["/api/balances"],
-  onboarding: ["/api/agents/onboard", "/api/fleet"],
+  onboarding: ["/api/agents/onboard", "/api/agents"],
   decisions: ["/api/decisions", "/api/hcs"],
   economics: ["/api/economics"],
   health: ["/api/health"],

@@ -106,7 +106,7 @@ export function AgentPanel({
       });
       const outcome = await capitalTx.run({
         steps,
-        refresh: ["/api/agents", "/api/fleet", "/api/balances"],
+        refresh: ["/api/agents", "/api/vaults/summary", "/api/balances"],
         successMessage: "Deposit confirmed.",
         onConfirmed: onChanged,
       });
@@ -152,7 +152,7 @@ export function AgentPanel({
             args: [value],
           },
         ],
-        refresh: ["/api/agents", "/api/fleet", "/api/balances", "/api/loans", "/api/liquidation"],
+        refresh: ["/api/agents", "/api/vaults/summary", "/api/balances", "/api/loans", "/api/liquidation"],
         successMessage: "Withdrawal confirmed.",
         onConfirmed: onChanged,
       });
@@ -197,7 +197,7 @@ export function AgentPanel({
               args: [BigInt(agent.agentId), STATUS_ENUM[next]],
             },
       ],
-      refresh: ["/api/agents", "/api/fleet"],
+      refresh: ["/api/agents", "/api/vaults/summary"],
       successMessage: success,
       onConfirmed: onChanged,
     });
@@ -220,7 +220,7 @@ export function AgentPanel({
           args: [BigInt(offer.offerId)],
         },
       ],
-      refresh: ["/api/agents", "/api/market", "/api/requests"],
+      refresh: ["/api/agents", "/api/market", "/api/vaults/summary"],
       successMessage: "Offer cancelled and reservation released.",
       onConfirmed: () => {
         offers.refetch();
