@@ -20,7 +20,9 @@ export function WalletDialog({
   const wallet = useWallet();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const balances = useBalances(wallet.account);
+  // The shell already polls balances for the strip. Do not add a second
+  // observer (and its chain fallback) while this dialog is closed.
+  const balances = useBalances(open ? wallet.account : null, { poll: false });
 
   const handleConnect = async () => {
     setError(null);

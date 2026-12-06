@@ -73,7 +73,8 @@ export const InvitePrepareBody = z
     operator: Address,
     runtime: Address,
     vault: Address,
-    profile: Profile,
+    /** Optional: the operator may leave the display profile to the runtime. */
+    profile: Profile.optional(),
     policy: z.record(z.string(), z.unknown()),
     deadline: UnixSeconds,
   })
@@ -86,10 +87,20 @@ export const JoinBody = z
     runtime: Address,
     signature: Signature.optional(),
     signatureDeadline: UnixSeconds.optional(),
+    /** The runtime may bring its own display profile; it is not policy. */
+    profile: Profile.optional(),
   })
   .strict();
 
 export const ConsentBody = z.object({ signature: Signature }).strict();
+
+export const RegistrationTxBody = z
+  .object({ txHash: Bytes32, agentId: PositiveId, vault: Address })
+  .strict();
+
+export const HeartbeatBody = z
+  .object({ observedAt: UnixSeconds, signature: Signature })
+  .strict();
 
 export const ConfirmBody = z
   .object({
@@ -251,6 +262,8 @@ export const AgentSummary = z
     metadataHash: Bytes32.nullable(),
     policyHash: Bytes32.nullable(),
     registeredAt: UnixSeconds.nullable(),
+    lastSeenAt: UnixSeconds.nullable().optional(),
+    online: z.boolean().optional(),
     lastDecision: z
       .object({
         decisionId: Bytes32,
@@ -468,6 +481,8 @@ export const LoanListQuery = PageQuery.extend({
 export const AgentListQuery = PageQuery.extend({
   status: AgentStatus.optional(),
   operator: Address.optional(),
+  /** `db` skips per-agent chain reads; summaries come from the synced rows. */
+  source: z.enum(["live", "db"]).optional(),
 }).strict();
 
 export const OnboardingListQuery = PageQuery.extend({

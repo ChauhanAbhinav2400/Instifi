@@ -121,12 +121,10 @@ for (const backend of backends()) {
         "AgentRegistered",
         {
           agentId: "1",
-          operatorAddress: ADDRESSES.operator,
-          runtimeAddress: ADDRESSES.runtime,
-          vaultAddress: ADDRESSES.vault,
-          metadataUri: "ipfs://agent",
-          metadataHash: "0x" + "11".repeat(32),
-          policyHash: "0x" + "22".repeat(32),
+          operator: ADDRESSES.operator,
+          runtime: ADDRESSES.runtime,
+          vault: ADDRESSES.vault,
+          metadataURIHash: "0x" + "11".repeat(32),
         },
         { blockNumber: "100", logIndex: 0 },
       );

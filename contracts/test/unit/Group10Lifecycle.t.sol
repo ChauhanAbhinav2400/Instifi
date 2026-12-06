@@ -108,6 +108,25 @@ contract Group10LifecycleTest is BaseTest {
         assertEq(market.activeOffer(requestId, 1), 0);
     }
 
+    function test_Group10_OperatorReplacesOfferForItsAgent() public {
+        LenderVault vault = _vault();
+        _agent(vault);
+        uint64 requestId = _request();
+        uint64 first = _offer(requestId, 1200);
+
+        // The operator controls the vault and may act for the agent, so a
+        // replacement must not be rejected just because msg.sender is not the
+        // runtime address.
+        vm.prank(operator);
+        uint64 second = market.replaceOffer(first, 1000, 1e18, uint64(block.timestamp + 1 hours));
+
+        assertEq(market.getOffer(second).agentId, market.getOffer(first).agentId);
+        assertEq(uint8(market.getOffer(first).status), uint8(OfferStatus.REPLACED));
+        assertEq(uint8(market.getOffer(second).status), uint8(OfferStatus.RESERVED));
+        assertEq(vault.reservationOf(first), 0);
+        assertEq(vault.reservationOf(second), 450e6);
+    }
+
     function test_Group10_NoFundsStuck() public {
         (uint64 loanId,) = _fullStack();
         assertEq(iUSDC.balanceOf(address(market)), 0);

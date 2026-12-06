@@ -40,6 +40,7 @@ export const loanAbi = parseAbi([
 export const registryAbi = parseAbi([
   "function registerAgent(address runtime, address vault, string metadataURI, uint64 deadline, bytes consent) returns (uint64)",
   "function setStatus(uint64 agentId, uint8 status)",
+  "function retireAgent(uint64 agentId)",
   "function agentIdOfWallet(address runtime) view returns (uint64)",
   "function getAgent(uint64 agentId) view returns ((address operator, address runtime, address vault, uint8 status, uint64 registeredAt, uint64 updatedAt, string metadataURI))",
   "event AgentRegistered(uint64 indexed agentId, address indexed operator, address indexed runtime, address vault, bytes32 metadataURIHash)",

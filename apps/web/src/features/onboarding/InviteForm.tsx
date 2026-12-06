@@ -49,8 +49,10 @@ export function validateInvite(
     errors.runtime = "Enter a valid runtime wallet address. It must differ from the operator wallet.";
   }
   const name = values.name.trim();
-  if (name.length < 2 || name.length > 64) {
-    errors.name = "Enter an agent name between 2 and 64 characters.";
+  // Blank falls back to a name derived from the runtime address; a supplied name
+// is authoritative and the runtime may not replace it at join.
+  if (name.length === 1 || name.length > 64) {
+    errors.name = "Leave the name blank or use 2 to 64 characters.";
   }
   const description = values.description.trim();
   if (description.length > 400) {

@@ -1,7 +1,10 @@
 import {
   createPublicClient,
+  decodeAbiParameters,
   defineChain,
   http,
+  keccak256,
+  toHex,
   type Address,
   type Hex,
   type PublicClient,
@@ -47,6 +50,11 @@ export interface ChainReads {
   }): Promise<Hex | null>;
   consentNonce(wallet: Address): Promise<string>;
   metadataHashes(agentId: string): Promise<{ metadataHash: Hex; policyHash: Hex } | null>;
+  /** The hashes pinned by this transaction, or null when it pinned none. */
+  metadataHashesFromTx(
+    txHash: Hex,
+    agentId: string,
+  ): Promise<{ metadataHash: Hex; policyHash: Hex } | null>;
   vaultAccounting(vault: Address): Promise<{
     available: string;
     reserved: string;
@@ -66,6 +74,8 @@ export interface ChainReads {
   liquidationThresholdBps(): Promise<number | null>;
   balanceOf(token: Address, account: Address): Promise<string | null>;
   nativeBalance(account: Address): Promise<string | null>;
+  /** Highest ids on chain, so a fresh database can hydrate from the deployment. */
+  counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null>;
   allowance(token: Address, owner: Address, spender: Address): Promise<string | null>;
 }
 
@@ -76,6 +86,8 @@ const ERC20_ABI = [
 
 const CONTRACT_ABIS: Record<string, readonly unknown[]> = {
   CreditMarketplace: [
+    { type: "function", name: "requestCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
+    { type: "function", name: "offerCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
     {
       type: "function",
       name: "getRequest",
@@ -151,6 +163,7 @@ const CONTRACT_ABIS: Record<string, readonly unknown[]> = {
     { type: "function", name: "MAX_PRINCIPAL", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   ],
   InstallmentLoan: [
+    { type: "function", name: "loanCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
     {
       type: "function",
       name: "getLoan",
@@ -219,6 +232,7 @@ const CONTRACT_ABIS: Record<string, readonly unknown[]> = {
     },
   ],
   LenderAgentRegistry: [
+    { type: "function", name: "agentCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
     {
       type: "function",
       name: "getAgent",
@@ -347,6 +361,7 @@ class UnavailableChain implements ChainReads {
   async runtimeDigest(): Promise<Hex | null> { return null; }
   async consentNonce(): Promise<string> { return "0"; }
   async metadataHashes(): Promise<{ metadataHash: Hex; policyHash: Hex } | null> { return null; }
+  async metadataHashesFromTx(): Promise<{ metadataHash: Hex; policyHash: Hex } | null> { return null; }
   async vaultAccounting(): Promise<{ available: string; reserved: string; disbursed: string; principalRepaid: string; interestReceived: string } | null> { return null; }
   async poolLiquidity(): Promise<string | null> { return null; }
   async poolHaircutBps(): Promise<number | null> { return null; }
@@ -369,6 +384,9 @@ class UnavailableChain implements ChainReads {
   async liquidationThresholdBps(): Promise<number | null> { return null; }
   async balanceOf(): Promise<string | null> { return null; }
   async nativeBalance(): Promise<string | null> { return null; }
+  async counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null> {
+    return null;
+  }
   async allowance(): Promise<string | null> { return null; }
 }
 
@@ -425,7 +443,7 @@ class ViemChain implements ChainReads {
     const value = (await this.readContract("CreditMarketplace", "getRequest", [BigInt(requestId)])) as
       | Record<string, unknown>
       | null;
-    if (!value) return null;
+    if (!value || isEmptyStruct(value, "borrower", "createdAt")) return null;
     return normalizeTuple(value);
   }
 
@@ -433,7 +451,7 @@ class ViemChain implements ChainReads {
     const value = (await this.readContract("CreditMarketplace", "getOffer", [BigInt(offerId)])) as
       | Record<string, unknown>
       | null;
-    if (!value) return null;
+    if (!value || isEmptyStruct(value, "vault", "createdAt")) return null;
     return normalizeTuple(value);
   }
 
@@ -458,7 +476,7 @@ class ViemChain implements ChainReads {
     const value = (await this.readContract("InstallmentLoan", "getLoan", [BigInt(loanId)])) as
       | Record<string, unknown>
       | null;
-    if (!value) return null;
+    if (!value || isEmptyStruct(value, "borrower", "startedAt")) return null;
     return normalizeTuple(value);
   }
 
@@ -500,7 +518,7 @@ class ViemChain implements ChainReads {
     const value = (await this.readContract("LenderAgentRegistry", "getAgent", [BigInt(agentId)])) as
       | Record<string, unknown>
       | null;
-    if (!value) return null;
+    if (!value || isEmptyStruct(value, "operator", "registeredAt")) return null;
     return normalizeTuple(value);
   }
 
@@ -535,6 +553,21 @@ class ViemChain implements ChainReads {
 
   async consentNonce(wallet: Address): Promise<string> {
     return String(await this.readContract("LenderAgentRegistry", "consentNonce", [wallet]));
+  }
+
+  async metadataHashesFromTx(
+    txHash: Hex,
+    agentId: string,
+  ): Promise<{ metadataHash: Hex; policyHash: Hex } | null> {
+    const registry = this.address("MetadataRegistry");
+    if (!registry) return null;
+    try {
+      const receipt = await this.client.getTransactionReceipt({ hash: txHash });
+      if (receipt.status !== "success") return null;
+      return metadataHashesFromLogs(receipt.logs as never, registry, agentId);
+    } catch {
+      return null;
+    }
   }
 
   async metadataHashes(agentId: string): Promise<{ metadataHash: Hex; policyHash: Hex } | null> {
@@ -683,6 +716,25 @@ class ViemChain implements ChainReads {
     }
   }
 
+  async counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null> {
+    try {
+      const [agents, requests, offers, loans] = await Promise.all([
+        this.readContract("LenderAgentRegistry", "agentCount"),
+        this.readContract("CreditMarketplace", "requestCount"),
+        this.readContract("CreditMarketplace", "offerCount"),
+        this.readContract("InstallmentLoan", "loanCount"),
+      ]);
+      return {
+        agents: Number(agents),
+        requests: Number(requests),
+        offers: Number(offers),
+        loans: Number(loans),
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async allowance(token: Address, owner: Address, spender: Address): Promise<string | null> {
     try {
       return String(
@@ -697,6 +749,162 @@ class ViemChain implements ChainReads {
       return null;
     }
   }
+}
+
+/**
+ * Read-through cache in front of the chain.
+ *
+ * The console polls agents, oracle, balances and health every few seconds, and
+ * each of those reads several contracts. A public Hedera RPC answers 429 long
+ * before that is sustainable, and a throttled read used to hold the request for
+ * its whole timeout. Entries stay fresh for 10 seconds; after that the expired
+ * value is returned immediately and refreshed in the background, so a poll never
+ * waits on the RPC and concurrent callers share one in-flight request per key.
+ */
+const CACHED_READS = new Set<string>([
+  "blockNumber", "chainId", "counts", "oracle", "getAgent", "getRequest", "getOffer",
+  "getLoan", "getSchedule", "requestTermsHash", "offerTermsHash", "loanHealth",
+  "nextDue", "amountDue", "outstanding", "isEligible", "agentIdOfWallet",
+  "vaultAccounting", "balanceOf", "allowance", "maxLtvBps", "minPrincipal",
+  "maxPrincipal", "loanInterval", "loanGrace", "liquidationThresholdBps",
+]);
+
+/**
+ * Reads whose answer only changes on redeploy. They are refreshed rarely so the
+ * per-poll budget goes to balances, agents and the oracle instead.
+ */
+const STATIC_READS = new Set<string>([
+  "chainId", "maxLtvBps", "minPrincipal", "maxPrincipal", "loanInterval",
+  "loanGrace", "liquidationThresholdBps", "counts",
+]);
+
+/**
+ * Reads a user watches right after a transaction. They keep a much shorter
+ * freshness window so invalidating `/api/balances` does not answer with the
+ * pre-transaction value from the cache.
+ */
+const SHORT_READS = new Set<string>([
+  "balanceOf", "allowance", "nativeBalance", "vaultAccounting", "poolLiquidity",
+]);
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+const HASHES_SET_TOPIC = keccak256(
+  toHex("HashesSet(uint64,bytes32,bytes32,uint64)"),
+) as Hex;
+
+/**
+ * Read the pinned hashes out of a receipt's logs. A registration transaction
+ * hash alone proves nothing: the operator can pass any successful hash, so the
+ * confirm step must see the MetadataRegistry event for this agent and these
+ * hashes before it records the hash.
+ */
+export function metadataHashesFromLogs(
+  logs: Array<{ address: string; topics: readonly string[]; data: string }>,
+  registry: string,
+  agentId: string,
+): { metadataHash: Hex; policyHash: Hex } | null {
+  for (const log of logs) {
+    if (log.address.toLowerCase() !== registry.toLowerCase()) continue;
+    if ((log.topics[0] ?? "").toLowerCase() !== HASHES_SET_TOPIC.toLowerCase()) continue;
+    const topicAgent = log.topics[1];
+    if (!topicAgent) continue;
+    try {
+      if (BigInt(topicAgent) !== BigInt(agentId)) continue;
+      const [metadataHash, policyHash] = decodeAbiParameters(
+        [{ type: "bytes32" }, { type: "bytes32" }, { type: "uint64" }],
+        log.data as Hex,
+      ) as [Hex, Hex, bigint];
+      return { metadataHash, policyHash };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+/**
+ * The contract returns a zero-filled struct for an id it never saw instead of
+ * reverting. Treating that as "found" hands the console a fabricated record
+ * with a zero borrower, zero principal and status NONE.
+ */
+export function isEmptyStruct(raw: Record<string, unknown>, addressField: string, stampField: string): boolean {
+  const address = String(raw[addressField] ?? "").toLowerCase();
+  return address === ZERO_ADDRESS || address === "" || Number(raw[stampField] ?? 0) === 0;
+}
+
+function cachedChain(inner: ChainReads, ttlMs: number): ChainReads {
+  const cache = new Map<string, { value: Promise<unknown>; at: number }>();
+  const lastGood = new Map<string, unknown>();
+  const refreshing = new Map<string, Promise<unknown>>();
+  let blockedUntil = 0;
+  let cooldownMs = 30_000;
+
+  const isRateLimit = (error: unknown) =>
+    /429|too many requests|rate limit/i.test(String((error as Error)?.message ?? error));
+
+  return new Proxy(inner, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver);
+      if (typeof property !== "string" || !CACHED_READS.has(property) || typeof value !== "function") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return (...args: unknown[]) => {
+        const key = `${property}:${JSON.stringify(args)}`;
+        const now = Date.now();
+
+        // A public RPC that said 429 needs silence, not retries. Keep serving the
+        // last known value so the console stays readable while the window resets.
+        if (now < blockedUntil) {
+          if (lastGood.has(key)) return Promise.resolve(lastGood.get(key));
+          return Promise.reject(new Error("rpc_rate_limited"));
+        }
+
+        const readName = property;
+        const ttl = STATIC_READS.has(readName) ? 60_000 : SHORT_READS.has(readName) ? 3_000 : ttlMs;
+
+        const hit = cache.get(key);
+        if (hit && now - hit.at < ttl) return hit.value;
+
+        // One refresh per key at a time: a burst of pollers shares one RPC call
+        // instead of queueing a request each.
+        const refresh = () => {
+          const pending = refreshing.get(key);
+          if (pending) return pending;
+          const call = (async () => {
+            try {
+              const result = await (value as (...inner: unknown[]) => Promise<unknown>).apply(target, args);
+              lastGood.set(key, result);
+              cooldownMs = 30_000;
+              cache.set(key, { value: Promise.resolve(result), at: Date.now() });
+              return result;
+            } catch (error) {
+              cache.delete(key);
+              if (isRateLimit(error)) {
+                blockedUntil = Date.now() + cooldownMs;
+                cooldownMs = Math.min(cooldownMs * 2, 120_000);
+              }
+              throw error;
+            } finally {
+              refreshing.delete(key);
+            }
+          })();
+          refreshing.set(key, call);
+          return call;
+        };
+
+        // Stale-while-revalidate: an expired entry is answered immediately and
+        // refreshed behind the response. A five-second poll used to block for the
+        // whole RPC round-trip every single time, which is what felt slow.
+        if (lastGood.has(key)) {
+          void refresh().catch(() => undefined);
+          return Promise.resolve(lastGood.get(key));
+        }
+
+        return refresh();
+      };
+    },
+  }) as ChainReads;
 }
 
 function normalizeTuple(value: Record<string, unknown>): Record<string, unknown> {
@@ -732,7 +940,8 @@ export function createChain(config: ApiConfig): ChainReads {
   });
   const client = createPublicClient({
     chain,
-    transport: http(config.rpcUrl, { timeout: 15_000, retryCount: 1 }),
+    // Fail fast: a public RPC that answers 429 must not hold a request for 15s.
+    transport: http(config.rpcUrl, { timeout: 5_000, retryCount: 0 }),
   }) as PublicClient;
-  return new ViemChain(client, config.contracts, config.oracle);
+  return cachedChain(new ViemChain(client, config.contracts, config.oracle), 10_000);
 }

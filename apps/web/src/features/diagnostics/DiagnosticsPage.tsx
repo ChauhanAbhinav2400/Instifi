@@ -9,11 +9,14 @@ import { Button } from "../../ui/Button.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 export default function DiagnosticsPage() {
   const config = useAppConfig();
-  const diagnostics = useApiQuery<Diagnostics>("/api/diagnostics", { interval: 15_000 });
-  const health = useApiQuery<Health>("/api/health", { interval: 15_000 });
+  const diagnostics = useApiQuery<Diagnostics>("/api/diagnostics", { interval: POLL.slow });
+  // The shell already polls health every 15s; reuse that observer instead of
+  // scheduling a second timer for the same key on this page.
+  const health = useApiQuery<Health>("/api/health");
   const [copied, setCopied] = useState(false);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
 
@@ -21,7 +24,6 @@ export default function DiagnosticsPage() {
 
   const rerun = () => {
     invalidate(["/api/diagnostics", "/api/health", "/api/oracle"]);
-    diagnostics.refetch();
     setCheckedAt(Date.now());
   };
 
@@ -304,8 +306,7 @@ function DiagnosticCard({
   children: React.ReactNode;
 }) {
   return (
-    <section
-      className={wide ? "diagnostic-card diagnostic-card-wide" : "diagnostic-card"}
+    <section className={wide ? "diagnostic-card diagnostic-card-wide" : "diagnostic-card"}
       aria-labelledby={`diag-${title}`}
     >
       <h2 id={`diag-${title}`}>{title}</h2>

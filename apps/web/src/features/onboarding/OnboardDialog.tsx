@@ -4,10 +4,12 @@ import { api, errorCopy } from "../../api/client.ts";
 import { invalidate } from "../../api/query.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
-import { walletClientFromProvider, walletErrorMessage } from "../../wallet/chain.ts";
+import { injectedProvider, walletErrorMessage } from "../../wallet/chain.ts";
+import { stringToHex, type Hex } from "viem";
 import { Alert } from "../../ui/Feedback.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
+import { CopyValue } from "../../ui/CopyValue.tsx";
 import { useToast } from "../../ui/Toast.tsx";
 import {
   InviteForm,
@@ -30,10 +32,56 @@ function inviteBody(draft: InviteDraft) {
     operator: draft.operator,
     runtime: draft.runtime,
     ...(draft.vault ? { vault: draft.vault } : {}),
-    profile: { name: draft.name, description: draft.description, services: [] },
+    // A blank name means the runtime picks its own display profile at join.
+    ...(draft.name.trim()
+      ? { profile: { name: draft.name.trim(), description: draft.description, services: [] } }
+      : {}),
     policy: draft.policy,
     deadline: draft.deadlineUnix,
   };
+}
+
+
+/**
+ * Sign the invite message straight through the injected provider.
+ *
+ * viem's wallet client adds chain assertions before `personal_sign`; a wallet
+ * that is slow or locked can leave that promise pending with no prompt at all.
+ * Calling `personal_sign` directly is one request, and the timeout guarantees
+ * the UI returns to a retry state instead of staying on "Working…".
+ */
+async function signInviteMessage(account: `0x${string}`, message: string): Promise<Hex> {
+  const provider = injectedProvider();
+  if (!provider) throw new Error("No browser wallet detected. Install or unlock an EVM wallet.");
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(
+      () =>
+        reject(
+          new Error(
+            "The wallet did not open a signature request. Unlock it, switch to Hedera Testnet, then retry.",
+          ),
+        ),
+      90_000,
+    );
+  });
+  try {
+    // Trace line for support: if this prints but the wallet shows nothing, the
+    // request reached the provider and the wallet is holding it (locked, another
+    // pending prompt, or a wallet-side RPC problem).
+    console.info("onboarding.sign.request", { account, bytes: message.length });
+    const signature = (await Promise.race([
+      provider.request({
+        method: "personal_sign",
+        params: [stringToHex(message), account],
+      }) as Promise<Hex>,
+      timeout,
+    ])) as Hex;
+    console.info("onboarding.sign.ok", { bytes: signature?.length ?? 0 });
+    return signature;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
 }
 
 function createInviteRecord(
@@ -47,11 +95,17 @@ export function OnboardDialog({
   open,
   onClose,
   fallbackVault,
+  vaults,
+  creatingVault,
+  onCreateVault,
   pending,
 }: {
   open: boolean;
   onClose: () => void;
   fallbackVault: Address | null;
+  vaults: { vaults: Address[]; loading: boolean; error: unknown };
+  creatingVault: boolean;
+  onCreateVault: () => void;
   pending: {
     items: OnboardingRecord[];
     loading: boolean;
@@ -99,6 +153,10 @@ export function OnboardDialog({
   }, [open]);
 
   const busy = preparing || signing;
+  // The invite binds a vault, so onboarding needs one before the form is useful.
+  // Fleet reads the operator's vaults from the factory; a fresh one shows up
+  // here as soon as the create transaction confirms.
+  const vault = vaults.vaults.length ? vaults.vaults[vaults.vaults.length - 1] : fallbackVault;
 
   const connect = () => {
     void wallet.connect().catch((cause) => {
@@ -112,15 +170,15 @@ export function OnboardDialog({
   };
 
   const startReview = async () => {
-    const result = validateInvite(values, wallet.account, fallbackVault);
+    const result = validateInvite(values, wallet.account, vault);
     setErrors(result.errors);
     setShowErrors(true);
     setPrepareError(null);
     setSignError(null);
     setStage(null);
     if (!result.draft) return;
-    if (!fallbackVault) {
-      setPrepareError("Create the operator vault before preparing an invite.");
+    if (!vault) {
+      setPrepareError("Create the operator vault first; the invite is registered against it.");
       return;
     }
 
@@ -157,12 +215,8 @@ export function OnboardDialog({
 
     setSigning(true);
     try {
-      setStage("Waiting for the wallet signature.");
-      const client = walletClientFromProvider(wallet.account);
-      const signature = await client.signMessage({
-        account: wallet.account,
-        message: prepared.message,
-      });
+      setStage("Approve the signature request in your wallet.");
+      const signature = await signInviteMessage(wallet.account, prepared.message);
       setStage("Creating the invite record.");
       const record = await createInviteRecord(
         { ...inviteBody(draft), deadline: prepared.deadline ?? draft.deadlineUnix },
@@ -278,6 +332,46 @@ export function OnboardDialog({
             </Alert>
           ) : null}
 
+          {step === "form" && wallet.account ? (
+            <div className="onboard-section">
+              <p className="onboard-section-title">Step 1 · Operator vault</p>
+              <p className="hint">
+                The vault holds the lender's iUSDC and belongs to the operator wallet. The
+                runtime is registered against it and can never withdraw from it.
+              </p>
+              {vault ? (
+                <div className="stack stack-2">
+                  <div className="cluster-between">
+                    <CopyValue value={vault} display={vault} label="Copy vault address" />
+                  </div>
+                  <p className="hint">
+                    A new vault starts empty. Fund it from the Lender dashboard after the
+                    agent is registered; the runtime can reserve capital but never move it.
+                  </p>
+                </div>
+              ) : vaults.loading ? (
+                <p className="muted">Reading your vaults from the factory…</p>
+              ) : vaults.error ? (
+                <p className="hint" role="alert">
+                  Could not read your vaults:{" "}
+                  {vaults.error instanceof Error ? vaults.error.message : "factory read failed"}
+                </p>
+              ) : (
+                <div className="stack stack-3">
+                  <p className="muted">
+                    This wallet does not own a lender vault yet. Create one now: the invite is
+                    prepared against it, and the registry rejects a registration without it.
+                  </p>
+                  <div className="cluster">
+                    <Button variant="primary" size="sm" onClick={onCreateVault} loading={creatingVault}>
+                      Create lender vault
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+
           {step === "form" ? <SetupPromptCard prompt={prompt} /> : null}
 
           {step === "form" ? (
@@ -287,7 +381,7 @@ export function OnboardDialog({
                 onChange={changeField}
                 errors={errors}
                 operator={wallet.account}
-                vault={fallbackVault}
+                vault={vault}
                 confirmed={confirmed}
                 onConfirmedChange={setConfirmed}
                 onSubmit={() => void startReview()}

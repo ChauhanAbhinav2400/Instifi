@@ -7,8 +7,10 @@ import {
   ADDR,
   CLOCK,
   FakeChain,
+  HASH,
   agentRecord,
   loanRecord,
+  offerRecord,
   requestRecord,
   seededStore,
   testConfig,
@@ -31,6 +33,18 @@ async function makeApi() {
   });
   return { api, clock, store, chain };
 }
+
+test("the oracle route returns the same reading the runtime evaluates", async () => {
+  const { api, chain } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/oracle" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.price, chain.price);
+  assert.equal(body.fresh, true);
+  assert.equal(body.stale, false);
+  assert.equal(body.decimals, 6);
+  assert.equal(typeof body.maxAgeSeconds, "number");
+});
 
 test("brief-compatible market prepare aliases carry the resource id in the body", async () => {
   const { api, clock } = await makeApi();
@@ -278,5 +292,242 @@ test("the faucet surfaces association failures and never invents ids", async () 
   });
   assert.equal(retry.statusCode, 409);
   assert.equal(retry.json().error.code, "needs_association");
+  await api.close();
+});
+
+test("contract ABIs are published for external runtimes", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/contracts/abi" });
+  assert.equal(response.statusCode, 200);
+  const abi = response.json().contracts.CreditMarketplace as Array<{ name?: string }>;
+  assert.ok(abi.some((item) => item.name === "submitOffer"));
+  assert.ok(abi.some((item) => item.name === "replaceOffer"));
+  const single = await api.app.inject({ method: "GET", url: "/api/contracts/abi/CreditMarketplace" });
+  assert.equal(single.json().name, "CreditMarketplace");
+});
+
+test("the oracle advertises the loan asset decimals", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/oracle" });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().decimals, 6);
+});
+
+test("liquidation summary reports the backstop and the oracle", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/liquidation/summary" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.pool, ADDR(6));
+  assert.equal(body.totalRecovered, "0");
+  assert.equal(body.totalBadDebt, "0");
+  assert.equal(body.liquidatedLoanCount, 0);
+  assert.equal(body.lastLiquidationAt, null);
+  assert.equal(typeof body.oracle.stale, "boolean");
+});
+
+test("the economics report summarises realized loan flows", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/economics" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.status, "incomplete");
+  assert.equal(typeof body.summary.interestReceived, "string");
+  assert.equal(body.summary.badDebt, "0");
+  assert.equal(body.assets.iUSDC.externalRevenue, "0");
+  assert.ok(Array.isArray(body.entries));
+  assert.ok(body.gaps.length >= 3);
+});
+
+test("a liquidated loan reports why it is no longer liquidatable", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    loans: [loanRecord({ status: "LIQUIDATED", recovery: "1", badDebt: "2" })],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({ method: "GET", url: "/api/loans/11" });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().liquidation.reason, "liquidated");
+  assert.equal(response.json().liquidation.liquidatable, false);
+  await api.close();
+});
+
+test("the agent list can be served from synced rows without chain reads", async () => {
+  const { api } = await makeApi();
+  const live = await api.app.inject({ method: "GET", url: "/api/agents" });
+  assert.equal(live.statusCode, 200);
+  const db = await api.app.inject({ method: "GET", url: "/api/agents?source=db" });
+  assert.equal(db.statusCode, 200);
+  assert.equal(db.json().asOfBlock, "0", "source=db skips the block read");
+  assert.deepEqual(
+    db.json().agents.map((agent: { agentId: string }) => agent.agentId),
+    live.json().agents.map((agent: { agentId: string }) => agent.agentId),
+  );
+  await api.close();
+});
+
+test("available lending capital sums each registered vault once", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({
+    agents: [
+      agentRecord({ agentId: "7", vault: ADDR(0xa3) }),
+      agentRecord({ agentId: "8", operator: ADDR(0xb1), runtime: ADDR(0xb2), vault: ADDR(0xa3) }),
+      agentRecord({ agentId: "9", operator: ADDR(0xc1), runtime: ADDR(0xc2), vault: ADDR(0xc3), status: "RETIRED" }),
+    ],
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({ method: "GET", url: "/api/vaults/summary" });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().vaults, 1, "retired agents do not add vaults");
+  assert.equal(response.json().availableLiquidity, "25000000000", "the shared vault is counted once");
+  await api.close();
+});
+
+test("duplicate reserved rows reconcile against the chain before listing", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({
+    agents: [agentRecord()],
+    requests: [requestRecord()],
+    offers: [offerRecord({ offerId: "17" }), offerRecord({ offerId: "18" })],
+  });
+  const raw = {
+    requestId: "42",
+    agentId: "7",
+    aprBps: 950,
+    installmentCount: 12,
+    emiAmount: "438417559",
+    totalRepayment: "5261010712",
+    collateralAmountRequired: "2200000000000000000",
+    expiresAt: CLOCK + 3_600,
+    createdAt: CLOCK - 600,
+    vault: ADDR(0xa3),
+  };
+  chain.offers.set("17", { ...raw, status: 6 });
+  chain.offers.set("18", { ...raw, status: 1 });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({ method: "GET", url: "/api/market/requests/42/offers" });
+  assert.equal(response.statusCode, 200);
+  const reserved = (response.json().items as Array<{ offerId: string; status: string }>).filter(
+    (offer) => offer.status === "RESERVED",
+  );
+  assert.equal(reserved.length, 1, "only the chain's active offer stays reserved");
+  assert.equal(reserved[0].offerId, "18");
+  await api.close();
+});
+
+test("the leaderboard route ranks every registered agent", async () => {
+  const { api } = await makeApi();
+  const response = await api.app.inject({ method: "GET", url: "/api/leaderboard" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.version, "instifi.leaderboard.v1");
+  assert.equal(body.entries.length, 1);
+  assert.equal(body.entries[0].agentId, "7");
+  assert.equal(typeof body.weights.actions, "number");
+  await api.close();
+});
+
+test("an already registered agent recovers its registration hash from indexed events", async () => {
+  const clock = { t: CLOCK };
+  const chain = new FakeChain(() => clock.t);
+  const store = seededStore({ agents: [agentRecord()] });
+  const { openMemoryStore } = await import("../apps/api/src/db/index.ts");
+  const dataStore = openMemoryStore();
+  const id = "e00478c5ce86b048d32742d2a909eda5";
+  const runtime = ADDR(0xa2);
+  const registry = ADDR(3);
+  const metadataURI = `http://127.0.0.1:4000/api/agents/onboard/${id}/registration.json`;
+  const txHash = HASH(0x91);
+  await store.insertOnboarding({
+    id,
+    chainId: 31337,
+    registry,
+    status: "CONSENTED",
+    operator: ADDR(0xa1),
+    runtime,
+    vault: ADDR(0xa3),
+    profile: { name: "Northline Credit", description: "Recovered", services: [] },
+    metadataURI,
+    metadataHash: HASH(0x11),
+    policyHash: HASH(0x22),
+    deadline: CLOCK + 3_600,
+    expiresAt: CLOCK + 3_600,
+    digest: HASH(0x33),
+    consent: `0x${"ab".repeat(65)}`,
+    agentId: null,
+    txHash: null,
+    hashTxHash: null,
+    cancelledAt: null,
+    registeredAt: null,
+    createdAt: CLOCK - 600,
+    updatedAt: CLOCK - 600,
+  });
+  chain.agents.set("12", {
+    agentId: "12",
+    operator: ADDR(0xa1),
+    runtime,
+    vault: ADDR(0xa3),
+    metadataURI,
+    status: 1,
+    registeredAt: CLOCK - 300,
+    updatedAt: CLOCK - 300,
+  });
+  chain.agentIdOfWallet = async () => "12";
+  chain.receipts.set(txHash, { status: "success", blockNumber: "1" });
+  await dataStore.insertChainEvent({
+    chainId: 31337,
+    txHash,
+    logIndex: 0,
+    blockNumber: "1",
+    blockHash: HASH(0x44),
+    blockTime: CLOCK - 300,
+    contractAddress: registry,
+    eventName: "AgentRegistered",
+    topic0: HASH(0x55),
+    payload: { agentId: "12", runtime },
+  });
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: testConfig(),
+    store,
+    chain,
+    dataStore,
+    hcsWorkers: false,
+    now: () => clock.t,
+  });
+  const response = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${id}/recover-registration`,
+    headers: { "content-type": "application/json" },
+    payload: {},
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(response.json().agentId, "12");
+  assert.equal(response.json().txHash, txHash);
+  const updated = await store.getOnboarding(id);
+  assert.equal(updated?.txHash, txHash);
   await api.close();
 });

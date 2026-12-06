@@ -237,6 +237,8 @@ export interface Store {
 
   // chain events and the log cursor
   insertChainEvent(row: ChainEventRow): Promise<boolean>;
+  /** tx hash of the AgentRegistered event for one permanent agent id. */
+  findAgentRegistrationTx(chainId: number, agentId: string): Promise<string | null>;
   getCursor(chainId: number, stream: string): Promise<CursorRow | null>;
   seedCursor(row: CursorRow): Promise<void>;
   advanceCursor(row: CursorRow): Promise<void>;
@@ -474,6 +476,17 @@ export class MemoryStore implements Store {
     if (this.events.has(key)) return false;
     this.events.set(key, clone(row));
     return true;
+  }
+
+  async findAgentRegistrationTx(chainId: number, agentId: string): Promise<string | null> {
+    let found: ChainEventRow | null = null;
+    for (const event of this.events.values()) {
+      if (event.chainId !== chainId) continue;
+      if (event.eventName !== "AgentRegistered") continue;
+      if (String(event.payload.agentId ?? "") !== agentId) continue;
+      if (!found || event.blockNumber < found.blockNumber) found = event;
+    }
+    return found?.txHash ?? null;
   }
 
   async getCursor(chainId: number, stream: string): Promise<CursorRow | null> {

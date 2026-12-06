@@ -4,7 +4,7 @@ import { deployLocal } from "./deploy.ts";
 import { startAnvil, type AnvilHandle } from "./local-chain.ts";
 
 const API_PORT = process.env.API_PORT ?? "4000";
-const WEB_PORT = process.env.WEB_PORT ?? "5173";
+const WEB_PORT = process.env.WEB_PORT ?? "5200";
 const API_URL = `http://127.0.0.1:${API_PORT}`;
 const WEB_URL = `http://127.0.0.1:${WEB_PORT}`;
 
@@ -103,6 +103,11 @@ async function main(): Promise<void> {
       CORS_ORIGINS: WEB_URL,
       SIGNER_PROVIDER: "env",
       ALLOW_RAW_KEYS: "1",
+      // Match LOCAL_INTERVAL / LOCAL_GRACE in scripts/deploy.ts.
+      LOAN_INTERVAL_SECONDS: "300",
+      LOAN_GRACE_SECONDS: "60",
+      // Anvil account 0 from the default mnemonic; mints the local mocks.
+      FAUCET_PRIVATE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
     };
 
     console.log("demo: starting api");

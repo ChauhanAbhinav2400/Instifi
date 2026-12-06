@@ -15,6 +15,7 @@ import {
   InvitePrepareBody,
   JoinBody,
   OnboardingListQuery,
+  RegistrationTxBody,
   PositiveId,
 } from "../schemas.ts";
 import {
@@ -35,11 +36,24 @@ import {
   sameAddress,
 } from "../signatures.ts";
 import type { AgentRecord, OnboardingRecord } from "../types.ts";
+import type { RouteShorthandOptions } from "fastify";
+import { getAddress } from "viem";
 import { API_BASES, ONBOARDING_BASES, mount, mountPost, type Handler } from "./surface.ts";
+import type { Profile } from "../schemas.ts";
 
 const POLICY_MAX_BYTES = 16_384;
 const DEADLINE_MIN = 60;
 const DEADLINE_MAX = 3_600;
+const RATE = (max: number): RouteShorthandOptions => ({
+  config: { rateLimit: { max, timeWindow: "1 minute" } },
+});
+
+/** Display profile used when the operator leaves name and description blank. */
+const defaultProfile = (runtime: string): Profile => ({
+  name: `Agent ${runtime.slice(0, 8)}`,
+  description: "",
+  services: [],
+});
 
 interface Idem {
   replay: unknown | null;
@@ -52,7 +66,7 @@ export async function registerOnboardingRoutes(
   app: FastifyInstance,
   ctx: ServiceContext,
 ): Promise<void> {
-  const { config, store, chain, events, idempotency, now } = ctx;
+  const { config, store, chain, dataStore, events, idempotency, now } = ctx;
 
   const registry = () => {
     if (!config.contracts.LenderAgentRegistry) {
@@ -125,18 +139,20 @@ export async function registerOnboardingRoutes(
     assertValidPolicy(body.policy);
     const chainId = config.chainId;
     const registryAddress = registry();
-    const metadataHash = hashCanonicalJson(body.profile);
+    // The profile is display metadata; the operator may leave it to the runtime.
+    const profile = body.profile ?? defaultProfile(body.runtime);
+    const metadataHash = hashCanonicalJson(profile);
     const policyHash = hashCanonicalJson(body.policy);
     const message = inviteMessage({
       chainId,
       operator: body.operator,
       runtime: body.runtime,
       vault: body.vault,
-      metadataHash,
       policyHash,
       deadline: body.deadline,
     });
     return {
+      profile,
       metadataHash,
       policyHash,
       message,
@@ -172,14 +188,16 @@ export async function registerOnboardingRoutes(
       assertValidPolicy(body.policy);
       const chainId = config.chainId;
       const registryAddress = registry();
-      const metadataHash = hashCanonicalJson(body.profile);
+      const profile = body.profile ?? defaultProfile(body.runtime);
+      const metadataHash = hashCanonicalJson(profile);
       const policyHash = hashCanonicalJson(body.policy);
+      // Name and description are not part of the operator's signature. When the
+      // operator supplied them, they stay authoritative through join.
       const message = inviteMessage({
         chainId,
         operator: body.operator,
         runtime: body.runtime,
         vault: body.vault,
-        metadataHash,
         policyHash,
         deadline: body.deadline,
       });
@@ -203,7 +221,7 @@ export async function registerOnboardingRoutes(
         operator: body.operator,
         runtime: body.runtime,
         vault: body.vault,
-        profile: body.profile,
+        profile,
         metadataURI,
         metadataHash,
         policyHash,
@@ -237,7 +255,7 @@ export async function registerOnboardingRoutes(
         vault: body.vault,
         runtime: body.runtime,
         operator: body.operator,
-        profile: body.profile,
+        profile,
         metadataURI,
         metadataHash,
         policyHash,
@@ -259,12 +277,12 @@ export async function registerOnboardingRoutes(
   };
 
   for (const base of ONBOARDING_BASES) {
-    mountPost(app, [base], "/invite/prepare", prepareInviteHandler);
-    mountPost(app, [base], "/invite", inviteHandler);
+    mountPost(app, [base], "/invite/prepare", prepareInviteHandler, RATE(60));
+    mountPost(app, [base], "/invite", inviteHandler, RATE(60));
   }
   // Plan aliases: `/api/v1/onboarding/invites/prepare` and `/api/v1/onboarding/invites`.
-  mountPost(app, ["/api/v1/onboarding"], "/invites/prepare", prepareInviteHandler);
-  mountPost(app, ["/api/v1/onboarding/invites"], "", inviteHandler);
+  mountPost(app, ["/api/v1/onboarding"], "/invites/prepare", prepareInviteHandler, RATE(60));
+  mountPost(app, ["/api/v1/onboarding/invites"], "", inviteHandler, RATE(60));
 
   /* ---------------------------------------------------------------- */
   /* GET /agents/onboard                                              */
@@ -348,13 +366,24 @@ export async function registerOnboardingRoutes(
       if (body.signature) {
         const deadline = body.signatureDeadline ?? record.deadline;
         assertSignatureDeadline(now(), deadline);
-        const message = joinMessage({
-          chainId: record.chainId,
-          id: record.id,
-          runtime: record.runtime,
-          deadline,
-        });
-        const valid = await recoversTo(message, body.signature, record.runtime);
+        // The runtime may sign with a checksummed address and the invite's own
+        // deadline. Accept both canonical forms instead of failing a valid
+        // signature over address casing alone.
+        const messages = new Set<string>();
+        for (const runtimeForm of [record.runtime.toLowerCase() as `0x${string}`, getAddress(record.runtime)]) {
+          for (const candidate of new Set([deadline, record.deadline])) {
+            messages.add(
+              joinMessage({ chainId: record.chainId, id: record.id, runtime: runtimeForm, deadline: candidate }),
+            );
+          }
+        }
+        let valid = false;
+        for (const message of messages) {
+          if (await recoversTo(message, body.signature, record.runtime)) {
+            valid = true;
+            break;
+          }
+        }
         if (!valid) {
           throw new AppError(
             "join_signature_invalid",
@@ -362,6 +391,14 @@ export async function registerOnboardingRoutes(
           );
         }
       }
+
+      // A profile the operator supplied in the invite form is authoritative. Only
+      // when the operator left it blank (the API defaulted it) may the runtime
+      // bring its own display profile at join.
+      const operatorPickedProfile =
+        hashCanonicalJson(record.profile) !== hashCanonicalJson(defaultProfile(record.runtime));
+      const profile = operatorPickedProfile ? record.profile : body.profile ?? record.profile;
+      const metadataHash = hashCanonicalJson(profile);
 
       const nonce = await chain.consentNonce(record.operator);
       const digest = await chain.runtimeDigest({
@@ -379,6 +416,8 @@ export async function registerOnboardingRoutes(
       const updated = await store.updateOnboarding(record.id, {
         status: "JOINED",
         digest,
+        profile,
+        metadataHash,
         updatedAt: now(),
       });
       await store.putAudit("onboarding", "join", record.id, {
@@ -392,7 +431,8 @@ export async function registerOnboardingRoutes(
         digest,
         vault: record.vault,
         metadataURI: record.metadataURI,
-        metadataHash: record.metadataHash,
+        profile,
+        metadataHash,
         policyHash: record.policyHash,
         deadline: record.deadline,
       };
@@ -405,6 +445,129 @@ export async function registerOnboardingRoutes(
       throw error;
     }
   });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/:id/registration-tx                         */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, ONBOARDING_BASES, "/:id/registration-tx", async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = parseWith(RegistrationTxBody, request.body);
+    const idem = begin(request, reply, "onboarding.registration-tx", params.id, body);
+    if (idem.replay !== null) return idem.replay;
+    try {
+      const record = await requireRecord(params.id);
+      if (record.status !== "CONSENTED") {
+        throw new AppError(
+          "invalid_state_transition",
+          `registration-tx requires CONSENTED, current status is ${record.status}.`,
+        );
+      }
+      if (!sameAddress(record.vault, body.vault)) {
+        throw new AppError("registration_mismatch", "Vault does not match the invite.");
+      }
+      requireChain(chain.available);
+      const onchain = await chain.getAgent(body.agentId);
+      if (!onchain || !sameAddress(String(onchain.runtime), record.runtime)) {
+        throw new AppError("registration_mismatch", "Registration runtime does not match the invite.");
+      }
+      // Persist the hash as soon as registerAgent confirms. If pinning hashes is
+      // skipped, the console can still retry instead of losing the transaction.
+      await store.updateOnboarding(record.id, {
+        agentId: body.agentId,
+        vault: body.vault,
+        txHash: body.txHash,
+        updatedAt: now(),
+      });
+      const response = {
+        id: record.id,
+        status: record.status,
+        agentId: body.agentId,
+        vault: body.vault,
+        txHash: body.txHash,
+      };
+      finish("onboarding.registration-tx", idem, 200, response);
+      reply.code(200);
+      return response;
+    } catch (error) {
+      abandon("onboarding.registration-tx", idem);
+      throw error;
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /agents/onboard/:id/recover-registration                    */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, ONBOARDING_BASES, "/:id/recover-registration", async (request, reply) => {
+    const params = request.params as { id: string };
+    const record = await requireRecord(params.id);
+    if (record.status === "REGISTERED" && record.txHash) {
+      return {
+        id: record.id,
+        status: record.status,
+        agentId: record.agentId,
+        vault: record.vault,
+        txHash: record.txHash,
+      };
+    }
+    if (record.status !== "CONSENTED") {
+      throw new AppError(
+        "invalid_state_transition",
+        `recover-registration requires CONSENTED, current status is ${record.status}.`,
+      );
+    }
+    requireChain(chain.available);
+    if (!dataStore) {
+      throw new AppError("not_configured", "Registration recovery needs the indexed chain events.");
+    }
+    // The runtime may have registered itself, or a previous approval may have
+    // sent the transaction and lost the hash. The agent is the source of truth.
+    const agentId = await chain.agentIdOfWallet(record.runtime);
+    if (!agentId || agentId === "0") {
+      throw new AppError(
+        "agent_not_found",
+        "The registry has no agent for this runtime yet. Register with a wallet instead of recovering.",
+        { runtime: record.runtime },
+      );
+    }
+    const txHash = await dataStore.findAgentRegistrationTx(config.chainId, agentId);
+    if (!txHash) {
+      throw new AppError(
+        "unavailable",
+        "The agent is registered on chain but its registration event is not indexed yet. Retry in a moment.",
+        { agentId },
+      );
+    }
+    const onchain = await chain.getAgent(agentId);
+    if (
+      !onchain ||
+      !sameAddress(String(onchain.operator), record.operator) ||
+      !sameAddress(String(onchain.runtime), record.runtime) ||
+      !sameAddress(String(onchain.vault), record.vault) ||
+      String(onchain.metadataURI) !== record.metadataURI
+    ) {
+      throw new AppError(
+        "registration_mismatch",
+        "The registered agent does not match this invite.",
+        { agentId },
+      );
+    }
+    const receipt = await chain.transactionReceipt(txHash as `0x${string}`);
+    if (!receipt || receipt.status !== "success") {
+      throw new AppError(
+        "registration_tx_failed",
+        "The indexed registration transaction is missing or reverted.",
+        { txHash },
+      );
+    }
+    await store.updateOnboarding(record.id, {
+      agentId,
+      vault: record.vault,
+      txHash: txHash as `0x${string}`,
+      updatedAt: now(),
+    });
+    reply.code(200);
+    return { id: record.id, status: record.status, agentId, vault: record.vault, txHash };
+  }, RATE(60));
 
   /* ---------------------------------------------------------------- */
   /* POST /agents/onboard/:id/consent                                 */
@@ -566,6 +729,24 @@ export async function registerOnboardingRoutes(
             "hashTxHash is required when MetadataRegistry is deployed.",
           );
         }
+        // The transaction hash is operator supplied, so it proves nothing on its
+        // own. Require the receipt to contain the HashesSet event for this agent.
+        const pinned = await chain.metadataHashesFromTx(body.hashTxHash as `0x${string}`, body.agentId);
+        if (!pinned) {
+          throw new AppError(
+            "metadata_hash_mismatch",
+            "The provided transaction did not pin metadata hashes for this agent.",
+          );
+        }
+        if (
+          pinned.metadataHash.toLowerCase() !== record.metadataHash.toLowerCase() ||
+          pinned.policyHash.toLowerCase() !== record.policyHash.toLowerCase()
+        ) {
+          throw new AppError(
+            "metadata_hash_mismatch",
+            "The transaction pinned different metadata hashes than the invite.",
+          );
+        }
         const hashes = await chain.metadataHashes(body.agentId);
         if (!hashes) {
           throw new AppError(
@@ -590,7 +771,7 @@ export async function registerOnboardingRoutes(
         agentId: body.agentId,
         vault: body.vault,
         txHash: body.txHash,
-        hashTxHash: body.hashTxHash ?? null,
+        hashTxHash: hasMetadataRegistry ? (body.hashTxHash ?? null) : null,
         registeredAt,
         updatedAt: registeredAt,
       });
@@ -731,9 +912,11 @@ export async function registerOnboardingRoutes(
   /* ---------------------------------------------------------------- */
   mount(app, API_BASES, "/agents", async (request, reply) => {
     const query = parseWith(AgentListQuery, request.query);
+    const live = query.source !== "db";
     const summaries = await agentSummaries(ctx, {
       status: query.status,
       operator: query.operator,
+      live,
     });
     const ordered = newestFirst(
       summaries,
@@ -746,12 +929,48 @@ export async function registerOnboardingRoutes(
       limit: query.limit,
       id: (agent) => agent.agentId,
     });
-    const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    const block = !live ? "0" : chain.available ? await chain.blockNumber().catch(() => "0") : "0";
     reply.header("cache-control", "public, max-age=5");
     return {
       items: page.items,
       agents: page.items,
       nextCursor: page.nextCursor,
+      asOfBlock: block,
+      stale: false,
+    };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* GET /vaults/summary                                              */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/vaults/summary", async (_request, reply) => {
+    requireProductStore(ctx);
+    const agents = await store.listAgents();
+    // A vault can back more than one registered agent; count its free cash once.
+    const vaults = [
+      ...new Set(
+        agents
+          .filter((agent) => agent.status !== "RETIRED")
+          .map((agent) => agent.vault.toLowerCase()),
+      ),
+    ];
+    let available = 0n;
+    let reserved = 0n;
+    let disbursed = 0n;
+    for (const vault of vaults) {
+      const accounting = await chain.vaultAccounting(vault as `0x${string}`).catch(() => null);
+      if (!accounting) continue;
+      available += BigInt(accounting.available);
+      reserved += BigInt(accounting.reserved);
+      disbursed += BigInt(accounting.disbursed);
+    }
+    const block = chain.available ? await chain.blockNumber().catch(() => "0") : "0";
+    reply.header("cache-control", "public, max-age=5");
+    return {
+      vaults: vaults.length,
+      availableLiquidity: available.toString(),
+      totalReserved: reserved.toString(),
+      totalDisbursed: disbursed.toString(),
       asOfBlock: block,
       stale: false,
     };

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { keccak256, stringToHex } from "viem";
 import type { AgentConfig } from "./config.ts";
 import { evaluate, type EvaluationFacts } from "./engine.ts";
+import { decideWithStrategy } from "./strategist.ts";
 import { buildEngineDecision, DecisionPublisher } from "./decisions.ts";
 import { actionFromDecision, type ChainReader, type OfferAction } from "./execute.ts";
 import { policyHash } from "./policy.ts";
@@ -13,6 +14,7 @@ import {
 } from "./state.ts";
 import type { Signer } from "./signer.ts";
 import type { MarketClient } from "./market.ts";
+import type { HcsFollower } from "./hcs-follow.ts";
 import type { Address, EngineDecision, Hex, OfferView, OracleView, Policy, RequestTerms } from "./types.ts";
 import type { Logger } from "./log.ts";
 
@@ -21,6 +23,8 @@ export type OfferSubmitter = { send(action: OfferAction): Promise<Hex> };
 export type ProcessRequestOptions = {
   policy: Policy; requestId: string; facts: EvaluationFacts; state: AgentState; now: number; maxActionsPerHour: number;
   decisionContext: { chainId: number; registry: Address; agentId: string; runtime: Address; policyHash: Hex };
+  /** Optional smart layer; defaults to the deterministic engine. */
+  decide?: (facts: EvaluationFacts) => Promise<EngineDecision>;
   execute: (decision: EngineDecision) => Promise<{ txHash: Hex; offerId?: string; confirmed?: boolean }>;
   publish?: (decision: EngineDecision, txHash: Hex | null, error?: string) => Promise<string | void>;
   save?: (state: AgentState) => void; throttleSeconds?: number;
@@ -40,7 +44,7 @@ export type ProcessResult =
  */
 export async function processRequest(options: ProcessRequestOptions): Promise<ProcessResult> {
   const { state, policy, requestId, facts } = options;
-  const decision = evaluate(policy, facts);
+  const decision = options.decide ? await options.decide(facts) : evaluate(policy, facts);
   const requestState = state.requests[requestId] ?? emptyRequestState();
   const save = options.save ?? (() => undefined);
   if (decision.kind === "ABSTAIN") {
@@ -115,10 +119,12 @@ export type RunOnceOptions = {
   chain: ChainReader; offers: OfferSubmitter; publisher: DecisionPublisher; agentId: string;
   runtime: Address; logger: Logger; now?: () => number; maxActionsPerHour?: number;
   save?: (state: AgentState) => void;
+  /** When set (`--follow hcs`), topics are polled before the REST tick. */
+  hcs?: HcsFollower | null;
 };
 
 export type TickResult = {
-  kind: "tick" | "stopped" | "degraded"; stopReason?: string;
+  kind: "tick" | "idle" | "stopped" | "degraded"; stopReason?: string;
   evaluated: number; acted: number; abstained: number; duplicates: number; failures: number;
 };
 
@@ -133,8 +139,24 @@ export async function runOnce(options: RunOnceOptions): Promise<TickResult> {
     options.logger.warn("watch.stop", { reason: stopped });
     return { kind: "stopped", stopReason: stopped, ...empty };
   }
+  // `--follow hcs`: consensus messages are the trigger. With nothing new, the
+  // loop skips the market REST tick but still recovers pending receipts and
+  // drains the decision outbox, so a crash is not stranded until the next event.
+  let idle = false;
+  if (options.hcs) {
+    const followed = await options.hcs.poll();
+    options.logger.info("watch.hcs", {
+      activity: followed.activity,
+      marketEvents: followed.marketEvents,
+      decisionsVerified: followed.decisionsVerified,
+      decisionsRejected: followed.decisionsRejected,
+      decisionsIgnored: followed.decisionsIgnored,
+    });
+    idle = !followed.activity;
+  }
   await reconcilePending(options);
   await flushOutbox(options);
+  if (idle) return { kind: "idle", ...empty };
   const page = await options.market.listOpenRequests(options.state.cursor);
   let evaluated = 0;
   let acted = 0;
@@ -191,6 +213,21 @@ export async function runOnce(options: RunOnceOptions): Promise<TickResult> {
       now: now(),
       maxActionsPerHour: options.maxActionsPerHour ?? options.config.maxActionsPerHour,
       save,
+      decide: async (requestFacts) => {
+        const result = await decideWithStrategy({
+          policy: options.policy,
+          facts: requestFacts,
+          model: options.config.model,
+        });
+        if (result.source !== "rules") {
+          options.logger.info("strategy.decision", {
+            source: result.source,
+            requestId: summary.requestId,
+            rationale: result.rationale?.slice(0, 120) ?? null,
+          });
+        }
+        return result.decision;
+      },
     });
     if (result.kind === "acted") acted++;
     else if (result.kind === "abstain") abstained++;

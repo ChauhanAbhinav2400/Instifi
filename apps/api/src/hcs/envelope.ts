@@ -27,6 +27,8 @@ export interface HcsEnvelope {
   observedAt: number;
   signature: string;
   terms?: Record<string, unknown>;
+  /** The agent's rationale, trimmed to keep the message under one HCS chunk. */
+  reason?: string;
 }
 
 export interface TopicBinding {
@@ -65,6 +67,12 @@ export function fitEnvelope(envelope: HcsEnvelope): { message: string; trimmed: 
     message = JSON.stringify(candidate);
   }
   if (byteLength(message) > HCS_MAX_BYTES) {
+    const { reason: _reason, ...rest } = candidate;
+    candidate = rest;
+    trimmed.push("reason");
+    message = JSON.stringify(candidate);
+  }
+  if (byteLength(message) > HCS_MAX_BYTES) {
     const { policyHash: _policyHash, ...rest } = candidate;
     candidate = rest;
     trimmed.push("policyHash");
@@ -79,6 +87,70 @@ export function fitEnvelope(envelope: HcsEnvelope): { message: string; trimmed: 
   return { message, trimmed };
 }
 
+const stringField = (value: unknown): string =>
+  typeof value === "string" ? value : typeof value === "number" ? String(value) : "";
+
+const optionalString = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+
+const recordField = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+/**
+ * Build the decisions-topic message.
+ *
+ * The full message carries the exact unsigned body an agent signed, so a reader
+ * can recompute the decision hash and recover the signer itself. When the body
+ * is too large for one HCS message we fall back to the compact commitment
+ * envelope, which keeps the hash, signature and routing fields but drops the
+ * body (and, if needed, optional fields).
+ */
+export function decisionMessage(input: {
+  chainId: number;
+  decisionId: string;
+  decisionHash: string;
+  signature: string;
+  body: Record<string, unknown>;
+  at?: number;
+}): { message: string; mode: "full" | "compact"; trimmed: string[] } {
+  const at = input.at ?? Math.floor(Date.now() / 1000);
+  const full = {
+    v: HCS_SCHEMA_VERSION,
+    type: "decision.recorded" as const,
+    at: new Date(at * 1000).toISOString(),
+    decisionId: input.decisionId,
+    decisionHash: input.decisionHash,
+    signature: input.signature,
+    body: input.body,
+  };
+  const fullMessage = JSON.stringify(full);
+  if (byteLength(fullMessage) <= HCS_MAX_BYTES) {
+    return { message: fullMessage, mode: "full", trimmed: [] };
+  }
+
+  const body = input.body;
+  const compact = fitEnvelope(
+    decisionEnvelope({
+      chainId: input.chainId,
+      decisionId: input.decisionId,
+      decisionHash: input.decisionHash,
+      agentId: stringField(body.agentId),
+      runtime: stringField(body.runtime),
+      requestId: stringField(body.requestId),
+      action: stringField(body.action),
+      policyHash: optionalString(body.policyHash),
+      observedAt: typeof body.observedAt === "number" ? body.observedAt : 0,
+      signature: input.signature,
+      terms: recordField(body.terms),
+      reason: optionalString(body.reason),
+      at,
+    }),
+  );
+  return { message: compact.message, mode: "compact", trimmed: compact.trimmed };
+}
+
 export function decisionEnvelope(input: {
   chainId: number;
   decisionId: string;
@@ -91,6 +163,8 @@ export function decisionEnvelope(input: {
   observedAt: number;
   signature: string;
   terms?: Record<string, unknown>;
+  /** The agent's rationale, trimmed to keep the message under one HCS chunk. */
+  reason?: string;
   at?: number;
 }): HcsEnvelope {
   return {
@@ -108,5 +182,6 @@ export function decisionEnvelope(input: {
     observedAt: input.observedAt,
     signature: input.signature,
     ...(input.terms ? { terms: input.terms } : {}),
+    ...(input.reason ? { reason: input.reason.slice(0, 200) } : {}),
   };
 }

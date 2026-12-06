@@ -265,7 +265,11 @@ test("policy_hash_change_stops_runtime", async () => {
       maxActionsPerHour: 30,
       pollIntervalSeconds: 15,
       logLevel: "info",
+      model: null,
       signer: { provider: "env", privateKey: RUNTIME_KEY },
+      hcsMirrorUrl: "https://testnet.mirrornode.hedera.com",
+      hcsMarketTopicId: null,
+      hcsDecisionsTopicId: null,
     },
     policy,
     state,
@@ -352,4 +356,28 @@ test("rate_limit_short_circuits_before_execution", async () => {
   });
   assert.equal(result.kind, "abstain");
   assert.equal(executions, 0);
+});
+test("an expired reserved offer is cancelled before the agent bids again", async () => {
+  const address = await runtime();
+  const decision = evaluate(
+    policy,
+    facts(address, {
+      offers: [
+        {
+          offerId: "9",
+          requestId: "42",
+          agentId: "7",
+          aprBps: 900,
+          expiresAt: CHAIN_TIME - 60,
+          status: "RESERVED",
+          collateral: "1000000000000000000",
+          totalRepayment: "5261010712",
+        },
+      ],
+    }),
+  );
+  assert.equal(decision.kind, "CANCEL");
+  assert.equal(decision.action, "CANCEL");
+  assert.equal(decision.offerId, "9");
+  assert.equal(decision.reason, "offer_expired");
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Hex } from "viem";
 import type {
   AgentRow,
   ChainEventRow,
@@ -55,6 +56,18 @@ const offerStatus = z.enum([
 const loanStatus = z.enum(["ACTIVE", "REPAID", "DEFAULTED", "LIQUIDATED"]);
 const agentStatus = z.enum(["PENDING", "ACTIVE", "PAUSED", "RETIRED"]);
 
+/** The registry emits the enum as uint8; the projections store names. */
+const AGENT_STATUS_BY_INDEX: Record<number, "PENDING" | "ACTIVE" | "PAUSED" | "RETIRED"> = {
+  0: "PENDING",
+  1: "ACTIVE",
+  2: "PAUSED",
+  3: "RETIRED",
+};
+
+const agentStatusFromChain = z
+  .union([agentStatus, z.number().int().min(0).max(3), z.string().regex(/^[0-3]$/).transform(Number)])
+  .transform((value) => (typeof value === "string" && !/^[0-3]$/.test(value) ? value : AGENT_STATUS_BY_INDEX[Number(value)]!));
+
 const requestCreated = z
   .object({
     requestId: atomicValue,
@@ -98,7 +111,17 @@ const offerReplaced = z
   .object({ previousOfferId: atomicValue, offerId: atomicValue, ...offerTerms })
   .strict();
 
-const offerAccepted = z.object({ offerId: atomicValue }).strict();
+// Mirrors the OfferAccepted log, which also carries the request, the new loan
+// and the borrower. Strict mode rejected those until the indexer started
+// projecting real logs.
+const offerAccepted = z
+  .object({
+    offerId: atomicValue,
+    requestId: atomicValue.optional(),
+    loanId: atomicValue.optional(),
+    borrower: address.optional(),
+  })
+  .strict();
 
 const requestStatusChanged = z
   .object({
@@ -169,29 +192,28 @@ const loanLiquidated = z
   })
   .strict();
 
+// Mirrors the AgentRegistered log in the registry ABI. The event carries the
+// metadata URI hash, not the URI or the profile/policy hashes; those arrive with
+// HashesSet and are filled by that projection.
 const agentRegistered = z
   .object({
     agentId: atomicValue,
-    operatorAddress: address,
-    runtimeAddress: address,
-    vaultAddress: address,
-    metadataUri: z.string().min(1).max(2048),
-    metadataHash: hash,
-    policyHash: hash,
-    ensName: z.string().max(255).nullish(),
-    identityId: atomicValue.nullish(),
+    operator: address,
+    runtime: address,
+    vault: address,
+    metadataURIHash: hash,
     status: agentStatus.optional(),
   })
   .strict();
 
 const agentStatusChanged = z
-  .object({ agentId: atomicValue, status: agentStatus })
+  .object({ agentId: atomicValue, status: agentStatusFromChain })
   .strict();
 
 const runtimeRotated = z
   .object({
     agentId: atomicValue,
-    runtimeAddress: address,
+    newRuntime: address,
     previousRuntime: address,
   })
   .strict();
@@ -210,6 +232,7 @@ const hashesSet = z
     operatorAddress: address.nullish(),
     metadataHash: hash,
     policyHash: hash,
+    updatedAt: chainSeconds.optional(),
   })
   .strict()
   .refine((value) => Boolean(value.agentId) || Boolean(value.operatorAddress), {
@@ -264,6 +287,8 @@ export class ProjectionError extends Error {
 
 const atomicAdd = (left: string, right: string): string =>
   (BigInt(left) + BigInt(right)).toString();
+
+const zeroHash = `0x${"0".repeat(64)}` as Hex;
 
 const parse = <T>(name: string, schema: z.ZodType<T>, payload: unknown): T => {
   const result = schema.safeParse(payload);
@@ -532,15 +557,18 @@ export async function projectEvent(store: Store, event: DecodedEvent): Promise<v
       const row: AgentRow = {
         chainId: event.chainId,
         agentId: payload.agentId,
-        operatorAddress: payload.operatorAddress,
-        runtimeAddress: payload.runtimeAddress,
-        vaultAddress: payload.vaultAddress,
+        operatorAddress: payload.operator,
+        runtimeAddress: payload.runtime,
+        vaultAddress: payload.vault,
         previousRuntime: null,
-        metadataUri: payload.metadataUri,
-        metadataHash: payload.metadataHash,
-        policyHash: payload.policyHash,
-        ensName: payload.ensName ?? null,
-        identityId: payload.identityId ?? null,
+        // The URI itself is off-chain; the store requires a non-empty placeholder
+        // until hydrateAgent joins the real one from the onboarding record.
+        metadataUri: "https://instifi.local/agent",
+        // Real hashes come from HashesSet; the event only commits to the URI.
+        metadataHash: zeroHash,
+        policyHash: zeroHash,
+        ensName: null,
+        identityId: null,
         status: payload.status ?? "ACTIVE",
         registeredTxHash: event.txHash,
         registeredBlock: block,
@@ -559,7 +587,7 @@ export async function projectEvent(store: Store, event: DecodedEvent): Promise<v
       await store.rotateRuntime(
         event.chainId,
         payload.agentId,
-        payload.runtimeAddress,
+        payload.newRuntime,
         payload.previousRuntime,
         block,
       );

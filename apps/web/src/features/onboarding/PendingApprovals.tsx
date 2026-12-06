@@ -45,8 +45,22 @@ export function PendingApprovals({
         </div>
         <Badge tone={items.length > 0 ? "warning" : "neutral"}>{items.length} waiting</Badge>
       </div>
+      {error && items.length > 0 ? (
+        <p className="hint" role="status">
+          The API is rate limiting this console. Showing the last known list; it retries
+          automatically.
+        </p>
+      ) : null}
       <DataState
-        state={loading ? "loading" : error ? "error" : items.length === 0 ? "empty" : "success"}
+        state={
+          loading && items.length === 0
+            ? "loading"
+            : error && items.length === 0
+              ? "error"
+              : items.length === 0
+                ? "empty"
+                : "success"
+        }
         error={error}
         onRetry={onRetry}
         emptyTitle="No consent is waiting for approval."
@@ -183,12 +197,30 @@ function ConsentCard({ record, fallbackVault }: { record: OnboardingRecord; fall
           setError("Registration confirmed but the registry returned no agent id.");
           return;
         }
+        // Persist the hash before pinning. A skipped second prompt then leaves a
+        // recoverable invite instead of an agent with zero hashes.
+        await api.post(`/api/agents/onboard/${record.inviteId}/registration-tx`, {
+          txHash: registrationHash,
+          agentId: agentId.toString(),
+          vault,
+        });
       } else {
-        registrationHash = (record.registration?.txHash ?? "0x") as Hex;
-        if (!/^0x[0-9a-fA-F]{64}$/.test(registrationHash)) {
-          setError("This agent is already registered, but the registration transaction hash is missing.");
+        // The runtime, or an earlier attempt that lost the response, already
+        // registered this agent. Recover the transaction hash from the indexed
+        // AgentRegistered event so pinning and confirmation can continue.
+        let recovered = record.registration?.txHash ?? null;
+        if (!recovered || !/^0x[0-9a-fA-F]{64}$/.test(recovered)) {
+          const result = await api.post<{ txHash: Hex }>(
+            `/api/agents/onboard/${record.inviteId}/recover-registration`,
+            {},
+          );
+          recovered = result.txHash;
+        }
+        if (!recovered || !/^0x[0-9a-fA-F]{64}$/.test(recovered)) {
+          setError("This agent is registered, but its registration transaction could not be recovered. Retry in a moment or contact the operator.");
           return;
         }
+        registrationHash = recovered as Hex;
       }
 
       let hashTxHash: Hex | undefined;

@@ -1,13 +1,19 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { Address, Hex } from "./types.ts";
+import type { ModelConfig } from "./strategist.ts";
 import type { LogLevel } from "./log.ts";
 
 export type SignerSource = { provider: "env"; privateKey: Hex } | { provider: "keystore"; path: string };
 
+/** Public Hedera testnet mirror. Override with HCS_MIRROR_URL. */
+export const DEFAULT_HCS_MIRROR_URL = "https://testnet.mirrornode.hedera.com";
+
 export type AgentConfig = {
   apiUrl: string;
+  /** Model used for smart decisions. Null means the deterministic guards decide alone. */
+  model: ModelConfig | null;
   rpcUrl: string | null;
   chainId: number | null;
   registry: Address | null;
@@ -21,6 +27,12 @@ export type AgentConfig = {
   pollIntervalSeconds: number;
   logLevel: LogLevel;
   signer: SignerSource;
+  /** Hedera mirror node used by `--follow hcs`. */
+  hcsMirrorUrl: string;
+  /** Market event topic; null disables market following. */
+  hcsMarketTopicId: string | null;
+  /** Decision topic; null disables decision following. */
+  hcsDecisionsTopicId: string | null;
 };
 
 export type ConfigInput = {
@@ -47,6 +59,7 @@ export class ConfigError extends Error {
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const PRIVATE_KEY_RE = /^0x[0-9a-f]{64}$/i;
+const TOPIC_ID_RE = /^\d+\.\d+\.\d+$/;
 
 export function loadConfig(input: ConfigInput = {}): AgentConfig {
   const env = input.env ?? process.env;
@@ -54,19 +67,39 @@ export function loadConfig(input: ConfigInput = {}): AgentConfig {
   const apiUrl = normalizeUrl(input.apiUrl ?? env.INSTIFI_API_URL ?? env.PUBLIC_API_BASE_URL ?? env.API_BASE_URL, "INSTIFI_API_URL");
   return {
     apiUrl,
+    model: loadModelConfig(env),
     rpcUrl: optionalUrl(input.rpcUrl ?? env.INSTIFI_RPC_URL ?? env.HEDERA_RPC_URL, "INSTIFI_RPC_URL"),
     chainId: optionalInteger(input.chainId ?? env.INSTIFI_CHAIN_ID ?? env.CHAIN_ID, "INSTIFI_CHAIN_ID", 1, 2 ** 31 - 1),
     registry: optionalAddress(input.registry ?? env.INSTIFI_REGISTRY_ADDRESS ?? env.REGISTRY_ADDRESS, "INSTIFI_REGISTRY_ADDRESS"),
     marketplace: optionalAddress(input.marketplace ?? env.INSTIFI_MARKETPLACE_ADDRESS ?? env.MARKETPLACE_ADDRESS, "INSTIFI_MARKETPLACE_ADDRESS"),
     oracle: optionalAddress(input.oracle ?? env.INSTIFI_ORACLE_ADDRESS ?? env.ORACLE_ADDRESS, "INSTIFI_ORACLE_ADDRESS"),
-    stateDir: resolvePath(input.stateDir ?? env.AGENT_STATE_DIR ?? ".runtime", cwd),
-    policyPath: resolvePath(input.policyPath ?? env.AGENT_POLICY_PATH ?? "./policy.json", cwd),
-    runtimeConfigPath: resolvePath(input.runtimeConfigPath ?? env.AGENT_RUNTIME_CONFIG ?? "./runtime.json", cwd),
+    stateDir: resolvePath(input.stateDir ?? env.AGENT_STATE_DIR ?? ".instifi/state", cwd),
+    policyPath: resolvePath(input.policyPath ?? env.AGENT_POLICY_PATH ?? ".instifi/policy.json", cwd),
+    runtimeConfigPath: resolvePath(input.runtimeConfigPath ?? env.AGENT_RUNTIME_CONFIG ?? ".instifi/runtime.json", cwd),
     httpTimeoutMs: optionalInteger(env.AGENT_HTTP_TIMEOUT_MS, "AGENT_HTTP_TIMEOUT_MS", 500, 120_000) ?? 8_000,
     maxActionsPerHour: optionalInteger(env.AGENT_MAX_ACTIONS_PER_HOUR, "AGENT_MAX_ACTIONS_PER_HOUR", 1, 10_000) ?? 30,
     pollIntervalSeconds: optionalInteger(env.AGENT_POLL_INTERVAL_SECONDS, "AGENT_POLL_INTERVAL_SECONDS", 1, 3_600) ?? 15,
     logLevel: parseLogLevel(env.AGENT_LOG_LEVEL),
     signer: loadSignerSource(env, cwd),
+    hcsMirrorUrl: normalizeUrl(env.HCS_MIRROR_URL ?? DEFAULT_HCS_MIRROR_URL, "HCS_MIRROR_URL"),
+    hcsMarketTopicId: optionalTopicId(env.HCS_MARKET_TOPIC_ID, "HCS_MARKET_TOPIC_ID"),
+    hcsDecisionsTopicId: optionalTopicId(env.HCS_DECISIONS_TOPIC_ID, "HCS_DECISIONS_TOPIC_ID"),
+  };
+}
+
+function loadModelConfig(env: Record<string, string | undefined>): ModelConfig | null {
+  const baseUrl = env.MODEL_BASE_URL?.trim();
+  const apiKey = env.MODEL_API_KEY?.trim();
+  const name = env.MODEL_NAME?.trim();
+  if (!baseUrl && !apiKey && !name) return null;
+  if (!baseUrl || !apiKey || !name) {
+    throw new ConfigError("MODEL_BASE_URL, MODEL_API_KEY and MODEL_NAME must be set together");
+  }
+  return {
+    baseUrl,
+    apiKey,
+    name,
+    timeoutMs: optionalInteger(env.MODEL_TIMEOUT_MS, "MODEL_TIMEOUT_MS", 1_000, 120_000) ?? 20_000,
   };
 }
 
@@ -86,7 +119,12 @@ function loadSignerSource(env: Record<string, string | undefined>, cwd: string):
   if (provider) throw new ConfigError(`unsupported SIGNER_PROVIDER "${provider}"`);
   if (envKey) return { provider: "env", privateKey: parsePrivateKey(envKey) };
   if (filePath) return { provider: "keystore", path: readKeyFilePath(filePath, cwd) };
-  throw new ConfigError("no runtime key configured; set LENDER_AGENT_PRIVATE_KEY or LENDER_AGENT_KEYSTORE");
+  // The standard workspace, written by `agent init`.
+  const scaffoldKey = resolvePath(".instifi/runtime.key", cwd);
+  if (existsSync(scaffoldKey)) return { provider: "keystore", path: readKeyFilePath(scaffoldKey, cwd) };
+  throw new ConfigError(
+    "no runtime key configured; run `pnpm agent init` or set LENDER_AGENT_PRIVATE_KEY / LENDER_AGENT_KEYSTORE",
+  );
 }
 
 export function readKeyFile(path: string, cwd = process.cwd()): Hex {
@@ -174,6 +212,13 @@ function optionalAddress(value: string | undefined, name: string): Address | nul
   const trimmed = value.trim();
   if (!ADDRESS_RE.test(trimmed)) throw new ConfigError(`${name} must be a 20-byte hex address`);
   return trimmed.toLowerCase() as Address;
+}
+
+function optionalTopicId(value: string | undefined, name: string): string | null {
+  if (!value || value.trim().length === 0) return null;
+  const trimmed = value.trim();
+  if (!TOPIC_ID_RE.test(trimmed)) throw new ConfigError(`${name} must be a Hedera topic id like 0.0.12345`);
+  return trimmed;
 }
 
 function optionalInteger(value: string | number | undefined, name: string, min: number, max: number): number | null {

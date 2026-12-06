@@ -1,8 +1,11 @@
 import { terms as financeTerms } from "../../../packages/protocol/src/index.ts";
 import { AppError } from "./errors.ts";
+import { isOnline } from "./agent-heartbeat.ts";
 import type { Faucet } from "./faucet.ts";
 import type { Store } from "./db/index.ts";
 import type { HcsWorkers } from "./hcs/worker.ts";
+import type { ChainSync } from "./sync.ts";
+import type { EventIndexer } from "./indexer/worker.ts";
 import type { ApiConfig } from "./config.ts";
 import type { ChainReads, OracleReading } from "./chain.ts";
 import type { IdempotencyStore } from "./idempotency.ts";
@@ -35,6 +38,10 @@ export interface ServiceContext {
   /** Null when no DATABASE_URL is configured; HCS and projections stay off. */
   dataStore: Store | null;
   hcs: HcsWorkers | null;
+  /** Hydrates projection tables from the deployment when a database is empty. */
+  chainSync: ChainSync | null;
+  /** Projects contract logs from the deployment block. */
+  eventIndexer: EventIndexer | null;
   events: SseHub;
   idempotency: IdempotencyStore;
   now: () => number;
@@ -43,6 +50,9 @@ export interface ServiceContext {
 
 const BPS = 10_000n;
 const PRICE_SCALE = 10n ** 18n;
+
+const zeroHash = (): `0x${string}` => "0x".padEnd(66, "0") as `0x${string}`;
+const zeroAddress = (): `0x${string}` => "0x".padEnd(42, "0") as `0x${string}`;
 
 export const bpsOf = (value: bigint): number => Number(value);
 
@@ -176,11 +186,17 @@ export function identityOf(ctx: ServiceContext) {
   };
 }
 
-export async function agentSummaryOf(ctx: ServiceContext, record: AgentRecord): Promise<AgentSummary> {
+export async function agentSummaryOf(
+  ctx: ServiceContext,
+  record: AgentRecord,
+  options: { live?: boolean } = {},
+): Promise<AgentSummary> {
   const identity = identityOf(ctx);
   // The registry is the source of truth for status. A row written before a
   // registration fix, or by an older deploy, must not keep reporting PENDING.
-  const onchain = ctx.chain.available
+  // A summary that only feeds a count may skip this read entirely.
+  const live = options.live ?? true;
+  const onchain = live && ctx.chain.available
     ? await ctx.chain.getAgent(record.agentId).catch(() => null)
     : null;
   const onchainStatus =
@@ -201,17 +217,22 @@ export async function agentSummaryOf(ctx: ServiceContext, record: AgentRecord): 
     metadataHash: record.metadataHash,
     policyHash: record.policyHash,
     registeredAt: record.registeredAt,
+    lastSeenAt: record.lastSeenAt ?? null,
+    online: isOnline(record.lastSeenAt, ctx.now()),
     lastDecision: record.lastDecision,
     identity,
     identityConfigured: identity.configured,
     identityStatus: identity.status,
-    vaultAccounting: { vault: record.vault, ...(await readAccounting(ctx, record.vault, record.accounting)) },
+    vaultAccounting: {
+      vault: record.vault,
+      ...(live ? await readAccounting(ctx, record.vault, record.accounting) : record.accounting ?? emptyAccounting(record.vault, "0")),
+    },
   };
 }
 
 export async function agentSummaries(
   ctx: ServiceContext,
-  filter: { status?: string; operator?: string } = {},
+  filter: { status?: string; operator?: string; live?: boolean } = {},
 ): Promise<AgentSummary[]> {
   requireProductStore(ctx);
   const records = await ctx.store.listAgents();
@@ -219,7 +240,7 @@ export async function agentSummaries(
   for (const record of records) {
     if (filter.operator && record.operator.toLowerCase() !== filter.operator.toLowerCase()) continue;
     if (filter.status && record.status !== filter.status) continue;
-    out.push(await agentSummaryOf(ctx, record));
+    out.push(await agentSummaryOf(ctx, record, { live: filter.live }));
   }
   return out;
 }
@@ -278,7 +299,14 @@ export async function loadRequestRecord(
   if (record) return record;
   if (ctx.chain.available) {
     const onchain = await ctx.chain.getRequest(requestId);
-    if (onchain) return requestFromChain(ctx, requestId, onchain);
+    if (onchain) {
+      const record = await requestFromChain(ctx, requestId, onchain);
+      // The detail view reads the chain, the list reads the projection. Persist
+      // the fallback so a request created since the last sync is not visible at
+      // /marketplace/1 but missing from "Open requests".
+      await ctx.store.upsertRequest(record).catch(() => undefined);
+      return record;
+    }
   }
   throw new AppError("request_not_found", `Request ${requestId} was not found.`, { requestId });
 }
@@ -301,11 +329,16 @@ export const offerStatus = (index: number) => OFFER_STATUSES[index] ?? "NONE";
 export const loanStatus = (index: number) => LOAN_STATUSES[index] ?? "NONE";
 export const agentStatus = (index: number) => AGENT_STATUSES[index] ?? "NONE";
 
-export function requestFromChain(
+export async function requestFromChain(
   ctx: ServiceContext,
   requestId: string,
   raw: Record<string, unknown>,
-): RequestRecord {
+): Promise<RequestRecord> {
+  // The struct carries no terms hash, but the contract exposes the committed
+  // one. A zeroed hash would let an accept flow compare two different terms and
+  // still match.
+  const termsHash =
+    (await ctx.chain.requestTermsHash(requestId).catch(() => null)) ?? zeroHash();
   return {
     requestId,
     chainId: ctx.config.chainId,
@@ -320,7 +353,7 @@ export function requestFromChain(
     maxCollateral: String(raw.maxCollateralAmount),
     createdAt: Number(raw.createdAt),
     expiresAt: Number(raw.expiresAt),
-    termsHash: "0x".padEnd(66, "0") as `0x${string}`,
+    termsHash,
     status: requestStatus(Number(raw.status)),
     loanId: Number(raw.loanId) === 0 ? null : String(raw.loanId),
     createdTxHash: null,
@@ -338,7 +371,27 @@ export async function offerViewsFor(
     for (const id of ids) {
       if (records.some((offer) => offer.offerId === id)) continue;
       const raw = await ctx.chain.getOffer(id).catch(() => null);
-      if (raw) records.push(offerFromChain(ctx, request, id, raw));
+      if (raw) records.push(await offerFromChain(ctx, request, id, raw));
+    }
+  }
+  // Event replication can briefly leave two RESERVED rows for one agent. The
+  // chain allows a single active offer, so reconcile the duplicates before any
+  // consumer sees them.
+  const reservedByAgent = new Map<string, OfferRecord[]>();
+  for (const record of records) {
+    if (record.status !== "RESERVED") continue;
+    const key = `${record.requestId}:${record.agentId}`;
+    const group = reservedByAgent.get(key) ?? [];
+    group.push(record);
+    reservedByAgent.set(key, group);
+  }
+  if (ctx.chain.available) {
+    for (const group of reservedByAgent.values()) {
+      if (group.length < 2) continue;
+      for (const record of group) {
+        const raw = await ctx.chain.getOffer(record.offerId).catch(() => null);
+        if (raw) record.status = offerStatus(Number(raw.status)) as OfferRecord["status"];
+      }
     }
   }
   const now = ctx.now();
@@ -379,21 +432,27 @@ export async function offerViewsFor(
   });
 }
 
-export function offerFromChain(
+export async function offerFromChain(
   ctx: ServiceContext,
   request: RequestRecord,
   offerId: string,
   raw: Record<string, unknown>,
-): OfferRecord {
+): Promise<OfferRecord> {
   const agentId = String(raw.agentId);
   const aprBps = Number(raw.aprBps);
   const months = Number(raw.installmentCount);
   const quoted = quoteTerms(request.principal, aprBps, months);
+  const onchainAgent = await ctx.chain.getAgent(agentId).catch(() => null);
+  const storedAgent = await ctx.store.getAgent(agentId).catch(() => null);
+  const termsHash = (await ctx.chain.offerTermsHash(offerId).catch(() => null)) ?? zeroHash();
   return {
     offerId,
     requestId: String(raw.requestId ?? request.requestId),
     agentId,
-    agentAddress: ctx.config.contracts.LenderAgentRegistry ?? "0x0000000000000000000000000000000000000000",
+    agentAddress:
+      (onchainAgent?.operator as `0x${string}` | undefined) ??
+      storedAgent?.operator ??
+      zeroAddress(),
     vault: String(raw.vault) as `0x${string}`,
     aprBps,
     installmentCount: months,
@@ -404,7 +463,7 @@ export function offerFromChain(
     reservedAmount: request.principal,
     expiresAt: Number(raw.expiresAt),
     status: offerStatus(Number(raw.status)),
-    termsHash: "0x".padEnd(66, "0") as `0x${string}`,
+    termsHash,
     createdAt: Number(raw.createdAt),
     txHash: null,
   };
@@ -429,7 +488,9 @@ export async function loadOfferRecord(ctx: ServiceContext, offerId: string): Pro
     const raw = await ctx.chain.getOffer(offerId);
     if (raw) {
       const request = await loadRequestRecord(ctx, String(raw.requestId));
-      return offerFromChain(ctx, request, offerId, raw);
+      const record = await offerFromChain(ctx, request, offerId, raw);
+      await ctx.store.upsertOffer(record).catch(() => undefined);
+      return record;
     }
   }
   throw new AppError("offer_not_found", `Offer ${offerId} was not found.`, { offerId });
@@ -538,7 +599,11 @@ export async function loadLoanRecord(ctx: ServiceContext, loanId: string): Promi
   if (record) return record;
   if (ctx.chain.available) {
     const raw = await ctx.chain.getLoan(loanId);
-    if (raw) return loanFromChain(ctx, loanId, raw);
+    if (raw) {
+      const record = await loanFromChain(ctx, loanId, raw);
+      await ctx.store.upsertLoan(record).catch(() => undefined);
+      return record;
+    }
   }
   throw new AppError("loan_not_found", `Loan ${loanId} was not found.`, { loanId });
 }
@@ -570,11 +635,27 @@ export async function loanFromChain(
       : scheduleFor(principal, Number(raw.aprBps), months, Number(raw.startedAt), interval, grace);
   const paid = String(raw.paid);
   const total = String(raw.totalRepayment ?? quoted.totalRepayment);
+  // The loan struct references the request, not the offer. The accepted offer for
+  // that request is the only on-chain link to the agent, so resolve it here
+  // instead of reporting "0".
+  let offerId = "0";
+  let agentId = "0";
+  if (ctx.chain.available) {
+    const offerIds = await ctx.chain.getRequestOfferIds(String(raw.requestId)).catch(() => []);
+    for (const id of offerIds) {
+      const offer = await ctx.chain.getOffer(id).catch(() => null);
+      if (offer && Number(offer.status) === 2) {
+        offerId = id;
+        agentId = String(offer.agentId);
+        break;
+      }
+    }
+  }
   return {
     loanId,
     requestId: String(raw.requestId),
-    offerId: "0",
-    agentId: "0",
+    offerId,
+    agentId,
     chainId: ctx.config.chainId,
     borrower: String(raw.borrower) as `0x${string}`,
     vault: String(raw.vault) as `0x${string}`,
@@ -672,7 +753,16 @@ export async function expireIfNeeded(
   ctx: ServiceContext,
   record: OnboardingRecord,
 ): Promise<OnboardingRecord> {
-  if (record.status === "REGISTERED" || record.status === "CANCELLED") return record;
+  // EXPIRED must return here too: without it every read of an expired invite
+  // wrote the row again and republished the same onboarding.status frame, which
+  // the console treated as "something changed" and refetched on.
+  if (
+    record.status === "REGISTERED" ||
+    record.status === "CANCELLED" ||
+    record.status === "EXPIRED"
+  ) {
+    return record;
+  }
   if (ctx.now() < record.deadline) return record;
   const updated = await ctx.store.updateOnboarding(record.id, {
     status: "EXPIRED",

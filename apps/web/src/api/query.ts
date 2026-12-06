@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { QueryClient, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, ApiError, isApiError } from "./client.ts";
 
-type CacheEntry = {
-  data: unknown;
-  error: unknown;
-  at: number;
-};
-
-const cache = new Map<string, CacheEntry>();
-const subscribers = new Set<{ key: string; refresh: (force: boolean) => void }>();
+/**
+ * Server-state layer backed by TanStack Query.
+ *
+ * Pages keep the small `useApiQuery` contract, but the cache, dedupe, background
+ * refetch and "keep the previous data while fetching" behaviour come from the
+ * library. That is what stops a poll from replacing rendered content with a
+ * skeleton and shifting the layout.
+ */
 
 const STALE_MS = 2_000;
 
@@ -23,41 +23,102 @@ export type QueryOptions = {
 export type QueryResult<T> = {
   data: T | undefined;
   error: unknown;
+  /** True only when there is no data to render yet. Never during a refetch. */
   loading: boolean;
   refreshing: boolean;
   refetch: () => void;
   updatedAt: number | null;
 };
 
-function getCached<T>(key: string): QueryResult<T> {
-  const entry = cache.get(key);
-  return {
-    data: entry?.data as T | undefined,
-    error: entry?.error ?? null,
-    loading: !entry,
-    refreshing: false,
-    refetch: () => undefined,
-    updatedAt: entry?.at ?? null,
-  };
+/**
+ * Retrying a rate limit is what turns a busy minute into a storm: every query
+ * retries, the bucket stays empty, and the console keeps itself locked out.
+ * Only network failures and 5xx are worth another attempt.
+ */
+function shouldRetry(failureCount: number, error: unknown, max: number): boolean {
+  if (failureCount >= max) return false;
+  if (isApiError(error)) {
+    if (error.status === 0) return true;
+    return error.status >= 500;
+  }
+  return true;
 }
 
-export function invalidate(prefix: string | string[]): void {
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: STALE_MS,
+      gcTime: 5 * 60_000,
+      refetchOnWindowFocus: true,
+      retry: (failureCount, error) => shouldRetry(failureCount, error, 2),
+    },
+  },
+});
+
+const keyOf = (path: string) => ["api", path] as const;
+
+/**
+ * One 429 is enough: every tab pauses network calls until the server's window
+ * resets. Ticking observers keep running, but they fail locally instead of
+ * asking the rate limiter for another rejection.
+ */
+let limitedUntil = 0;
+
+async function fetchApi<T>(path: string, signal: AbortSignal): Promise<T> {
+  const waitMs = limitedUntil - Date.now();
+  if (waitMs > 0) {
+    throw new ApiError({
+      status: 429,
+      code: "rate_limited",
+      message: "The API is rate limiting this console; retrying after the window resets.",
+      details: { retryAfterSeconds: Math.ceil(waitMs / 1000) },
+    });
+  }
+  try {
+    return await api.get<T>(path, signal);
+  } catch (error) {
+    if (isApiError(error, "rate_limited")) {
+      const retry = Number(error.details?.retryAfterSeconds ?? 30);
+      limitedUntil = Date.now() + Math.min(Math.max(retry, 3), 10) * 1000;
+    }
+    throw error;
+  }
+}
+
+export function matchesInvalidate(
+  path: string,
+  prefixes: string[],
+  except: string[] = [],
+): boolean {
+  if (except.some((item) => path.startsWith(item))) return false;
+  return prefixes.some((item) => path.startsWith(item));
+}
+
+export function invalidate(
+  prefix: string | string[],
+  options: { except?: string[]; cancelRefetch?: boolean } = {},
+): void {
   const prefixes = Array.isArray(prefix) ? prefix : [prefix];
-  for (const [key, entry] of cache) {
-    if (prefixes.some((item) => key.startsWith(item))) {
-      entry.at = 0;
-    }
-  }
-  for (const subscriber of subscribers) {
-    if (prefixes.some((item) => subscriber.key.startsWith(item))) {
-      subscriber.refresh(true);
-    }
-  }
+  const except = options.except ?? [];
+  void queryClient.invalidateQueries(
+    {
+      predicate: (query) => {
+        const path = query.queryKey[1];
+        if (typeof path !== "string") return false;
+        // Agent and decision projections share the `/api/agents` prefix, but
+        // the onboarding queue is a separate read. Without this, a decision
+        // event refetches every agent subresource, including that endpoint.
+        return matchesInvalidate(path, prefixes, except);
+      },
+    },
+    // Callers that mirror a live stream must not cancel a poll that is already
+    // in flight; joining it keeps the response and avoids a canceled request.
+    { cancelRefetch: options.cancelRefetch ?? true },
+  );
 }
 
 export function invalidateAll(): void {
-  for (const entry of cache.values()) entry.at = 0;
-  for (const subscriber of subscribers) subscriber.refresh(true);
+  void queryClient.invalidateQueries();
 }
 
 export function useApiQuery<T>(
@@ -65,140 +126,30 @@ export function useApiQuery<T>(
   options: QueryOptions = {},
 ): QueryResult<T> {
   const { interval, enabled = true, staleTime = STALE_MS, retry = 2 } = options;
-  const key = path ?? "";
   const active = enabled && Boolean(path);
-  const [state, setState] = useState<QueryResult<T>>(() =>
-    path ? getCached<T>(key) : { data: undefined, error: null, loading: false, refreshing: false, refetch: () => undefined, updatedAt: null },
-  );
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const mounted = useRef(true);
-  const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(
-    async (force: boolean) => {
-      if (!path || !active) return;
-      const cached = cache.get(key);
-      if (!force && cached && cached.data !== undefined && Date.now() - cached.at < staleTime) {
-        return;
-      }
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      setState((previous) => ({
-        ...previous,
-        loading: previous.data === undefined && !cached?.data,
-        refreshing: previous.data !== undefined || Boolean(cached?.data),
-        error: previous.data === undefined ? previous.error : null,
-      }));
-      let attempt = 0;
-      for (;;) {
-        try {
-          const data = await api.get<T>(path, controller.signal);
-          const entry = { data, error: null, at: Date.now() } satisfies CacheEntry;
-          cache.set(key, entry);
-          if (mounted.current && !controller.signal.aborted) {
-            setState({
-              data,
-              error: null,
-              loading: false,
-              refreshing: false,
-              refetch: stateRef.current.refetch,
-              updatedAt: entry.at,
-            });
-          }
-          return;
-        } catch (error) {
-          if (controller.signal.aborted) {
-              return;
-          }
-          const retryable = !isApiError(error, "not_found") && !isApiError(error, "validation_failed");
-          if (retryable && attempt < retry) {
-            attempt += 1;
-            await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
-            continue;
-          }
-          const previous = cache.get(key);
-          const entry = {
-            data: previous?.data,
-            error,
-            at: previous?.at ?? 0,
-          } satisfies CacheEntry;
-          cache.set(key, entry);
-          if (mounted.current && !controller.signal.aborted) {
-            setState({
-              data: entry.data as T | undefined,
-              error,
-              loading: false,
-              refreshing: false,
-              refetch: stateRef.current.refetch,
-              updatedAt: entry.at || null,
-            });
-          }
-          return;
-        }
-      }
+  const query = useQuery({
+    queryKey: keyOf(path ?? ""),
+    queryFn: ({ signal }) => fetchApi<T>(path as string, signal),
+    enabled: active,
+    refetchInterval: interval ?? false,
+    refetchIntervalInBackground: false,
+    staleTime,
+    placeholderData: keepPreviousData,
+    retry: (failureCount, error) => shouldRetry(failureCount, error, retry),
+  });
+
+  return {
+    data: query.data,
+    error: query.error ?? null,
+    loading: active && query.isPending,
+    refreshing: active && query.isFetching && !query.isPending,
+    refetch: () => {
+      // Join an in-flight poll instead of cancelling and restarting it.
+      void query.refetch({ cancelRefetch: false });
     },
-    [active, key, path, retry, staleTime],
-  );
-
-  const refetch = useCallback(() => {
-    void load(true);
-  }, [load]);
-
-  useEffect(() => {
-    mounted.current = true;
-    if (!active) {
-      setState((previous) =>
-        previous.loading
-          ? { ...previous, loading: false, refreshing: false }
-          : previous,
-      );
-      return () => {
-        mounted.current = false;
-      };
-    }
-    const subscriber = { key, refresh: (force: boolean) => void load(force) };
-    subscribers.add(subscriber);
-    const cached = cache.get(key);
-    if (!cached || cached.data === undefined || Date.now() - cached.at >= staleTime) {
-      void load(false);
-    } else {
-      setState({
-        data: cached.data as T,
-        error: cached.error,
-        loading: false,
-        refreshing: false,
-        refetch,
-        updatedAt: cached.at,
-      });
-    }
-    return () => {
-      mounted.current = false;
-      subscribers.delete(subscriber);
-      abortRef.current?.abort();
-    };
-  }, [active, key, load, refetch, staleTime]);
-
-  useEffect(() => {
-    if (!active || !interval) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load(true);
-    }, interval);
-    return () => window.clearInterval(timer);
-  }, [active, interval, load]);
-
-  useEffect(() => {
-    if (!active) return;
-    const onFocus = () => {
-      const cached = cache.get(key);
-      if (!cached || Date.now() - cached.at >= staleTime) void load(false);
-    };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [active, key, load, staleTime]);
-
-  return { ...state, refetch };
+    updatedAt: query.dataUpdatedAt || null,
+  };
 }
 
 export function toApiError(error: unknown): ApiError | null {

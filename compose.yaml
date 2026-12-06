@@ -1,0 +1,89 @@
+name: instifi
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-instifi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-instifi}
+      POSTGRES_DB: ${POSTGRES_DB:-instifi}
+    volumes:
+      - instifi-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-instifi} -d ${POSTGRES_DB:-instifi}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  migrate:
+    image: ${INSTIFI_API_IMAGE:-instifi-api:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    command: ["pnpm", "db:migrate"]
+    restart: "no"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-instifi}:${POSTGRES_PASSWORD:-instifi}@postgres:5432/${POSTGRES_DB:-instifi}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: ${INSTIFI_API_IMAGE:-instifi-api:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-instifi}:${POSTGRES_PASSWORD:-instifi}@postgres:5432/${POSTGRES_DB:-instifi}
+      API_HOST: 0.0.0.0
+      API_PORT: "4100"
+      DEPLOYMENT_MANIFEST: ${DEPLOYMENT_MANIFEST:-deployments/hedera-testnet.json}
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8080}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:8080}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-10000}
+      # nginx overwrites X-Forwarded-For, so exactly one trusted hop is right.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      SIGNER_PROVIDER: ${SIGNER_PROVIDER:-env}
+      ALLOW_RAW_KEYS: ${ALLOW_RAW_KEYS:-1}
+      HEDERA_RPC_URL: ${HEDERA_RPC_URL:-}
+      HEDERA_MIRROR_URL: ${HEDERA_MIRROR_URL:-}
+      HEDERA_DEPLOYER_ACCOUNT_ID: ${HEDERA_DEPLOYER_ACCOUNT_ID:-}
+      HEDERA_DEPLOYER_PRIVATE_KEY: ${HEDERA_DEPLOYER_PRIVATE_KEY:-}
+      HTS_OPERATOR_ACCOUNT_ID: ${HTS_OPERATOR_ACCOUNT_ID:-}
+      HTS_OPERATOR_PRIVATE_KEY: ${HTS_OPERATOR_PRIVATE_KEY:-}
+      FAUCET_PRIVATE_KEY: ${FAUCET_PRIVATE_KEY:-}
+      HCS_OPERATOR_ACCOUNT_ID: ${HCS_OPERATOR_ACCOUNT_ID:-}
+      HCS_OPERATOR_PRIVATE_KEY: ${HCS_OPERATOR_PRIVATE_KEY:-}
+      HCS_RELAY_SIGNER_ADDRESS: ${HCS_RELAY_SIGNER_ADDRESS:-}
+      HCS_RELAY_SIGNER_PRIVATE_KEY: ${HCS_RELAY_SIGNER_PRIVATE_KEY:-}
+      KEEPER_PRIVATE_KEY: ${KEEPER_PRIVATE_KEY:-}
+      CHAINLINK_ETH_USD_FEED: ${CHAINLINK_ETH_USD_FEED:-}
+      CHAINLINK_FEED_SOURCE_URL: ${CHAINLINK_FEED_SOURCE_URL:-}
+      ORACLE_MAX_AGE_SECONDS: ${ORACLE_MAX_AGE_SECONDS:-86400}
+    ports:
+      - "${API_PUBLISH_PORT:-4100}:4100"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: ${INSTIFI_WEB_IMAGE:-instifi-web:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  instifi-pgdata:

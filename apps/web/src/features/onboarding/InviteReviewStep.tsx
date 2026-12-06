@@ -116,6 +116,10 @@ export function InviteReviewStep({
               : []),
           ]}
         />
+        <p className="hint">
+          The profile hash is the default until the runtime joins; it may send its
+          own name and description. The policy hash is what the operator commits to.
+        </p>
       </div>
 
       <div>

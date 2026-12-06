@@ -6,7 +6,6 @@ export function inviteMessage(input: {
   operator: Address;
   runtime: Address;
   vault: Address;
-  metadataHash: Hex;
   policyHash: Hex;
   deadline: number;
 }): string {
@@ -17,7 +16,6 @@ export function inviteMessage(input: {
     `operator: ${input.operator}`,
     `runtime: ${input.runtime}`,
     `vault: ${input.vault}`,
-    `metadataHash: ${input.metadataHash}`,
     `policyHash: ${input.policyHash}`,
     `deadline: ${input.deadline}`,
   ].join("\n");

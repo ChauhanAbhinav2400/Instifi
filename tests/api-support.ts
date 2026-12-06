@@ -52,6 +52,7 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
     rpcUrl: null,
     manifestPath: "test",
     manifestError: null,
+    deploymentBlock: null,
     contracts,
     loanAsset: { symbol: "iUSDC", decimals: 6, kind: "local-mock", tokenId: null, address: ADDR(7) },
     collateralAsset: { symbol: "tWETH", decimals: 18, address: ADDR(4) },
@@ -98,6 +99,7 @@ export class FakeChain implements ChainReads {
   offers = new Map<string, Record<string, unknown>>();
   loans = new Map<string, Record<string, unknown>>();
   schedules = new Map<string, Array<Record<string, unknown>>>();
+  metadataTx = new Map<string, OnchainMetadata>();
   poolLiquidityValue = "100000000000";
   poolHaircut = 1_000;
 
@@ -113,6 +115,14 @@ export class FakeChain implements ChainReads {
   }
   async nativeBalance(account: `0x${string}`): Promise<string | null> {
     return "1000000000000000000";
+  }
+  async counts(): Promise<{ agents: number; requests: number; offers: number; loans: number } | null> {
+    return {
+      agents: this.agents.size,
+      requests: this.requests.size,
+      offers: this.offers.size,
+      loans: this.loans.size,
+    };
   }
   async getRequest(requestId: string): Promise<Record<string, unknown> | null> {
     return this.requests.get(requestId) ?? null;
@@ -183,6 +193,9 @@ export class FakeChain implements ChainReads {
   async metadataHashes(agentId: string): Promise<OnchainMetadata | null> {
     return this.metadata.get(agentId) ?? null;
   }
+  async metadataHashesFromTx(txHash: string, agentId: string): Promise<OnchainMetadata | null> {
+    return this.metadataTx.get(`${txHash.toLowerCase()}:${agentId}`) ?? null;
+  }
   async vaultAccounting(vault: string): Promise<{
     available: string;
     reserved: string;
@@ -245,6 +258,10 @@ export class FakeChain implements ChainReads {
   }
   async allowance(): Promise<string | null> {
     return "0";
+  }
+
+  registerMetadataTx(txHash: string, agentId: string, hashes: OnchainMetadata): void {
+    this.metadataTx.set(`${txHash.toLowerCase()}:${agentId}`, hashes);
   }
 
   registerAgent(input: {

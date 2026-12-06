@@ -13,6 +13,7 @@ import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { AgentPanel } from "./AgentPanel.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 export default function LenderPage() {
   const config = useAppConfig();
@@ -20,13 +21,13 @@ export default function LenderPage() {
 
   const agents = useApiQuery<{ agents: AgentSummary[] }>(
     wallet.account ? `/api/agents?operator=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
-  const balances = useBalances(wallet.account);
-  const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: 15_000 });
-  const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: 15_000 });
+  const balances = useBalances(wallet.account, { poll: false });
+  const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: POLL.slow });
+  const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: POLL.slow });
 
-  const agentList = agents.data?.agents ?? [];
+  const agentList = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
 
   const primary = (() => {
     if (!wallet.account) {

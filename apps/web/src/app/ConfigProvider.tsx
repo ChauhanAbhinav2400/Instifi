@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useApiQuery } from "../api/query.ts";
+import { isApiError } from "../api/client.ts";
 import type { AppConfig } from "../api/types.ts";
 import { Button } from "../ui/Button.tsx";
 
@@ -57,15 +58,20 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  if (query.error || !query.data) {
+  // A background refresh failure must not tear down an already-loaded shell:
+  // unmounting would abort every in-flight query and force a full refetch when
+  // the operator retries. Only a boot with no config is fatal.
+  if (!query.data) {
+    const limited = isApiError(query.error, "rate_limited");
     return (
       <div className="boot-screen">
-        <div className="boot-card" role="alert">
+        <div className="boot-card" role={limited ? "status" : "alert"}>
           <p className="brand-mark">InstiFi</p>
-          <h1>The platform API is unreachable.</h1>
+          <h1>{limited ? "Rate limited for a moment." : "The platform API is unreachable."}</h1>
           <p className="muted">
-            The platform API is unreachable, so the InstiFi deployment could not be loaded. Check
-            your connection and retry.
+            {limited
+              ? "The console is pausing requests briefly and retries automatically. No funds or transactions are affected."
+              : "The platform API is unreachable, so the InstiFi deployment could not be loaded. Check your connection and retry."}
           </p>
           <p className="inline-error">
             {query.error instanceof Error ? query.error.message : "No config response was returned."}

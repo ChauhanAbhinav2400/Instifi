@@ -21,10 +21,12 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel, DefinitionList } from "../../ui/Panel.tsx";
 import { StatusBadge } from "../../ui/Badge.tsx";
+import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { ProgressMeter } from "../../ui/ProgressMeter.tsx";
 import { TxProgress } from "../../ui/TxProgress.tsx";
 import { Dialog } from "../../ui/Dialog.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 export default function LoansPage() {
   const config = useAppConfig();
@@ -36,10 +38,10 @@ export default function LoansPage() {
 
   const loans = useApiQuery<{ loans: Loan[] }>(
     wallet.account ? `/api/loans?borrower=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
-  const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: 15_000 });
-  const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: 15_000 });
+  const oracle = useApiQuery<OracleSnapshot>("/api/oracle", { interval: POLL.slow });
+  const backstop = useApiQuery<LiquidationSummary>("/api/liquidation/summary", { interval: POLL.slow });
 
   const payTx = useTx({ config });
   const defaultTx = useTx({ config });
@@ -52,6 +54,9 @@ export default function LoansPage() {
 
   const loanList = loans.data?.loans ?? [];
   const selectedLoan = selectedLoanId ? loanList.find((loan) => loan.loanId === selectedLoanId) ?? null : null;
+  // The list is the borrower's whole history, not only what is still payable.
+  const openLoans = loanList.filter((loan) => loan.status === "ACTIVE" || loan.status === "DEFAULTED");
+  const closedLoans = loanList.filter((loan) => loan.status === "REPAID" || loan.status === "LIQUIDATED");
 
   const pay = async (loan: Loan) => {
     if (!wallet.account) {
@@ -94,7 +99,7 @@ export default function LoansPage() {
       const finalPayment = loan.paidCount + 1 >= loan.installmentCount;
       const outcome = await payTx.run({
         steps,
-        refresh: ["/api/loans", "/api/loan", "/api/agents", "/api/liquidation", "/api/balances"],
+        refresh: ["/api/loans", "/api/agents", "/api/liquidation", "/api/balances"],
         successMessage: finalPayment ? "Installment paid. Collateral released." : "Installment paid.",
         onConfirmed: () => {
           invalidate(["/api/loans", "/api/agents", "/api/liquidation"]);
@@ -120,7 +125,7 @@ export default function LoansPage() {
           args: [BigInt(loan.loanId)],
         },
       ],
-      refresh: ["/api/loans", "/api/loan", "/api/liquidation"],
+      refresh: ["/api/loans", "/api/liquidation"],
       successMessage: "Loan marked default.",
       onConfirmed: () => loans.refetch(),
     });
@@ -140,7 +145,7 @@ export default function LoansPage() {
           args: [BigInt(loan.loanId)],
         },
       ],
-      refresh: ["/api/loans", "/api/loan", "/api/agents", "/api/liquidation"],
+      refresh: ["/api/loans", "/api/agents", "/api/liquidation"],
       successMessage: "Loan liquidated. Recovery and bad debt are recorded.",
       onConfirmed: () => loans.refetch(),
     });
@@ -165,7 +170,14 @@ export default function LoansPage() {
 
       {actionError ? <Alert tone="danger" title="Action not started">{actionError}</Alert> : null}
 
-      <Panel title="Borrower loans" description={wallet.account ? `Borrower ${shortAddress(wallet.account, 6)}` : "No wallet connected."}>
+      <Panel
+        title="Borrower loans"
+        description={
+          wallet.account
+            ? `All loans for ${shortAddress(wallet.account, 6)} — open and closed, newest first.`
+            : "No wallet connected."
+        }
+      >
         <DataState
           state={
             !wallet.account
@@ -194,25 +206,55 @@ export default function LoansPage() {
             ) : null
           }
         >
-          <div className="loan-grid">
-            {loanList.map((loan) => (
-              <LoanCard
-                key={loan.loanId}
-                loan={loan}
-                oracle={oracle.data ?? null}
-                poolConfigured={poolConfigured}
-                oracleStale={oracleStale}
-                busy={payTx.busy || defaultTx.busy || liquidateTx.busy}
-                onPay={() => {
-                  setPayTarget(loan);
-                  void pay(loan);
-                }}
-                onMarkDefault={() => void markDefault(loan)}
-                onLiquidate={() => void liquidate(loan)}
-                connected={Boolean(wallet.account)}
-              />
-            ))}
-          </div>
+          {openLoans.length > 0 ? (
+            <>
+              <p className="muted">Open · {openLoans.length}</p>
+              <div className="loan-grid">
+                {openLoans.map((loan) => (
+                  <LoanCard
+                    key={loan.loanId}
+                    loan={loan}
+                    oracle={oracle.data ?? null}
+                    poolConfigured={poolConfigured}
+                    oracleStale={oracleStale}
+                    busy={payTx.busy || defaultTx.busy || liquidateTx.busy}
+                    onPay={() => {
+                      setPayTarget(loan);
+                      void pay(loan);
+                    }}
+                    onMarkDefault={() => void markDefault(loan)}
+                    onLiquidate={() => void liquidate(loan)}
+                    connected={Boolean(wallet.account)}
+                  />
+                ))}
+              </div>
+            </>
+          ) : null}
+
+          {closedLoans.length > 0 ? (
+            <>
+              <p className="muted">History · {closedLoans.length}</p>
+              <div className="loan-grid">
+                {closedLoans.map((loan) => (
+                  <LoanCard
+                    key={loan.loanId}
+                    loan={loan}
+                    oracle={oracle.data ?? null}
+                    poolConfigured={poolConfigured}
+                    oracleStale={oracleStale}
+                    busy={payTx.busy || defaultTx.busy || liquidateTx.busy}
+                    onPay={() => {
+                      setPayTarget(loan);
+                      void pay(loan);
+                    }}
+                    onMarkDefault={() => void markDefault(loan)}
+                    onLiquidate={() => void liquidate(loan)}
+                    connected={Boolean(wallet.account)}
+                  />
+                ))}
+              </div>
+            </>
+          ) : null}
         </DataState>
       </Panel>
 
@@ -387,7 +429,9 @@ function LoanCard({
   }, [loan.collateral, loan.outstandingObligation, oracle]);
 
   return (
-    <article className="loan-card" aria-labelledby={`loan-${loan.loanId}-title`}>
+    <SpotlightCard
+      as="article"
+      className="loan-card" aria-labelledby={`loan-${loan.loanId}-title`}>
       <div className="loan-head">
         <div>
           <h2 className="loan-principal" id={`loan-${loan.loanId}-title`}>
@@ -516,7 +560,7 @@ function LoanCard({
       {loan.status === "LIQUIDATED" ? (
         <p className="status-note">Liquidated. Recovery and bad debt are recorded; no further payment is accepted.</p>
       ) : null}
-    </article>
+    </SpotlightCard>
   );
 }
 

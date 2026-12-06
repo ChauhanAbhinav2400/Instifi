@@ -53,9 +53,13 @@ export interface ApiStore {
   findDecisionByHash(hash: string): Promise<DecisionRecord | null>;
   getDecision(decisionId: string): Promise<DecisionRecord | null>;
   listDecisions(): Promise<DecisionRecord[]>;
+  latestDecisionFor(agentId: string): Promise<DecisionRecord | null>;
+  countDecisionsSince(input: { agentId: string; since: number; action?: string }): Promise<number>;
+  recordAgentSeen(input: { chainId: number; agentId: string; at: number }): Promise<void>;
 
   insertFaucetClaim(claim: FaucetClaim): Promise<void>;
   getFaucetClaim(address: string): Promise<FaucetClaim | null>;
+  listFaucetClaims(): Promise<FaucetClaim[]>;
 
   putAudit(namespace: string, kind: string, id: string, payload: Record<string, unknown>): Promise<void>;
   listAudit(namespace: string, kind: string): Promise<AuditEntry[]>;
@@ -188,8 +192,37 @@ export class MemoryStore implements ApiStore {
     return [...this.decisions.values()].map((record) => ({ ...record }));
   }
 
+  async latestDecisionFor(agentId: string): Promise<DecisionRecord | null> {
+    let latest: DecisionRecord | null = null;
+    for (const record of this.decisions.values()) {
+      if (record.agentId !== agentId) continue;
+      if (!latest || record.receivedAt > latest.receivedAt) latest = record;
+    }
+    return latest ? { ...latest } : null;
+  }
+
+  async recordAgentSeen(input: { chainId: number; agentId: string; at: number }): Promise<void> {
+    const record = this.agents.get(key(input.chainId, input.agentId));
+    if (record) record.lastSeenAt = input.at;
+  }
+
+  async countDecisionsSince(input: { agentId: string; since: number; action?: string }): Promise<number> {
+    let count = 0;
+    for (const record of this.decisions.values()) {
+      if (record.agentId !== input.agentId) continue;
+      if (record.receivedAt < input.since) continue;
+      if (input.action && record.action !== input.action) continue;
+      count += 1;
+    }
+    return count;
+  }
+
   async insertFaucetClaim(claim: FaucetClaim): Promise<void> {
     this.faucet.set(claim.address.toLowerCase(), { ...claim });
+  }
+
+  async listFaucetClaims(): Promise<FaucetClaim[]> {
+    return [...this.faucet.values()].map((claim) => ({ ...claim }));
   }
 
   async getFaucetClaim(address: string): Promise<FaucetClaim | null> {
@@ -339,6 +372,7 @@ function agentRecord(row: Record<string, unknown>): AgentRecord {
     metadataHash: ntext(row.metadata_hash) as Hex | null,
     policyHash: ntext(row.policy_hash) as Hex | null,
     registeredAt: ninteger(row.registered_at) ?? epoch(row.created_at),
+    lastSeenAt: row.last_seen_at ? epoch(row.last_seen_at) : null,
     onboardingId: ntext(row.onboarding_id),
     consentDeadline: ninteger(row.consent_deadline) ?? ninteger(row.deadline),
     registrationTxHash: ntext(row.registered_tx_hash) as Hex | null,
@@ -541,6 +575,10 @@ export class PostgresStore implements ApiStore {
       statement_timeout: 15_000,
       idle_in_transaction_session_timeout: 10_000,
     });
+    // An idle client dropped by the server (restart, DROP DATABASE) emits an
+    // error on the pool. Without a listener that is an uncaught exception; the
+    // pool already evicts the broken client, so the next query reconnects.
+    this.pool.on("error", () => undefined);
   }
 
   private async rows(
@@ -789,7 +827,7 @@ export class PostgresStore implements ApiStore {
 
   private async hydrateAgent(record: AgentRecord): Promise<AgentRecord> {
     const onboarding = await this.rows(
-      `SELECT id, deadline, profile, registered_at
+      `SELECT id, deadline, profile, metadata_uri, registered_at
          FROM onboarding_records
         WHERE chain_id = $1 AND agent_id = $2
         ORDER BY updated_at DESC LIMIT 1`,
@@ -822,6 +860,9 @@ export class PostgresStore implements ApiStore {
       description:
         record.description ??
         (typeof profile.description === "string" ? profile.description : null),
+      metadataURI:
+        record.metadataURI ||
+        (onboarding[0] ? text(onboarding[0].metadata_uri) : record.metadataURI),
       onboardingId: record.onboardingId ?? (onboarding[0] ? text(onboarding[0].id) : null),
       consentDeadline:
         record.consentDeadline ?? (onboarding[0] ? integer(onboarding[0].deadline) : null),
@@ -1201,6 +1242,33 @@ export class PostgresStore implements ApiStore {
     return rows.map(decisionRecord);
   }
 
+  async latestDecisionFor(agentId: string): Promise<DecisionRecord | null> {
+    const rows = await this.rows(
+      `SELECT * FROM decisions WHERE agent_id = $1
+        ORDER BY received_at DESC, id DESC LIMIT 1`,
+      [agentId],
+    );
+    return rows[0] ? decisionRecord(rows[0]) : null;
+  }
+
+  async recordAgentSeen(input: { chainId: number; agentId: string; at: number }): Promise<void> {
+    await this.run(
+      `UPDATE agents SET last_seen_at = to_timestamp($3)
+        WHERE chain_id = $1 AND agent_id = $2`,
+      [input.chainId, input.agentId, input.at],
+    );
+  }
+
+  async countDecisionsSince(input: { agentId: string; since: number; action?: string }): Promise<number> {
+    const rows = await this.rows(
+      `SELECT COUNT(*)::int AS count FROM decisions
+        WHERE agent_id = $1 AND received_at >= to_timestamp($2)
+          ${input.action ? "AND payload->>'action' = $3" : ""}`,
+      input.action ? [input.agentId, input.since, input.action] : [input.agentId, input.since],
+    );
+    return Number(rows[0]?.count ?? 0);
+  }
+
   // ------------------------------------------------------------------ faucet
 
   async insertFaucetClaim(claim: FaucetClaim): Promise<void> {
@@ -1226,6 +1294,11 @@ export class PostgresStore implements ApiStore {
         claim.cooldownEndsAt,
       ],
     );
+  }
+
+  async listFaucetClaims(): Promise<FaucetClaim[]> {
+    const rows = await this.rows(`SELECT * FROM faucet_claims ORDER BY window_start DESC LIMIT 500`);
+    return rows.map(faucetClaimRecord);
   }
 
   async getFaucetClaim(address: string): Promise<FaucetClaim | null> {
@@ -1314,8 +1387,12 @@ export class DisabledStore implements ApiStore {
   async findDecisionByHash(): Promise<DecisionRecord | null> { this.fail(); }
   async getDecision(): Promise<DecisionRecord | null> { this.fail(); }
   async listDecisions(): Promise<DecisionRecord[]> { this.fail(); }
+  async latestDecisionFor(): Promise<DecisionRecord | null> { this.fail(); }
+  async countDecisionsSince(): Promise<number> { this.fail(); }
+  async recordAgentSeen(): Promise<void> { this.fail(); }
   async insertFaucetClaim(): Promise<void> { this.fail(); }
   async getFaucetClaim(): Promise<FaucetClaim | null> { this.fail(); }
+  async listFaucetClaims(): Promise<FaucetClaim[]> { this.fail(); }
   async putAudit(): Promise<void> { this.fail(); }
   async listAudit(): Promise<AuditEntry[]> { this.fail(); }
 }

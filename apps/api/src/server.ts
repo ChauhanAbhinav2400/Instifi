@@ -1,5 +1,11 @@
 import { randomBytes } from "node:crypto";
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from "fastify";
+import rateLimit from "@fastify/rate-limit";
 import { ZodError } from "zod";
 import { AppError, type ErrorCode } from "./errors.ts";
 import { createStore, type ApiStore } from "./store.ts";
@@ -8,6 +14,8 @@ import { createChain, type ChainReads } from "./chain.ts";
 import { createFaucet, type Faucet } from "./faucet.ts";
 import { openStore, type Store } from "./db/index.ts";
 import { startHcsWorkers, type HcsWorkers } from "./hcs/worker.ts";
+import { startChainSync, type ChainSync } from "./sync.ts";
+import { startEventIndexer, type EventIndexer } from "./indexer/worker.ts";
 import { IdempotencyStore } from "./idempotency.ts";
 import { SseHub } from "./events.ts";
 import type { ServiceContext } from "./service.ts";
@@ -39,6 +47,10 @@ export interface BuildOptions {
   dataStore?: Store | null;
   /** Start the HCS relay and mirror loops. Defaults to on outside tests. */
   hcsWorkers?: boolean;
+  /** Hydrate projection tables from chain. Defaults to on outside tests. */
+  chainSync?: boolean;
+  /** Project contract logs. Defaults to on outside tests when a deployment block exists. */
+  eventIndexer?: boolean;
 }
 
 export interface BuiltApi {
@@ -46,6 +58,23 @@ export interface BuiltApi {
   ctx: ServiceContext;
   listen(): Promise<string>;
   close(): Promise<void>;
+}
+
+/**
+ * X-Forwarded-For is client controlled unless a proxy really is in front of the
+ * API. Trusting it unconditionally let any caller rotate the header and dodge
+ * the per-IP rate limit, so trust is opt-in: `TRUST_PROXY` names the hops or
+ * addresses that may set it.
+ */
+function trustProxySetting(env: NodeJS.ProcessEnv): FastifyServerOptions["trustProxy"] {
+  const raw = (env.TRUST_PROXY ?? "").trim();
+  if (!raw || raw.toLowerCase() === "false") return false;
+  const hops = Number(raw);
+  // Fastify forwards a hop count to proxy-addr at runtime, but its type omits
+  // the numeric form.
+  if (Number.isInteger(hops) && hops > 0) return hops as unknown as FastifyServerOptions["trustProxy"];
+  const hopsOrAddresses = raw.split(",").map((value) => value.trim()).filter(Boolean);
+  return hopsOrAddresses.length > 0 ? hopsOrAddresses : false;
 }
 
 const JSON_TYPES = new Set([
@@ -71,7 +100,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     (ownsDataStore ? openStore({ databaseUrl: env.DATABASE_URL, env }) : null);
   const hcsWorkers =
     dataStore && config.topics && (options.hcsWorkers ?? !isTest)
-      ? startHcsWorkers({ store: dataStore, config, env })
+      ? startHcsWorkers({ store: dataStore, config, env, apiStore: store, chain })
       : null;
   const events = new SseHub(config.chainId, now);
   const idempotency = new IdempotencyStore(now);
@@ -83,6 +112,8 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     faucet,
     dataStore,
     hcs: hcsWorkers,
+    chainSync: null,
+    eventIndexer: null,
     events,
     idempotency,
     now,
@@ -92,7 +123,7 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
   const app = Fastify({
     logger: false,
     bodyLimit: MAX_BODY,
-    trustProxy: true,
+    trustProxy: trustProxySetting(env),
     genReqId: () => `req_${randomBytes(6).toString("hex")}`,
   });
 
@@ -150,28 +181,13 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     }
   });
 
-  /* 6. rate-limit: a simple in-memory token bucket per IP and route group. */
-  const buckets = new Map<string, { count: number; resetAt: number }>();
-  app.addHook("preHandler", async (request) => {
-    const group = rateGroup(request);
-    if (!group) return;
-    const ip = request.ip || "unknown";
-    const windowKey = `${group.key}:${ip}:${Math.floor(Date.now() / 60_000)}`;
-    if (buckets.size > 5_000) {
-      const minute = Math.floor(Date.now() / 60_000);
-      for (const key of buckets.keys()) {
-        if (!key.endsWith(`:${minute}`) && !key.endsWith(`:${minute + 1}`)) buckets.delete(key);
-      }
-    }
-    const bucket = buckets.get(windowKey) ?? { count: 0, resetAt: 0 };
-    bucket.count += 1;
-    bucket.resetAt = (Math.floor(Date.now() / 60_000) + 1) * 60;
-    buckets.set(windowKey, bucket);
-    if (bucket.count > group.limit) {
-      throw new AppError("rate_limited", "Rate limit exceeded for this route group.", {
-        retryAfterSeconds: Math.max(1, bucket.resetAt - Math.floor(Date.now() / 1000)),
-      });
-    }
+  /* 6. rate-limit: the same plugin and budget the reference deployment uses.
+     The global window is generous because the console polls several read paths;
+     sensitive routes narrow it per route. */
+  const rateMax = Number(env.RATE_LIMIT_MAX ?? 10_000);
+  await app.register(rateLimit, {
+    max: Number.isFinite(rateMax) && rateMax > 0 ? rateMax : 10_000,
+    timeWindow: "1 minute",
   });
 
   /* 11. error-handler */
@@ -197,6 +213,12 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     if (status === 415) {
       const unsupported = new AppError("unsupported_media_type", "Only application/json is accepted.");
       return reply.code(unsupported.status).send(unsupported.toBody(requestId));
+    }
+    // @fastify/rate-limit raises an error with statusCode 429; without this the
+    // custom handler would report a plugin limit as internal_error.
+    if (status === 429) {
+      const limited = new AppError("rate_limited", "Rate limit exceeded for this route group.");
+      return reply.code(limited.status).send(limited.toBody(requestId));
     }
     if (status === 400 && /JSON/i.test((error as Error).message ?? "")) {
       const bad = new AppError("invalid_request", "Request body is not valid JSON.");
@@ -225,6 +247,19 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
   await registerLoanRoutes(app, ctx);
   await registerMcpRoutes(app, ctx);
 
+  const chainSync: ChainSync | null =
+    chain.available && (options.chainSync ?? !isTest) ? startChainSync(ctx) : null;
+  ctx.chainSync = chainSync;
+
+  const eventIndexer: EventIndexer | null =
+    dataStore &&
+    chain.available &&
+    config.deploymentBlock &&
+    (options.eventIndexer ?? !isTest)
+      ? startEventIndexer(ctx)
+      : null;
+  ctx.eventIndexer = eventIndexer;
+
   const startedAt = Date.now();
 
   return {
@@ -237,6 +272,8 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
       return `http://${host}:${port}`;
     },
     async close(): Promise<void> {
+      eventIndexer?.stop();
+      chainSync?.stop();
       await hcsWorkers?.stop();
       await app.close();
       await store.close();
@@ -244,37 +281,6 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
       void startedAt;
     },
   };
-}
-
-interface RateGroup {
-  /** Stable bucket name. Distinct groups must never share a counter. */
-  key: string;
-  limit: number;
-}
-
-function rateGroup(request: FastifyRequest): RateGroup | null {
-  const raw = request.url.split("?")[0] ?? "";
-  const url = raw.replace(/^\/api\/v1(?=\/|$)/, "/api");
-  if (url.startsWith("/api/agents/onboard")) {
-    if (/invite\/prepare$/.test(url)) return { key: "onboard-prepare", limit: 60 };
-    if (/invite$/.test(url) && request.method === "POST") return { key: "onboard-invite", limit: 60 };
-    if (/\/(join|consent|confirm|cancel)$/.test(url)) return { key: "onboard-step", limit: 30 };
-    return { key: "onboard-read", limit: 120 };
-  }
-  if (url.startsWith("/api/market") || url.startsWith("/api/loans")) {
-    return request.method === "POST"
-      ? { key: "market-write", limit: 60 }
-      : { key: "market-read", limit: 240 };
-  }
-  if (url === "/api/faucet") return { key: "faucet", limit: 5 };
-  if (url === "/api/decisions") {
-    return request.method === "POST"
-      ? { key: "decisions-write", limit: 60 }
-      : { key: "decisions-read", limit: 120 };
-  }
-  if (url === "/api/stream") return { key: "stream", limit: 5 };
-  if (raw === "/mcp") return { key: "mcp", limit: 120 };
-  return { key: "read", limit: 300 };
 }
 
 export function errorCodeOf(error: unknown): ErrorCode {

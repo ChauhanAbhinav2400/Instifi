@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { privateKeyToAccount } from "viem/accounts";
 import { MemoryStore } from "../apps/api/src/store.ts";
 import { buildApi } from "../apps/api/src/server.ts";
+import { expireIfNeeded } from "../apps/api/src/service.ts";
 import { hashCanonicalJson } from "../apps/api/src/hashing.ts";
 import { inviteMessage, joinMessage } from "../apps/api/src/signatures.ts";
 import { ADDR, CLOCK, OPERATOR_KEY, RUNTIME_KEY, FakeChain, testConfig } from "./api-support.ts";
@@ -181,6 +182,15 @@ test("onboarding happy path: prepare -> invite -> join -> consent -> registered"
     now: clock.t,
   });
 
+  const registrationTx = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/registration-tx`,
+    headers: jsonHeaders({ "idempotency-key": "registration-tx-0001" }),
+    payload: { txHash, agentId: "7", vault: VAULT },
+  });
+  assert.equal(registrationTx.statusCode, 200);
+  assert.equal(registrationTx.json().txHash, txHash);
+
   const confirm = await api.app.inject({
     method: "POST",
     url: `/api/agents/onboard/${record.id}/confirm`,
@@ -351,5 +361,118 @@ test("onboarding negative cases are typed", async () => {
   assert.equal(lateJoin.statusCode, 410);
   assert.equal(lateJoin.json().error.code, "onboarding_expired");
 
+  await api.close();
+});
+
+test("an already expired invite is not rewritten and republished on every read", async () => {
+  let published = 0;
+  const record = {
+    id: "invite-expired",
+    status: "INVITED",
+    deadline: 100,
+    updatedAt: 100,
+  };
+  const ctx = {
+    now: () => 200,
+    events: {
+      publish: () => {
+        published += 1;
+      },
+    },
+    store: {
+      updateOnboarding: async (_id: string, patch: Record<string, unknown>) => ({ ...record, ...patch }),
+    },
+  } as never;
+
+  const first = await expireIfNeeded(ctx, record as never);
+  assert.equal(first.status, "EXPIRED");
+  assert.equal(published, 1);
+
+  // The second read found EXPIRED already; republishing made the console
+  // invalidate the list that produced the read.
+  const second = await expireIfNeeded(ctx, first);
+  assert.equal(second.status, "EXPIRED");
+  assert.equal(published, 1);
+});
+
+test("the operator may leave the profile to the runtime", async () => {
+  const { api, clock } = await makeApi();
+  const deadline = clock.t + 900;
+  const body = prepareBody(deadline);
+  delete (body as Record<string, unknown>).profile;
+
+  const prepare = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite/prepare",
+    headers: jsonHeaders(),
+    payload: body,
+  });
+  assert.equal(prepare.statusCode, 200);
+  const prepared = prepare.json();
+  assert.match(prepared.profile.name, /^Agent 0x/);
+
+  const signature = await operator.signMessage({ message: prepared.message });
+  const invite = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite",
+    headers: jsonHeaders({ "idempotency-key": "invite-default-profile" }),
+    payload: { ...body, signature },
+  });
+  assert.equal(invite.statusCode, 201);
+  const record = invite.json();
+
+  const chosen = { name: "Runtime Chosen", description: "Picked by the runtime.", services: [] };
+  const joined = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/join`,
+    headers: jsonHeaders({ "idempotency-key": "join-default-profile" }),
+    payload: { runtime: runtime.address, profile: chosen },
+  });
+  assert.equal(joined.statusCode, 200);
+  assert.equal(joined.json().metadataHash, hashCanonicalJson(chosen));
+
+  const polled = await api.app.inject({ method: "GET", url: `/api/agents/onboard/${record.id}` });
+  assert.equal(polled.json().profile.name, "Runtime Chosen");
+  await api.close();
+});
+
+test("an operator supplied profile is not replaced at join", async () => {
+  const { api, clock } = await makeApi();
+  const deadline = clock.t + 900;
+  const body = prepareBody(deadline);
+
+  const prepare = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite/prepare",
+    headers: jsonHeaders(),
+    payload: body,
+  });
+  assert.equal(prepare.statusCode, 200);
+  const prepared = prepare.json();
+
+  const signature = await operator.signMessage({ message: prepared.message });
+  const invite = await api.app.inject({
+    method: "POST",
+    url: "/api/agents/onboard/invite",
+    headers: jsonHeaders({ "idempotency-key": "invite-operator-profile" }),
+    payload: { ...body, signature },
+  });
+  assert.equal(invite.statusCode, 201);
+  const record = invite.json();
+
+  const joined = await api.app.inject({
+    method: "POST",
+    url: `/api/agents/onboard/${record.id}/join`,
+    headers: jsonHeaders({ "idempotency-key": "join-operator-profile" }),
+    payload: {
+      runtime: runtime.address,
+      profile: { name: "Runtime Renamed", description: "Should not win.", services: [] },
+    },
+  });
+  assert.equal(joined.statusCode, 200);
+  assert.equal(joined.json().metadataHash, hashCanonicalJson(profile));
+
+  const polled = await api.app.inject({ method: "GET", url: `/api/agents/onboard/${record.id}` });
+  assert.equal(polled.json().profile.name, profile.name);
   await api.close();
 });

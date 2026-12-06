@@ -145,24 +145,40 @@ export async function onboardOnce(options: OnboardOptions): Promise<OnboardResul
   });
 }
 
+const newIdempotencyKey = (): string => {
+  const cryptoApi = globalThis.crypto as Crypto | undefined;
+  if (cryptoApi && typeof cryptoApi.randomUUID === "function") return cryptoApi.randomUUID();
+  return `agent-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+};
+
 export async function postJoin(input: {
   apiUrl: string; style: RouteStyle; invite: InviteRecord; runtime: Address;
   signer: Signer; now: () => number; fetchImpl?: FetchLike; httpTimeoutMs?: number;
 }): Promise<JoinResponse> {
   const { invite, runtime, style } = input;
+  // The API verifies the signature against the deadline carried in the body,
+  // so signing the invite's own deadline produced a signature that never
+  // recovered to the runtime.
+  const signatureDeadline = Math.floor(input.now() / 1000) + 300;
   const body: Record<string, unknown> = style === "v1"
     ? {
         runtime,
-        signatureDeadline: Math.floor(input.now() / 1000) + 300,
+        signatureDeadline,
         signature: await input.signer.signMessage(
-          joinMessage({ chainId: invite.chainId, id: invite.id, runtime, deadline: invite.deadline }),
+          joinMessage({ chainId: invite.chainId, id: invite.id, runtime, deadline: signatureDeadline }),
         ),
       }
     : { runtime };
   try {
     const response = await requestJson<unknown>(
       `${input.apiUrl.replace(/\/+$/, "")}${invitePath(style, invite.id)}/join`,
-      { method: "POST", body: JSON.stringify(body) },
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        // The API rejects a write without this header before it even looks up
+        // the invite, so the reference CLI must send one per attempt.
+        headers: { "idempotency-key": newIdempotencyKey() },
+      },
       { timeoutMs: input.httpTimeoutMs, retries: 0, fetchImpl: input.fetchImpl },
     );
     return parseJoinResponse(response.data, invite.id);
@@ -178,7 +194,11 @@ export async function postConsent(input: {
   try {
     const response = await requestJson<unknown>(
       `${input.apiUrl.replace(/\/+$/, "")}${invitePath(input.style, input.inviteId)}/consent`,
-      { method: "POST", body: JSON.stringify({ signature: input.signature }) },
+      {
+        method: "POST",
+        body: JSON.stringify({ signature: input.signature }),
+        headers: { "idempotency-key": newIdempotencyKey() },
+      },
       { timeoutMs: input.httpTimeoutMs, retries: 0, fetchImpl: input.fetchImpl },
     );
     const record = asRecord(response.data);

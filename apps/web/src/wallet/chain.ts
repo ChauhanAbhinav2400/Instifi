@@ -5,6 +5,7 @@ import {
   defineChain,
   http,
   type Address,
+  type Chain,
   type PublicClient,
   type WalletClient,
 } from "viem";
@@ -32,10 +33,16 @@ export function injectedProvider(): Eip1193Provider | null {
   return window.ethereum ?? null;
 }
 
-export function walletClientFromProvider(account: Address): WalletClient {
+/**
+ * viem needs a chain to prepare a request (fee fields, chain validation). A
+ * wallet client without one throws "No chain was provided to the request" on the
+ * first write, which is what broke "Create lender vault".
+ */
+export function walletClientFromProvider(account: Address, chain: Chain): WalletClient {
   const provider = injectedProvider();
   if (!provider) throw new WalletError("No browser wallet detected.");
   return createWalletClient({
+    chain,
     account,
     transport: custom(provider as never),
   });

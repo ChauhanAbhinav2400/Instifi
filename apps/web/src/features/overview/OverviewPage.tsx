@@ -4,13 +4,16 @@ import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
 import { useApiQuery } from "../../api/query.ts";
 import type { AgentSummary, FinancingRequest, HcsActivity, Loan } from "../../api/types.ts";
-import { formatBps, formatDateTime, formatToken } from "../../api/format.ts";
+import { formatBps, formatDateTime, formatDuration, formatToken } from "../../api/format.ts";
 import { Button } from "../../ui/Button.tsx";
-import { PageHeading, Panel, StatTile } from "../../ui/Panel.tsx";
+import { Panel, StatTile } from "../../ui/Panel.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { Badge, StatusBadge } from "../../ui/Badge.tsx";
 import { agentDescription, agentName, lastDecisionCopy, sumAtomic } from "../shared/agentPresentation.ts";
 import { CreateRequestDialog } from "../requests/CreateRequestDialog.tsx";
+import { BlurText } from "../../ui/reactbits/BlurText.tsx";
+import { Squares } from "../../ui/reactbits/Squares.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 type RequestList = { requests: FinancingRequest[]; nextCursor: string | null };
 
@@ -19,19 +22,28 @@ export default function OverviewPage() {
   const wallet = useWallet();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: 5_000 });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
   const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=50", {
-    interval: 5_000,
+    interval: POLL.live,
   });
   const loans = useApiQuery<{ loans: Loan[] }>(
     wallet.account ? `/api/loans?borrower=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
-  const activity = useApiQuery<HcsActivity>("/api/hcs/activity?limit=4", { interval: 5_000 });
+  const activity = useApiQuery<HcsActivity>("/api/hcs/activity?limit=4", { interval: POLL.live });
+  const vaults = useApiQuery<{ availableLiquidity: string }>("/api/vaults/summary", {
+    interval: POLL.slow,
+  });
 
-  const agentList = agents.data?.agents ?? [];
-  const liquidity = sumAtomic(agentList.map((agent) => agent.vaultAccounting?.availableLiquidity));
-  const activeAgents = agentList.filter((agent) => agent.status === "ACTIVE").length;
+  // Retired agents keep their history but are not lenders any more.
+  const agentList = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
+  // Free cash across every registered lender vault, read once per vault.
+  const liquidity = vaults.data?.availableLiquidity ?? "0";
+  // Active means a runtime that is actually up right now: the DB heartbeat, not
+  // the registry, which only says the agent is allowed to act.
+  const activeAgents = agentList.filter((agent) => agent.status === "ACTIVE" && agent.online).length;
+  // Capital is the sum over every registered lender, online or not. Vault
+  // accounting lives on chain, so this list cannot come from the synced rows.
   const openRequests = requests.data?.requests?.length ?? 0;
   const myActiveLoans = (loans.data?.loans ?? []).filter((loan) => loan.status === "ACTIVE").length;
   const topLenders = [...agentList]
@@ -44,63 +56,44 @@ export default function OverviewPage() {
 
   return (
     <div className="stack stack-6">
-      <PageHeading
-        title="Overview"
-        subtitle="Financing against tokenized collateral, priced by independent lender agents."
-        actions={
-          <Button variant="primary" onClick={() => setCreateOpen(true)}>
-            New financing request
-          </Button>
-        }
-      />
-
-      <section className="overview-hero">
-        <div>
-          <h2>Borrow against tWETH with terms you publish.</h2>
-          <p>
-            You set the principal, term, maximum APR, maximum installment, and collateral cap.
-            Lenders reserve iUSDC and compete; you accept exactly one offer, and the schedule is
+      <section className="overview-hero" aria-labelledby="overview-hero-title">
+        <Squares className="overview-hero-grid" />
+        <div className="overview-hero-copy">
+          <p className="eyebrow">
+            <span className="eyebrow-dot" aria-hidden="true" />
+            {config.networkLabel} · open agentic credit
+          </p>
+          <h1 className="overview-hero-title" id="overview-hero-title">
+            <BlurText text={`Borrow against ${config.collateralAsset.symbol} on terms you publish.`} />
+          </h1>
+          <p className="overview-hero-lede">
+            Set the principal, term, maximum APR and collateral cap. Lender agents reserve{" "}
+            {config.loanAsset.symbol} and compete; you accept exactly one offer and the schedule is
             written once on-chain.
           </p>
           <div className="cluster">
+            <Button variant="primary" onClick={() => setCreateOpen(true)}>
+              New financing request
+            </Button>
             <Link to="/marketplace" className="btn btn-secondary btn-md">
               Browse marketplace
             </Link>
-            <Link to="/agents" className="btn btn-link btn-md">
-              View directory
-            </Link>
           </div>
         </div>
-        <Panel
-          title="Available lending capital"
-          description="Free iUSDC across registered lender vaults."
-          tone="muted"
-        >
-          <p className="stat-value">
-            <span className="stat-number">
-              {agents.loading && !agents.data ? "—" : formatToken(liquidity, config.loanAsset.decimals, config.loanAsset.symbol)}
-            </span>
-          </p>
-          <p className="stat-hint">
-            {agents.error && !agents.data
-              ? "Liquidity unavailable. Retry from the lenders panel."
-              : `${activeAgents} active ${activeAgents === 1 ? "agent" : "agents"} publishing capacity.`}
-          </p>
-        </Panel>
       </section>
 
-      <section className="grid">
+      <section className="stat-strip" aria-label="Market summary">
         <StatTile
           label="Available lending capital"
           value={formatToken(liquidity, config.loanAsset.decimals)}
           unit={config.loanAsset.symbol}
           hint="Free liquidity, excluding reserved and disbursed capital."
-          loading={agents.loading && !agents.data}
+          loading={vaults.loading && !vaults.data}
         />
         <StatTile
           label="Active lenders"
           value={activeAgents}
-          hint="Registry status ACTIVE."
+          hint="Runtime online now, from the last heartbeat."
           loading={agents.loading && !agents.data}
         />
         <StatTile
@@ -163,7 +156,7 @@ export default function OverviewPage() {
           </DataState>
         </Panel>
 
-        <Panel title="From request to possibility">
+        <Panel title="How a loan is made">
           <ol className="how-steps">
             <li className="how-step">
               <div>
@@ -184,17 +177,10 @@ export default function OverviewPage() {
               </div>
             </li>
           </ol>
-          <div className="stack stack-3">
-            <p className="muted">
-              A request can accept one offer. The market never holds principal; iUSDC moves from
-              the lender vault directly to your wallet.
-            </p>
-            <div className="cluster">
-              <Badge tone="accent">iUSDC</Badge>
-              <Badge tone="neutral">{config.collateralAsset.symbol}</Badge>
-              <Badge tone="success">{config.networkLabel}</Badge>
-            </div>
-          </div>
+          <p className="muted">
+            The market never holds principal; {config.loanAsset.symbol} moves from the lender vault
+            directly to your wallet.
+          </p>
         </Panel>
       </div>
 
@@ -232,8 +218,10 @@ export default function OverviewPage() {
                 <span className="cluster">
                   {message.verified ? (
                     <Badge tone="success">Verified</Badge>
-                  ) : (
+                  ) : message.kind === "decision.recorded" ? (
                     <Badge tone="warning">Awaiting consensus</Badge>
+                  ) : (
+                    <Badge tone="neutral">On chain</Badge>
                   )}
                   <span className="muted">{formatDateTime(message.consensusTimestamp)}</span>
                 </span>
@@ -280,14 +268,10 @@ export default function OverviewPage() {
           </div>
           <div>
             <p className="stat-label">Grace period</p>
-            <p className="mono">{config.schedule.graceSeconds} seconds</p>
+            <p className="mono">{formatDuration(config.schedule.graceSeconds)}</p>
           </div>
         </div>
       </Panel>
-
-      <p className="muted">
-        Read only until you sign. {wallet.account ? "Your wallet is connected." : "Connect a wallet to create, accept, or repay."}
-      </p>
 
       <CreateRequestDialog open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>

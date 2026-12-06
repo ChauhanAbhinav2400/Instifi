@@ -10,6 +10,7 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
+import { SpotlightCard } from "../../ui/reactbits/SpotlightCard.tsx";
 import { useTx } from "../../tx/useTx.ts";
 import { marketplaceAbi } from "../../tx/abis.ts";
 import {
@@ -20,6 +21,7 @@ import {
 } from "../shared/agentPresentation.ts";
 import { CreateRequestDialog } from "../requests/CreateRequestDialog.tsx";
 import { AcceptOfferDialog } from "./AcceptOfferDialog.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 type RequestList = { requests: FinancingRequest[]; nextCursor: string | null };
 type SortKey = "aprBps" | "installment" | "collateralRequired" | "totalRepayment";
@@ -41,17 +43,17 @@ export default function MarketplacePage() {
   const [sortAnnouncement, setSortAnnouncement] = useState("");
   const [reviewOfferId, setReviewOfferId] = useState<string | null>(null);
 
-  const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=100", {
-    interval: 5_000,
+  const requests = useApiQuery<RequestList>("/api/market/requests?limit=100", {
+    interval: POLL.live,
   });
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: 5_000 });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
   const detail = useApiQuery<{ request: FinancingRequest }>(
     selectedId ? `/api/market/requests/${selectedId}` : null,
-    { interval: 5_000, enabled: Boolean(selectedId) },
+    { interval: POLL.live, enabled: Boolean(selectedId) },
   );
   const offers = useApiQuery<{ offers: Offer[] }>(
     selectedId ? `/api/market/requests/${selectedId}/offers` : null,
-    { interval: 3_000, enabled: Boolean(selectedId) },
+    { interval: POLL.live, enabled: Boolean(selectedId) },
   );
 
   useEffect(() => {
@@ -60,12 +62,18 @@ export default function MarketplacePage() {
 
   const list = useMemo(() => {
     const items = requests.data?.requests ?? [];
-    return [...items].sort((a, b) => {
-      const right = typeof b.createdAt === "number" ? b.createdAt : Date.parse(String(b.createdAt)) || 0;
-      const left = typeof a.createdAt === "number" ? a.createdAt : Date.parse(String(a.createdAt)) || 0;
-      return right - left;
-    });
+    return [...items]
+      .filter((request) => request.status === "OPEN" || request.status === "FUNDED")
+      .sort((a, b) => {
+        const right = typeof b.createdAt === "number" ? b.createdAt : Date.parse(String(b.createdAt)) || 0;
+        const left = typeof a.createdAt === "number" ? a.createdAt : Date.parse(String(a.createdAt)) || 0;
+        return right - left;
+      });
   }, [requests.data]);
+  // A funded request is a past financing round that found a lender, so it stays
+  // visible next to the open ones instead of disappearing from the board.
+  const openRequests = list.filter((request) => request.status === "OPEN");
+  const fundedRequests = list.filter((request) => request.status === "FUNDED");
 
   const selectedRequest =
     detail.data?.request ?? list.find((request) => request.requestId === selectedId) ?? null;
@@ -104,6 +112,7 @@ export default function MarketplacePage() {
     });
   }, [offers.data, sort]);
 
+  const acceptedCount = sortedOffers.filter((offer) => offer.status === "ACCEPTED").length;
   const executableCount = sortedOffers.filter(executable).length;
   const reviewOffer = sortedOffers.find((offer) => offer.offerId === reviewOfferId) ?? null;
   const reviewAgent = reviewOffer ? agentMap.get(reviewOffer.agentId) ?? null : null;
@@ -167,6 +176,30 @@ export default function MarketplacePage() {
     }
   };
 
+  const requestRow = (request: FinancingRequest) => (
+    <button
+      type="button"
+      key={request.requestId}
+      className="request-row"
+      role="listitem"
+      aria-current={request.requestId === selectedId ? "true" : undefined}
+      onClick={() => router.navigate(`/marketplace/${request.requestId}`)}
+    >
+      <span className="request-row-title">
+        <span>Request #{request.requestId}</span>
+        <span className="mono">{formatToken(request.principal, config.loanAsset.decimals, config.loanAsset.symbol)}</span>
+      </span>
+      <span className="request-row-meta">
+        {request.durationMonths} months · max {formatBps(request.maxAprBps)} ·{" "}
+        {shortAddress(request.borrower)}
+      </span>
+      <span className="request-row-meta">
+        {request.status === "FUNDED" ? "Funded" : `Expires ${formatRelative(request.expiresAt)}`} ·{" "}
+        {request.offerCount !== undefined ? `${request.offerCount} offers` : "offers live"}
+      </span>
+    </button>
+  );
+
   return (
     <div className="stack stack-6">
       <PageHeading
@@ -181,8 +214,8 @@ export default function MarketplacePage() {
 
       <div className="sidebar-layout">
         <Panel
-          title="Open requests"
-          description={`${list.length} ${list.length === 1 ? "request" : "requests"} accepting offers.`}
+          title="Requests"
+          description={`${openRequests.length} open · ${fundedRequests.length} accepted.`}
           className="sticky-panel"
         >
           <DataState
@@ -197,7 +230,7 @@ export default function MarketplacePage() {
             }
             error={requests.error}
             onRetry={requests.refetch}
-            emptyTitle="No open requests yet."
+            emptyTitle="No requests yet."
             emptyBody="Publish terms and independent lenders can discover the request."
             emptyAction={
               <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
@@ -205,30 +238,23 @@ export default function MarketplacePage() {
               </Button>
             }
           >
-            <div className="request-list" role="list">
-              {list.map((request) => (
-                <button
-                  type="button"
-                  key={request.requestId}
-                  className="request-row"
-                  role="listitem"
-                  aria-current={request.requestId === selectedId ? "true" : undefined}
-                  onClick={() => router.navigate(`/marketplace/${request.requestId}`)}
-                >
-                  <span className="request-row-title">
-                    <span>Request #{request.requestId}</span>
-                    <span className="mono">{formatToken(request.principal, config.loanAsset.decimals, config.loanAsset.symbol)}</span>
-                  </span>
-                  <span className="request-row-meta">
-                    {request.durationMonths} months · max {formatBps(request.maxAprBps)} ·{" "}
-                    {shortAddress(request.borrower)}
-                  </span>
-                  <span className="request-row-meta">
-                    Expires {formatRelative(request.expiresAt)} ·{" "}
-                    {request.offerCount !== undefined ? `${request.offerCount} offers` : "offers live"}
-                  </span>
-                </button>
-              ))}
+            <div className="stack stack-3">
+              {openRequests.length > 0 ? (
+                <div className="stack stack-2">
+                  <p className="muted">Open · {openRequests.length}</p>
+                  <div className="request-list" role="list">
+                    {openRequests.map((request) => requestRow(request))}
+                  </div>
+                </div>
+              ) : null}
+              {fundedRequests.length > 0 ? (
+                <div className="stack stack-2">
+                  <p className="muted">Accepted · {fundedRequests.length}</p>
+                  <div className="request-list" role="list">
+                    {fundedRequests.map((request) => requestRow(request))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </DataState>
         </Panel>
@@ -274,11 +300,12 @@ export default function MarketplacePage() {
 
               <Panel
                 title="Offers"
-                description="Reserved capital only. APR, installment, and total come from the contract."
+                description="Every offer on this request, with its on-chain status. APR, installment, and total come from the contract."
                 actions={
                   <div className="sort-row">
                     <span className="muted" aria-live="polite">
                       {executableCount} executable {executableCount === 1 ? "offer" : "offers"}
+                      {acceptedCount > 0 ? ` · ${acceptedCount} accepted` : ""}
                     </span>
                     <label className="field" htmlFor="offer-sort">
                       <span className="field-label">Sort offers</span>
@@ -316,7 +343,7 @@ export default function MarketplacePage() {
                   error={offers.error}
                   onRetry={offers.refetch}
                   emptyTitle="Lenders are evaluating."
-                  emptyBody="No offers to show yet. The list refreshes every three seconds."
+                  emptyBody="No live offers to show yet. The list refreshes every three seconds."
                 >
                   <ul className="offer-grid">
                     {sortedOffers.map((offer) => {
@@ -459,11 +486,14 @@ function OfferCard({
   const config = useAppConfig();
   const wallet = useWallet();
   const identity = identityCopy(agent?.identity ?? null);
-  const identityClass =
-    identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
+  const identityClass = !identity
+    ? ""
+    : identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
   const isBorrower = Boolean(wallet.account && request.borrower.toLowerCase() === wallet.account.toLowerCase());
   return (
-    <article className="offer-card" aria-labelledby={`offer-${offer.offerId}-title`}>
+    <SpotlightCard
+      as="article"
+      className="offer-card" aria-labelledby={`offer-${offer.offerId}-title`}>
       <div className="offer-head">
         <div>
           <h3 className="offer-agent" id={`offer-${offer.offerId}-title`}>
@@ -501,9 +531,11 @@ function OfferCard({
         </div>
       </div>
 
-      <p className={`offer-identity ${identityClass}`}>
-        <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
-      </p>
+      {identity ? (
+        <p className={`offer-identity ${identityClass}`}>
+          <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
+        </p>
+      ) : null}
 
       <div className="offer-meta">
         <p>Lender vault free: {formatToken(vaultValue(agent?.vaultAccounting, "availableLiquidity"), config.loanAsset.decimals, config.loanAsset.symbol)}</p>
@@ -531,7 +563,7 @@ function OfferCard({
           </Button>
         ) : null}
       </div>
-    </article>
+    </SpotlightCard>
   );
 }
 

@@ -5,7 +5,13 @@ import { buildApi } from "../apps/api/src/server.ts";
 import { openMemoryStore } from "../apps/api/src/db/index.ts";
 import type { OutboxTransport, SubmitResult } from "../apps/api/src/db/outbox.ts";
 import { runRelayPass } from "../apps/api/src/db/outbox.ts";
-import { decisionEnvelope, fitEnvelope, HCS_MAX_BYTES } from "../apps/api/src/hcs/envelope.ts";
+import {
+  decisionEnvelope,
+  decisionMessage,
+  fitEnvelope,
+  HCS_MAX_BYTES,
+} from "../apps/api/src/hcs/envelope.ts";
+import { hashCanonicalJson } from "../apps/api/src/hashing.ts";
 import { fetchTopicMessages } from "../apps/api/src/hcs/hedera.ts";
 import { privateKeyToAccount } from "viem/accounts";
 import { canonicalJson } from "../packages/protocol/src/index.ts";
@@ -128,6 +134,49 @@ test("the envelope always fits one HCS message", () => {
   assert.ok(!("terms" in parsed));
 });
 
+test("decisionMessage keeps the full signed body when it fits one message", () => {
+  const body = decisionEnvelopeBody();
+  const signature = `0x${"ab".repeat(65)}`;
+  const result = decisionMessage({
+    chainId: 31337,
+    decisionId: body.decisionId,
+    decisionHash: hashCanonicalJson(body),
+    signature,
+    body,
+    at: CLOCK,
+  });
+
+  assert.equal(result.mode, "full");
+  assert.deepEqual(result.trimmed, []);
+  assert.ok(Buffer.byteLength(result.message, "utf8") <= HCS_MAX_BYTES);
+  const parsed = JSON.parse(result.message) as Record<string, unknown>;
+  assert.equal(parsed.type, "decision.recorded");
+  assert.equal(parsed.decisionId, body.decisionId);
+  assert.equal(parsed.signature, signature);
+  assert.deepEqual(parsed.body, body);
+});
+
+test("decisionMessage falls back to a compact envelope for a huge body", () => {
+  const body = decisionEnvelopeBody({ reason: "x".repeat(2_000) });
+  const signature = `0x${"ab".repeat(65)}`;
+  const result = decisionMessage({
+    chainId: 31337,
+    decisionId: body.decisionId,
+    decisionHash: hashCanonicalJson(body),
+    signature,
+    body,
+    at: CLOCK,
+  });
+
+  assert.equal(result.mode, "compact");
+  assert.ok(Buffer.byteLength(result.message, "utf8") <= HCS_MAX_BYTES);
+  const parsed = JSON.parse(result.message) as Record<string, unknown>;
+  assert.equal(parsed.decisionId, body.decisionId);
+  assert.equal(parsed.signature, signature);
+  assert.ok(!("body" in parsed));
+  assert.equal(parsed.reason, "x".repeat(200));
+});
+
 test("mirror pages map into stored HCS rows", async () => {
   const originalFetch = globalThis.fetch;
   const body = JSON.stringify({ type: "decision.recorded", decisionId: "d1" });
@@ -196,6 +245,11 @@ test("a recorded decision is queued for HCS and the relay publishes it once", as
   assert.equal(queued[0].topicId, TOPICS.decisions);
   assert.equal(queued[0].payload.type, "decision.recorded");
   assert.equal(queued[0].payload.decisionId, unsigned.decisionId);
+  const signedBody = queued[0].payload.body as Record<string, unknown>;
+  assert.equal(signedBody.decisionId, unsigned.decisionId);
+  assert.equal(signedBody.signature, undefined, "the body is unsigned");
+  assert.deepEqual(signedBody.reason, unsigned.reason);
+  assert.equal(queued[0].payload.signature, signature);
 
   const transport = new RecordingTransport();
   const first = await runRelayPass(dataStore, { owner: "test", transport });
@@ -307,6 +361,50 @@ test("hcs activity reports the mirrored cursor and stored messages", async () =>
   assert.equal(messages.statusCode, 200);
   assert.equal(messages.json().items.length, 2);
   assert.equal(messages.json().nextCursor, "2");
+
+  await api.close();
+});
+test("market messages published twice for one chain event collapse to one record", async () => {
+  const dataStore = openMemoryStore();
+  const clock = { t: CLOCK };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: configWithTopics(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    dataStore,
+    hcsWorkers: false,
+    now: () => clock.t,
+  });
+
+  const marketRow = (sequenceNumber: string, txHash: string, logIndex: number, hash: `0x${string}`) => ({
+    chainId: 31337,
+    topicId: TOPICS.market,
+    sequenceNumber,
+    topicKind: "market" as const,
+    consensusTimestamp: `179635818${sequenceNumber}.770272608`,
+    messageType: "market.event",
+    messageHash: hash,
+    payer: "0.0.11624437",
+    payload: { type: "market.event", chainId: 31337, eventName: "OfferSubmitted", txHash, logIndex, blockNumber: "9", blockTime: CLOCK, payload: {} },
+    isChunked: false,
+  });
+
+  const duplicated = HASH(0x75);
+  await dataStore.insertHcsMessage(marketRow("1", duplicated, 1, HASH(0x10)));
+  await dataStore.insertHcsMessage(marketRow("2", duplicated, 1, HASH(0x11)));
+  await dataStore.insertHcsMessage(marketRow("3", HASH(0x76), 1, HASH(0x12)));
+
+  const activity = await api.app.inject({ method: "GET", url: "/api/hcs/activity" });
+  assert.equal(activity.statusCode, 200);
+  const messages = activity.json().messages as Array<{ sequence: number; txHash?: string }>;
+  assert.equal(messages.length, 2, "the duplicated chain event is shown once");
+  assert.equal(messages.filter((message) => message.txHash === duplicated).length, 1);
+
+  const listed = await api.app.inject({ method: "GET", url: "/api/hcs/messages?topic=market&limit=10" });
+  assert.equal(listed.statusCode, 200);
+  assert.equal(listed.json().items.length, 2);
+  assert.equal(listed.json().nextCursor, "3");
 
   await api.close();
 });

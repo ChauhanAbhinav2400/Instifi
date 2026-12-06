@@ -284,6 +284,17 @@ export class PostgresStore implements Store {
 
   // ---------------------------------------------------------------- events
 
+  async findAgentRegistrationTx(chainId: number, agentId: string): Promise<string | null> {
+    const rows = await this.query<{ tx_hash: string }>(
+      `SELECT tx_hash FROM chain_events
+        WHERE chain_id = $1 AND event_name = 'AgentRegistered' AND payload->>'agentId' = $2
+        ORDER BY block_number ASC
+        LIMIT 1`,
+      [chainId, agentId],
+    );
+    return rows[0]?.tx_hash ?? null;
+  }
+
   async insertChainEvent(row: ChainEventRow): Promise<boolean> {
     // `ON CONFLICT DO NOTHING` returns no row for a duplicate, so `rowCount` is
     // the duplicate flag. (The plan's `RETURNING (xmax = 0)` only works with

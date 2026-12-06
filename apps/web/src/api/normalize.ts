@@ -109,6 +109,9 @@ export function adaptConfig(input: unknown): unknown {
       CreditMarketplace: addr(pick("CreditMarketplace", "Marketplace")),
       InstallmentLoan: addr(pick("InstallmentLoan", "Loans")),
       LenderAgentRegistry: addr(pick("LenderAgentRegistry", "AgentRegistry")),
+      LenderVaultFactory: pick("LenderVaultFactory", "VaultFactory")
+        ? addr(pick("LenderVaultFactory", "VaultFactory"))
+        : undefined,
       MetadataRegistry: pick("MetadataRegistry") ? addr(pick("MetadataRegistry")) : undefined,
       CollateralEscrow: addr(pick("CollateralEscrow", "Escrow")),
       LoanToken: addr(pick("LoanToken", "iUSDC"), addr(loanAsset.address)),
@@ -287,6 +290,8 @@ export function adaptAgentSummary(input: unknown): unknown {
         }
       : null,
     registeredAt: raw.registeredAt ?? null,
+    lastSeenAt: raw.lastSeenAt ?? null,
+    online: raw.online === true,
   };
 }
 
@@ -608,7 +613,7 @@ export function adaptOracle(input: unknown): unknown {
   const raw = asRaw(input);
   return {
     price: str(raw.price, "0"),
-    decimals: num(raw.decimals, 18),
+    decimals: num(raw.decimals, 6),
     updatedAt: raw.updatedAt ?? Date.now(),
     ageSeconds: num(raw.ageSeconds),
     stale: bool(raw.stale, raw.fresh === false),

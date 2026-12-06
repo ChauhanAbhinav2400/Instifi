@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CountUp } from "./reactbits/CountUp.tsx";
 
 export function Panel({
   title,
@@ -88,7 +89,9 @@ export function StatTile({
         <span className="skeleton skeleton-value" aria-hidden="true" />
       ) : (
         <p className="stat-value">
-          <span className="stat-number">{value}</span>
+          <span className="stat-number">
+            {typeof value === "number" ? <CountUp to={value} /> : value}
+          </span>
           {unit ? <span className="stat-unit">{unit}</span> : null}
         </p>
       )}

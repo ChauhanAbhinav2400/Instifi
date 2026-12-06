@@ -46,7 +46,7 @@ export function CreateRequestDialog({ open, onClose }: { open: boolean; onClose:
   const config = useAppConfig();
   const wallet = useWallet();
   const router = useRouter();
-  const balances = useBalances(wallet.account);
+  const balances = useBalances(open ? wallet.account : null, { poll: false });
   const tx = useTx({ config });
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});

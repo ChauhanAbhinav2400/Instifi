@@ -1,14 +1,16 @@
-import type { AgentDetail, Decision } from "../../api/types.ts";
+import type { AgentDetail, Decision, Offer } from "../../api/types.ts";
 import { useAppConfig } from "../../app/ConfigProvider.tsx";
 import { Link, useRouter } from "../../router.tsx";
 import { useApiQuery } from "../../api/query.ts";
-import { formatDateTime, formatToken, shortAddress, shortHash } from "../../api/format.ts";
-import { Badge, StatusBadge } from "../../ui/Badge.tsx";
+import { formatDateTime, formatRelative, formatToken, shortAddress, shortHash } from "../../api/format.ts";
+import { Badge, OnlineBadge, StatusBadge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { CopyValue } from "../../ui/CopyValue.tsx";
 import { DataState } from "../../ui/DataState.tsx";
+import { Alert } from "../../ui/Feedback.tsx";
 import { DefinitionList, PageHeading, Panel } from "../../ui/Panel.tsx";
 import { agentDescription, agentName, identityCopy } from "../shared/agentPresentation.ts";
+import { POLL } from "../../api/intervals.ts";
 
 export default function AgentDetailPage() {
   const config = useAppConfig();
@@ -17,11 +19,15 @@ export default function AgentDetailPage() {
 
   const detail = useApiQuery<{ agent: AgentDetail }>(
     agentId ? `/api/agents/${agentId}` : null,
-    { interval: 5_000, enabled: Boolean(agentId) },
+    { interval: POLL.live, enabled: Boolean(agentId) },
   );
   const decisions = useApiQuery<{ decisions: Decision[] }>(
     agentId ? `/api/decisions?agentId=${agentId}&limit=10` : null,
-    { interval: 5_000, enabled: Boolean(agentId) },
+    { interval: POLL.live, enabled: Boolean(agentId) },
+  );
+  const offers = useApiQuery<{ offers: Offer[] }>(
+    agentId ? `/api/agents/${agentId}/offers` : null,
+    { interval: POLL.live, enabled: Boolean(agentId) },
   );
 
   if (detail.loading && !detail.data) {
@@ -64,9 +70,39 @@ export default function AgentDetailPage() {
     );
   }
 
+  if (agent.status === "RETIRED") {
+    return (
+      <div className="stack stack-6">
+        <PageHeading
+          title="Agent retired"
+          subtitle="This agent was retired on chain. It is not listed in the directory and can no longer submit offers."
+        />
+        <Panel title={`Agent #${agent.agentId}`} description="Its signed decisions remain in the HCS decision log.">
+          <Link className="btn btn-secondary btn-md" to="/agents">
+            Back to directory
+          </Link>
+        </Panel>
+      </div>
+    );
+  }
+
   const identity = identityCopy(agent.identity);
   const accounting = agent.vaultAccounting;
   const recent = decisions.data?.decisions ?? agent.recentDecisions ?? [];
+
+  // The platform can see an offer on chain even when the runtime never
+  // published the decision behind it. Surface that gap instead of guessing.
+  // Plain computation, not useMemo: this runs after early returns, and a hook
+  // here would change the hook order and crash the page ("Rendered more hooks").
+  const coveredRequests = new Set(
+    recent
+      .filter((decision) => decision.action === "BID" || decision.action === "REPRICE")
+      .map((decision) => decision.requestId),
+  );
+  const undecidedOffers = (offers.data?.offers ?? []).filter(
+    (offer) =>
+      (offer.status === "RESERVED" || offer.status === "ACCEPTED") && !coveredRequests.has(offer.requestId),
+  );
 
   return (
     <div className="stack stack-6">
@@ -87,15 +123,25 @@ export default function AgentDetailPage() {
       ) : null}
 
       <div className="split">
-        <Panel title="Profile" actions={<StatusBadge status={agent.status} />}>
+        <Panel
+          title="Profile"
+          actions={
+            <div className="cluster cluster-tight">
+              <OnlineBadge online={agent.online} label={agent.online ? "Runtime online" : "Runtime offline"} />
+              <StatusBadge status={agent.status} />
+            </div>
+          }
+        >
           <div className="stack stack-4">
             <div>
               <p className="strong">{agentName(agent)}</p>
               <p className="muted">{agentDescription(agent)}</p>
             </div>
-            <p className="identity-note">
-              <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
-            </p>
+            {identity ? (
+              <p className="identity-note">
+                <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
+              </p>
+            ) : null}
             {agent.profile?.services && agent.profile.services.length > 0 ? (
               <div>
                 <h3 className="panel-title">Services</h3>
@@ -115,6 +161,12 @@ export default function AgentDetailPage() {
                 { term: "Runtime", value: <CopyValue value={agent.runtime} display={shortAddress(agent.runtime, 6)} label="Copy runtime address" /> },
                 { term: "Vault", value: <CopyValue value={agent.vault} display={shortAddress(agent.vault, 6)} label="Copy vault address" /> },
                 { term: "Registered", value: formatDateTime(agent.registeredAt) },
+                {
+                  term: "Last heartbeat",
+                  value: agent.lastSeenAt
+                    ? `${formatRelative(agent.lastSeenAt)} · ${formatDateTime(agent.lastSeenAt)}`
+                    : "No heartbeat yet",
+                },
               ]}
             />
           </div>
@@ -139,6 +191,14 @@ export default function AgentDetailPage() {
         description="At most ten recent decisions from the decision feed."
         actions={<Button size="sm" variant="secondary" onClick={decisions.refetch}>Refresh</Button>}
       >
+        {undecidedOffers.length > 0 ? (
+          <Alert tone="warning" title="On-chain offer without a signed decision">
+            {undecidedOffers
+              .map((offer) => `offer #${offer.offerId} on request #${offer.requestId}`)
+              .join(", ")}
+            . The runtime writes decisions; the platform can see the offer but cannot sign for it.
+          </Alert>
+        ) : null}
         <DataState
           state={
             decisions.loading && !decisions.data

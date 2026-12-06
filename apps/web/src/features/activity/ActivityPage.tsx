@@ -9,18 +9,19 @@ import { Button } from "../../ui/Button.tsx";
 import { DataState } from "../../ui/DataState.tsx";
 import { PageHeading, Panel } from "../../ui/Panel.tsx";
 import { SelectField } from "../../ui/Field.tsx";
+import { AnimatedList } from "../../ui/reactbits/AnimatedList.tsx";
 import { DecisionCard } from "./DecisionCard.tsx";
 
-type Filter = "all" | "market" | "BID" | "ABSTAIN" | "REPRICE" | "CANCEL" | "BUY_REPORT";
+type Filter = "all" | "market" | "SUBMIT" | "REPLACE" | "ABSTAIN" | "CANCEL";
 
+// Values are the signed decision actions, so the filter matches rows directly.
 const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: "all", label: "All records" },
   { value: "market", label: "Market publications" },
-  { value: "BID", label: "BID" },
+  { value: "SUBMIT", label: "SUBMIT · creates the offer" },
+  { value: "REPLACE", label: "REPRICE · replaces the offer" },
   { value: "ABSTAIN", label: "ABSTAIN" },
-  { value: "REPRICE", label: "REPRICE" },
   { value: "CANCEL", label: "CANCEL" },
-  { value: "BUY_REPORT", label: "BUY_REPORT" },
 ];
 
 type FeedItem =
@@ -135,19 +136,21 @@ export default function ActivityPage() {
             )
           }
         >
-          <ol className="feed">
-            {filtered.map((item) =>
+          <AnimatedList
+            as="ol"
+            className="feed"
+            items={filtered}
+            getKey={(item) =>
+              item.kind === "hcs" ? `hcs-${item.message.id}` : `decision-${item.decision.decisionId}`
+            }
+            renderItem={(item) =>
               item.kind === "hcs" ? (
-                <li key={`hcs-${item.message.id}`}>
-                  <HcsCard message={item.message} explorerUrl={config.explorerUrl} />
-                </li>
+                <HcsCard message={item.message} explorerUrl={config.explorerUrl} />
               ) : (
-                <li key={`decision-${item.decision.decisionId}`}>
-                  <DecisionCard decision={item.decision} />
-                </li>
-              ),
-            )}
-          </ol>
+                <DecisionCard decision={item.decision} />
+              )
+            }
+          />
         </DataState>
       </Panel>
 
@@ -218,15 +221,35 @@ function HcsCard({ message, explorerUrl }: { message: HcsMessage; explorerUrl?: 
           <p className="feed-meta">
             {message.requestId ? (
               <>
-                request <Link to={`/marketplace/${message.requestId}`}>#{message.requestId}</Link> ·{" "}
+                request{" "}
+                {message.verified ? (
+                  <Link to={`/marketplace/${message.requestId}`}>#{message.requestId}</Link>
+                ) : (
+                  <span title="This message is not matched to a request in this database">
+                    #{message.requestId} (not in this deployment)
+                  </span>
+                )}{" "}
+                ·{" "}
               </>
             ) : null}
             {message.agentId ? `agent ${message.agentId} · ` : ""}
             {formatDateTime(message.consensusTimestamp)}
           </p>
         </div>
-        <Badge tone={message.verified ? "success" : "warning"}>
-          {message.verified ? "HCS verified reference" : "Awaiting consensus publication"}
+        <Badge
+          tone={
+            message.kind === "decision.recorded"
+              ? message.verified
+                ? "success"
+                : "warning"
+              : "neutral"
+          }
+        >
+          {message.kind === "decision.recorded"
+            ? message.verified
+              ? "HCS verified reference"
+              : "Not matched to a stored decision"
+            : "HCS consensus record"}
         </Badge>
       </div>
 

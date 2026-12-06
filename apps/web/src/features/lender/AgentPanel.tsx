@@ -16,6 +16,8 @@ import { DataState } from "../../ui/DataState.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import { TxProgress } from "../../ui/TxProgress.tsx";
 import { GasDialog } from "./GasDialog.tsx";
+import { Dialog } from "../../ui/Dialog.tsx";
+import { POLL } from "../../api/intervals.ts";
 
 export function AgentPanel({
   agent,
@@ -34,6 +36,7 @@ export function AgentPanel({
   const wallet = useWallet();
   const [amount, setAmount] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [retireOpen, setRetireOpen] = useState(false);
   const [gasOpen, setGasOpen] = useState(false);
   const capitalTx = useTx({ config });
   const statusTx = useTx({ config });
@@ -41,7 +44,7 @@ export function AgentPanel({
 
   const offers = useApiQuery<{ offers: Offer[] }>(
     `/api/agents/${agent.agentId}/offers?status=RESERVED`,
-    { interval: 5_000 },
+    { interval: POLL.live },
   );
 
   useEffect(() => {
@@ -55,8 +58,9 @@ export function AgentPanel({
   const value = parseBaseUnits(amount, config.loanAsset.decimals);
   const overFree = value !== null && available !== null && value > available;
   const identity = identityCopy(agent.identity);
-  const identityClass =
-    identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
+  const identityClass = !identity
+    ? ""
+    : identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
 
   const deposit = async () => {
     setLocalError(null);
@@ -161,24 +165,46 @@ export function AgentPanel({
     }
   };
 
-  const setStatus = async (next: "ACTIVE" | "PAUSED") => {
+  const setStatus = async (next: "ACTIVE" | "PAUSED" | "RETIRED") => {
     setLocalError(null);
+    const label =
+      next === "PAUSED" ? "Pause agent" : next === "RETIRED" ? "Retire agent" : "Activate agent";
+    const success =
+      next === "PAUSED"
+        ? "Agent paused."
+        : next === "RETIRED"
+          ? "Agent retired. It can no longer submit offers."
+          : "Agent activated.";
+    // setStatus only accepts ACTIVE and PAUSED; retiring has its own entry
+    // point. Sending RETIRED through setStatus reverts with InvalidStatus(3).
     const outcome = await statusTx.run({
       steps: [
-        {
-          kind: "contract",
-          label: next === "PAUSED" ? "Pause agent" : "Activate agent",
-          address: config.contracts.LenderAgentRegistry,
-          abi: registryAbi,
-          functionName: "setStatus",
-          args: [BigInt(agent.agentId), STATUS_ENUM[next]],
-        },
+        next === "RETIRED"
+          ? {
+              kind: "contract",
+              label,
+              address: config.contracts.LenderAgentRegistry,
+              abi: registryAbi,
+              functionName: "retireAgent",
+              args: [BigInt(agent.agentId)],
+            }
+          : {
+              kind: "contract",
+              label,
+              address: config.contracts.LenderAgentRegistry,
+              abi: registryAbi,
+              functionName: "setStatus",
+              args: [BigInt(agent.agentId), STATUS_ENUM[next]],
+            },
       ],
       refresh: ["/api/agents", "/api/fleet"],
-      successMessage: next === "PAUSED" ? "Agent paused." : "Agent activated.",
+      successMessage: success,
       onConfirmed: onChanged,
     });
-    if (outcome) onChanged();
+    if (outcome) {
+      setRetireOpen(false);
+      onChanged();
+    }
   };
 
   const cancelOffer = async (offer: Offer) => {
@@ -247,13 +273,44 @@ export function AgentPanel({
               Activate
             </Button>
           ) : null}
+          {agent.status !== "RETIRED" ? (
+            <Button variant="danger" size="sm" onClick={() => setRetireOpen(true)} disabled={statusTx.busy}>
+              Retire
+            </Button>
+          ) : null}
         </div>
       </div>
 
-      <div className="panel-body stack stack-4">
-        <p className={`identity-note ${identityClass}`}>
-          <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
+      <Dialog
+        open={retireOpen}
+        onClose={() => setRetireOpen(false)}
+        title={`Retire ${agentName(agent)}?`}
+        description="Retiring is an on-chain status change. The runtime can no longer submit offers, but vault funds stay in the vault until you withdraw them."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRetireOpen(false)} disabled={statusTx.busy}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => void setStatus("RETIRED")} loading={statusTx.busy}>
+              Retire agent
+            </Button>
+          </>
+        }
+      >
+        <p className="muted">
+          Agent #{agent.agentId} · runtime {shortAddress(agent.runtime, 6)} · vault{" "}
+          {shortAddress(agent.vault, 6)}
         </p>
+        <p className="hint">This cannot be undone from the console.</p>
+      </Dialog>
+
+      <div className="panel-body stack stack-4">
+        {identity ? (
+          <p className={`identity-note ${identityClass}`}>
+            <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
+          </p>
+        ) : null}
 
         <div>
           <h3 className="panel-title">Vault accounting</h3>

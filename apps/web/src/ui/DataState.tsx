@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { errorCopy } from "../api/client.ts";
+import { errorCopy, isApiError } from "../api/client.ts";
 
 export type DataStateValue = "loading" | "empty" | "error" | "success";
 
@@ -48,10 +48,17 @@ export function DataState({
   }
 
   if (state === "error") {
+    const limited = isApiError(error, "rate_limited");
     return (
-      <div className="data-state data-error" role="alert">
-        <p className="data-error-title">This data could not be loaded.</p>
-        <p className="data-error-body">{errorCopy(error)}</p>
+      <div className="data-state data-error" role={limited ? "status" : "alert"}>
+        <p className="data-error-title">
+          {limited ? "Temporarily rate limited." : "This data could not be loaded."}
+        </p>
+        <p className="data-error-body">
+          {limited
+            ? "The console pauses requests for a moment and retries automatically."
+            : errorCopy(error)}
+        </p>
         {onRetry ? (
           <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
             Retry

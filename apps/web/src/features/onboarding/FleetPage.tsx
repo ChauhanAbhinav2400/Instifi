@@ -3,6 +3,7 @@ import type { AgentSummary, OnboardingRecord } from "../../api/types.ts";
 import { Link } from "../../router.tsx";
 import { useWallet } from "../../wallet/WalletProvider.tsx";
 import { useApiQuery } from "../../api/query.ts";
+import { usePendingApprovals } from "../../api/onboarding.ts";
 import { formatDateTime, shortAddress } from "../../api/format.ts";
 import { StatusBadge } from "../../ui/Badge.tsx";
 import { Button } from "../../ui/Button.tsx";
@@ -16,6 +17,7 @@ import { vaultFactoryAbi } from "../../tx/abis.ts";
 import { OnboardDialog } from "./OnboardDialog.tsx";
 import { useOperatorVaults } from "./useOperatorVaults.ts";
 import { agentName } from "../shared/agentPresentation.ts";
+import { POLL } from "../../api/intervals.ts";
 
 export default function FleetPage() {
   const config = useAppConfig();
@@ -27,18 +29,17 @@ export default function FleetPage() {
 
   const agents = useApiQuery<{ agents: AgentSummary[] }>(
     wallet.account ? `/api/agents?operator=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
   const onboarding = useApiQuery<{ items: OnboardingRecord[] }>(
     wallet.account ? `/api/agents/onboard?operator=${wallet.account}` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
+    { interval: POLL.live, enabled: Boolean(wallet.account) },
   );
-  const pending = useApiQuery<{ items: OnboardingRecord[] }>(
-    wallet.account ? `/api/agents/onboard?operator=${wallet.account}&status=CONSENTED` : null,
-    { interval: 5_000, enabled: Boolean(wallet.account) },
-  );
+  // The shell owns the badge's 5s poll; read the same cache entry without
+  // scheduling a second interval that would cancel the shell's fetch.
+  const pending = usePendingApprovals(wallet.account, { poll: false });
 
-  const fleetAgents = agents.data?.agents ?? [];
+  const fleetAgents = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
   const onboardingRecords = onboarding.data?.items ?? [];
   const operatorVault = vaults.vaults.length ? vaults.vaults[vaults.vaults.length - 1] : null;
   const fallbackVault = operatorVault;
@@ -107,8 +108,8 @@ export default function FleetPage() {
       </Panel>
 
       <Panel
-        title="Lender vault"
-        description="The vault is owned by the operator wallet. It must exist before an invite can be prepared."
+        title="Operator vault"
+        description="Holds the lender's iUSDC and belongs to the operator wallet, not the runtime. Create it once and fund it; every agent you onboard is registered against it."
       >
         {!wallet.account ? (
           <Alert tone="info" title="Connect the operator wallet">
@@ -128,7 +129,8 @@ export default function FleetPage() {
           <div className="stack stack-3">
             <p className="muted">
               This wallet does not own a lender vault yet. Create one here; the factory assigns
-              ownership to the calling wallet.
+              ownership to the calling wallet, and the onboarding dialog uses it as the invite
+              vault.
             </p>
             <div className="cluster">
               <Button variant="primary" onClick={() => void createVault()} loading={tx.busy}>
@@ -149,6 +151,10 @@ export default function FleetPage() {
                 {vault === operatorVault ? <span className="hint">used for the next invite</span> : null}
               </div>
             ))}
+            <p className="hint">
+              A new vault starts empty. Fund it from the Lender dashboard after the agent is
+              registered; the runtime can reserve capital but never withdraw it.
+            </p>
           </div>
         )}
       </Panel>
@@ -237,6 +243,9 @@ export default function FleetPage() {
         open={onboardOpen}
         onClose={() => setOnboardOpen(false)}
         fallbackVault={fallbackVault}
+        vaults={vaults}
+        creatingVault={tx.busy}
+        onCreateVault={() => void createVault()}
         pending={{
           items: pending.data?.items ?? [],
           loading: pending.loading && !pending.data,

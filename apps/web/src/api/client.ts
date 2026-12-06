@@ -88,6 +88,8 @@ export type RequestOptions = {
   signal?: AbortSignal;
   /** Stable across retries when the caller wants replay protection. */
   idempotencyKey?: string;
+  /** Abort a stuck request instead of leaving the UI on a spinner. */
+  timeoutMs?: number;
 };
 
 /**
@@ -116,7 +118,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       method,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: options.signal,
+      signal: options.signal ?? AbortSignal.timeout(options.timeoutMs ?? 20_000),
     });
   } catch (cause) {
     throw new ApiError({
@@ -128,6 +130,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   const body = await parseBody(response);
+
+  if (response.status === 429) {
+    const retryAfter = Number(response.headers.get("retry-after") ?? "");
+    throw new ApiError({
+      status: 429,
+      code: "rate_limited",
+      message: "Rate limit exceeded for this route group.",
+      details: Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : undefined,
+    });
+  }
 
   if (response.ok) return normalizeResponse(path, body) as T;
 

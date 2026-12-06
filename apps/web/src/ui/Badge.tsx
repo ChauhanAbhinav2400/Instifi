@@ -15,6 +15,7 @@ export function statusTone(status: string): BadgeTone {
     case "VERIFIED":
       return "success";
     case "FILLED":
+    case "FUNDED":
     case "ACCEPTED":
     case "JOINED":
     case "CONSENTED":
@@ -40,4 +41,14 @@ export function statusTone(status: string): BadgeTone {
 
 export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={statusTone(status)}>{status}</Badge>;
+}
+
+/** Runtime liveness from the signed heartbeat, shown with a state dot. */
+export function OnlineBadge({ online, label }: { online?: boolean; label?: string }) {
+  return (
+    <span className={`badge badge-liveness ${online ? "is-online" : "is-offline"}`}>
+      <span className="badge-dot" aria-hidden="true" />
+      {label ?? (online ? "Online" : "Offline")}
+    </span>
+  );
 }

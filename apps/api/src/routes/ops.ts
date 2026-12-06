@@ -1,18 +1,27 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, RouteShorthandOptions } from "fastify";
 import { verifyMessage } from "viem";
 import { canonicalJson } from "../../../../packages/protocol/src/index.ts";
 import { AppError, parseWith } from "../errors.ts";
 import { hashBytes, hashCanonicalJson } from "../hashing.ts";
 import { IdempotencyStore } from "../idempotency.ts";
 import { newestFirst, paginate } from "../pagination.ts";
-import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, type DecisionView } from "../schemas.ts";
-import { decisionView, requireProductStore, type ServiceContext } from "../service.ts";
+import { Address, DecisionBody, DecisionsQuery, FaucetBody, HcsMessagesQuery, HeartbeatBody, type DecisionView } from "../schemas.ts";
+import { decisionView, readOracle, requireProductStore, type ServiceContext } from "../service.ts";
 import type { DecisionRecord } from "../types.ts";
-import { configuredTopics, decisionEnvelope, fitEnvelope } from "../hcs/envelope.ts";
-import { hcsMessageView } from "../hcs/view.ts";
+import { configuredTopics, decisionMessage } from "../hcs/envelope.ts";
+import { CONTRACT_ABIS } from "../content/contracts.ts";
+import { LOCAL_NATIVE_AMOUNT } from "../faucet.ts";
+import { dedupeHcsMessages, hcsMessageView } from "../hcs/view.ts";
+import { LEADERBOARD_CAPS, LEADERBOARD_WEIGHTS, scoreLeaderboard } from "../leaderboard.ts";
 import { enqueueDecisionOutbox, outboxDiagnostics } from "../db/outbox.ts";
 import { mirrorHealth } from "../db/hcs-mirror.ts";
 import { API_BASES, mount, mountPost } from "./surface.ts";
+import { decisionQuotaVerdict, isDuplicateAbstain } from "../decision-limits.ts";
+import { HEARTBEAT_MIN_INTERVAL_SECONDS, heartbeatMessage } from "../agent-heartbeat.ts";
+
+const RATE = (max: number): RouteShorthandOptions => ({
+  config: { rateLimit: { max, timeWindow: "1 minute" } },
+});
 
 export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContext): Promise<void> {
   const { config, store, chain, faucet, dataStore, hcs, events, idempotency, now } = ctx;
@@ -77,6 +86,29 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   /* ---------------------------------------------------------------- */
   /* GET /api/health                                                  */
   /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/oracle", async (_request, reply) => {
+    const view = await readOracle(ctx);
+    reply.header("cache-control", "public, max-age=5");
+    // The adapter normalises the feed to the loan asset's decimals, so LTV is
+    // collateral(18) * price / 1e18 = value in iUSDC base units.
+    return { ...view, decimals: config.loanAsset.decimals, stale: !view.fresh };
+  });
+
+  mount(app, API_BASES, "/contracts/abi", async (_request, reply) => {
+    reply.header("cache-control", "public, max-age=300");
+    return { chainId: config.chainId, contracts: CONTRACT_ABIS };
+  });
+
+  mount(app, API_BASES, "/contracts/abi/:name", async (request, reply) => {
+    const params = request.params as { name: string };
+    const abi = (CONTRACT_ABIS as Record<string, unknown>)[params.name];
+    if (!abi) {
+      throw new AppError("not_found", `No ABI is published for ${params.name}.`);
+    }
+    reply.header("cache-control", "public, max-age=300");
+    return { chainId: config.chainId, name: params.name, abi };
+  });
+
   mount(app, API_BASES, "/health", async (_request, reply) => {
     const health = await store.health();
     const started = Date.now();
@@ -125,7 +157,17 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
           blockNumber: rpcBlock,
           latencyMs: rpcLatency,
         },
-        indexer: { status: "ok", cursor: rpcBlock ?? "0", lagBlocks: 0, lastError: null },
+        indexer: (() => {
+          const event = ctx.eventIndexer?.status() ?? null;
+          const sync = ctx.chainSync?.status() ?? null;
+          const error = event?.lastError ?? sync?.lastError ?? null;
+          return {
+            status: error ? "degraded" : "ok",
+            cursor: event?.cursor ?? rpcBlock ?? "0",
+            lagBlocks: 0,
+            lastError: error,
+          };
+        })(),
         outbox: { pending: outboxState?.ready ?? 0, oldestAgeSeconds: null },
         hcs: {
           configured: config.capabilities.hcs,
@@ -171,7 +213,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     reply.hijack();
     await events.attach(reply.raw, ip, lastEventId);
     return reply;
-  });
+  }, RATE(60));
 
   /* ---------------------------------------------------------------- */
   /* POST /api/faucet                                                 */
@@ -241,6 +283,10 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       at: now(),
     });
 
+    // Balances are chain reads, so the indexer never sees this. Push the family
+    // explicitly; every console refetches its own address.
+    events.publish("projection", { kinds: ["balances"] });
+
     const response = {
       address: body.address,
       network: config.network,
@@ -258,8 +304,10 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       native:
         config.network === "anvil-test"
           ? {
-              note: "Anvil test chain: native gas is pre-funded by the harness.",
-              url: "https://getfoundry.sh/anvil/",
+              symbol: "ETH",
+              amount: LOCAL_NATIVE_AMOUNT,
+              transactionId: transfer.nativeTransactionId ?? null,
+              note: "Local anvil chain: 1 ETH is sent for gas.",
             }
           : {
               note: "HBAR cannot be minted by this app. Use the official Hedera faucet.",
@@ -271,7 +319,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
     idempotency.complete("faucet", body.address, key, requestHash, 200, response);
     reply.code(200);
     return response;
-  });
+  }, RATE(10));
 
   /* ---------------------------------------------------------------- */
   /* GET /api/balances/:address                                       */
@@ -297,6 +345,48 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       collateral: collateral ?? "0",
       associated,
     };
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* POST /api/agents/:id/heartbeat                                   */
+  /* ---------------------------------------------------------------- */
+  mountPost(app, API_BASES, "/agents/:id/heartbeat", async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = parseWith(HeartbeatBody, request.body);
+    requireProductStore(ctx);
+    const agent = await store.getAgent(params.id);
+    if (!agent) {
+      throw new AppError("agent_not_found", `Agent ${params.id} was not found.`, { agentId: params.id });
+    }
+    if (Math.abs(now() - body.observedAt) > 300) {
+      throw new AppError("invalid_request", "Heartbeat observedAt is outside the 300 second window.");
+    }
+    const message = heartbeatMessage({
+      agentId: agent.agentId,
+      chainId: config.chainId,
+      runtime: agent.runtime,
+      observedAt: body.observedAt,
+    });
+    const valid = await verifyMessage({
+      address: agent.runtime,
+      message,
+      signature: body.signature,
+    }).catch(() => false);
+    if (!valid) {
+      throw new AppError(
+        "heartbeat_invalid_signature",
+        "Heartbeat signature does not recover to the agent runtime.",
+      );
+    }
+
+    const last = agent.lastSeenAt ?? null;
+    if (last !== null && body.observedAt - last < HEARTBEAT_MIN_INTERVAL_SECONDS) {
+      reply.code(200);
+      return { agentId: agent.agentId, online: true, lastSeenAt: last, accepted: false };
+    }
+    await store.recordAgentSeen({ chainId: config.chainId, agentId: agent.agentId, at: body.observedAt });
+    reply.code(200);
+    return { agentId: agent.agentId, online: true, lastSeenAt: body.observedAt, accepted: true };
   });
 
   /* ---------------------------------------------------------------- */
@@ -377,6 +467,39 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         );
       }
 
+      const receivedAt = now();
+      // Collapse an identical abstain: it commits to nothing new and would
+      // spend a message fee every tick.
+      if (body.action === "ABSTAIN") {
+        const latest = await store.latestDecisionFor(body.agentId);
+        if (isDuplicateAbstain(latest, body, receivedAt)) {
+          const response = {
+            decisionId: latest!.decisionId,
+            decisionHash: latest!.decisionHash,
+            status: "DEDUPED" as const,
+            hcs: config.capabilities.hcs ? ("PENDING" as const) : ("NOT_CONFIGURED" as const),
+            receivedAt: latest!.receivedAt,
+            deduped: true,
+          };
+          idempotency.complete("decisions", body.runtime, key, requestHash, 200, response);
+          reply.code(200);
+          return response;
+        }
+      }
+
+      const hourAgo = receivedAt - 3_600;
+      const [total, abstains] = await Promise.all([
+        store.countDecisionsSince({ agentId: body.agentId, since: hourAgo }),
+        store.countDecisionsSince({ agentId: body.agentId, since: hourAgo, action: "ABSTAIN" }),
+      ]);
+      const quota = decisionQuotaVerdict({ total, abstains, action: body.action });
+      if (quota) {
+        throw new AppError("rate_limited", quota.message, {
+          agentId: body.agentId,
+          retryAfterSeconds: quota.retryAfterSeconds,
+        });
+      }
+
       const existing = await store.findDecisionByHash(decisionHash);
       if (existing) {
         const response = {
@@ -416,7 +539,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         reason: body.reason,
         signature,
         signatureHash: hashBytes(signature),
-        receivedAt: now(),
+        receivedAt,
         source: "API",
         hcs: null,
       };
@@ -447,22 +570,14 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       let hcsState: "PENDING" | "NOT_CONFIGURED" = "NOT_CONFIGURED";
       if (dataStore && config.topics?.decisions) {
         try {
-          const { message } = fitEnvelope(
-            decisionEnvelope({
-              chainId: config.chainId,
-              decisionId: record.decisionId,
-              decisionHash: record.decisionHash,
-              agentId: record.agentId,
-              runtime: record.runtime,
-              requestId: record.requestId ?? "",
-              action: record.action,
-              policyHash: record.policyHash ?? undefined,
-              observedAt: record.observedAt,
-              signature: record.signature,
-              terms: record.terms ?? undefined,
-              at: now(),
-            }),
-          );
+          const { message } = decisionMessage({
+            chainId: config.chainId,
+            decisionId: record.decisionId,
+            decisionHash: record.decisionHash,
+            signature: record.signature,
+            body: unsigned as Record<string, unknown>,
+            at: now(),
+          });
           await enqueueDecisionOutbox(dataStore, {
             chainId: config.chainId,
             decisionId: record.decisionId,
@@ -493,6 +608,32 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       idempotency.abandon("decisions", body.runtime, key);
       throw error;
     }
+  }, RATE(60));
+
+  /* ---------------------------------------------------------------- */
+  /* GET /api/leaderboard                                             */
+  /* ---------------------------------------------------------------- */
+  mount(app, API_BASES, "/leaderboard", async (_request, reply) => {
+    requireProductStore(ctx);
+    const [agents, decisions, offers] = await Promise.all([
+      store.listAgents(),
+      store.listDecisions(),
+      store.listOffers(),
+    ]);
+    const result = scoreLeaderboard({
+      agents,
+      decisions,
+      offers,
+      hcsConfigured: Boolean(config.topics?.decisions),
+      now: now(),
+    });
+    reply.header("cache-control", "public, max-age=15");
+    return {
+      ...result,
+      weights: LEADERBOARD_WEIGHTS,
+      caps: LEADERBOARD_CAPS,
+      asOf: now(),
+    };
   });
 
   /* ---------------------------------------------------------------- */
@@ -612,7 +753,10 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
         lastPublishedAt: worker?.lastPublishedAt ?? null,
         lastSequence: Number(worker?.lastSequence ?? 0),
       },
-      messages: rows.slice(-20).reverse().map((row) => hcsMessageView(row, knownDecisions)),
+      messages: dedupeHcsMessages(rows)
+        .slice(-20)
+        .reverse()
+        .map((row) => hcsMessageView(row, knownDecisions)),
       nextCursor: null,
     };
   });
@@ -636,7 +780,7 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
       (await store.listDecisions()).map((decision) => decision.decisionHash.toLowerCase()),
     );
     return {
-      items: rows.map((row) => hcsMessageView(row, knownDecisions)),
+      items: dedupeHcsMessages(rows).map((row) => hcsMessageView(row, knownDecisions)),
       nextCursor: rows.at(-1)?.sequenceNumber ?? query.after ?? null,
     };
   });
@@ -647,19 +791,72 @@ export async function registerOpsRoutes(app: FastifyInstance, ctx: ServiceContex
   mount(app, API_BASES, "/economics", async (_request, reply) => {
     requireProductStore(ctx);
     reply.header("cache-control", "no-store");
+
+    const [loans, claims, poolLiquidity] = await Promise.all([
+      store.listLoans(),
+      store.listFaucetClaims().catch(() => []),
+      chain.poolLiquidity().catch(() => null),
+    ]);
+
+    const sum = (values: Array<string | null | undefined>) =>
+      values.reduce((total, value) => total + BigInt(value ?? "0"), 0n);
+    const liquidated = loans.filter((loan) => loan.status === "LIQUIDATED");
+    const open = loans.filter(
+      (loan) => loan.status === "ACTIVE" || loan.status === "DEFAULTED",
+    );
+
+    const interestReceived = sum(loans.map((loan) => loan.interestPaid));
+    const principalRepaid = sum(loans.map((loan) => loan.principalPaid));
+    const badDebt = sum(liquidated.map((loan) => loan.badDebt));
+    const recovery = sum(liquidated.map((loan) => loan.recovery));
+    const outstandingPrincipal = sum(open.map((loan) => loan.outstandingPrincipal));
+    const seedCapital = sum(claims.map((claim) => claim.amountAtomic));
+    // Money that returned to lenders from loans; seed and internal transfers are
+    // deliberately not counted as revenue.
+    const receipts = principalRepaid + interestReceived + recovery;
+
+    const entries = claims.slice(0, 200).map((claim) => ({
+      id: `faucet:${claim.address}:${claim.claimedAt}`,
+      category: "faucet",
+      classification: "seed" as const,
+      amount: claim.amountAtomic,
+      asset: "iUSDC",
+      status: "settled",
+      transactionId: claim.transactionId,
+      evidence: "faucet claim; seed capital, not revenue",
+    }));
+
     return {
-      status: "INCOMPLETE" as const,
+      status: "incomplete" as const,
       generatedAt: now(),
-      assets: [],
-      entries: [],
-      nextCursor: null,
-      disclosures: {
-        incomplete: true,
-        unknownCosts:
-          "Infrastructure and model costs are not independently reconciled on this deployment.",
-        balance: null,
-        runwayDays: null,
+      reason:
+        "External revenue and operating costs are not independently evidenced on this deployment.",
+      assets: {
+        iUSDC: {
+          receipts: receipts.toString(),
+          externalRevenue: "0",
+          internalTransfers: "0",
+          seedCapital: seedCapital.toString(),
+          refunds: "0",
+        },
       },
+      entries,
+      summary: {
+        interestReceived: interestReceived.toString(),
+        principalRepaid: principalRepaid.toString(),
+        principalWrittenOff: "0",
+        interestWrittenOff: "0",
+        badDebt: badDebt.toString(),
+        recovery: recovery.toString(),
+        outstandingPrincipal: outstandingPrincipal.toString(),
+        poolLiquidity: poolLiquidity ?? "0",
+      },
+      gaps: [
+        "External revenue is zero: this deployment has no independent payer.",
+        "Internal transfers and refunds are not indexed; they are omitted rather than estimated.",
+        "Infrastructure and model costs are not independently reconciled.",
+        "The principal/interest write-off split is not projected; badDebt is the total.",
+      ],
     };
   });
 }
