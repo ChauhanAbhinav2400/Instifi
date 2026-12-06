@@ -56,6 +56,16 @@ async function expireLease(store: TestStore["store"], backend: string, id: numbe
   }
 }
 
+async function makeAvailable(store: TestStore["store"], backend: string, id: number) {
+  if (backend === "postgres") {
+    await store.execute(`UPDATE outbox SET available_at = now() - interval '1 second' WHERE id = $1`, [id]);
+    return;
+  }
+  const rows = (store as unknown as { outbox: Map<number, { availableAt: Date }> }).outbox;
+  const row = rows.get(id)!;
+  rows.set(id, { ...row, availableAt: new Date(Date.now() - 1_000) });
+}
+
 for (const backend of backends()) {
   test(`INV-D02 outbox dedupes enqueue by kind and key [${backend}]`, async () => {
     const { store, cleanup } = await createTestStore(backend);
@@ -250,6 +260,46 @@ for (const backend of backends()) {
       assert.equal(first.length, 2);
       const second = await store.leaseOutbox({ owner: "relay-b", limit: 2, leaseSeconds: 30 });
       assert.equal(second.length, 0);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test(`a definite failure clears the transaction id so the retry uses a fresh one [${backend}]`, async () => {
+    const { store, cleanup } = await createTestStore(backend);
+    try {
+      const { id } = await enqueue(store, "296:0xb1:0");
+      const transport = new FakeTransport();
+
+      // Attempt 1: the network rejects the submit outright.
+      transport.submitStatus = "FAILED";
+      const first = await runRelayPass(store, { owner: "relay-a", transport });
+      assert.equal(first.retryScheduled, 1);
+      const afterSubmitFail = await store.getOutbox(id);
+      assert.equal(afterSubmitFail?.status, "PENDING");
+      assert.equal(afterSubmitFail?.transactionId, null);
+
+      // Attempt 2: a fresh id is generated and submitted; consensus reports a failure.
+      await makeAvailable(store, backend, id);
+      transport.submitStatus = "SUCCESS";
+      transport.receiptStatus = "FAILED";
+      const second = await runRelayPass(store, { owner: "relay-a", transport });
+      assert.equal(second.retryScheduled, 1);
+      assert.equal(transport.submitted.length, 2);
+      assert.notEqual(transport.submitted[0], transport.submitted[1]);
+      assert.equal((await store.getOutbox(id))?.transactionId, null);
+
+      // Attempt 3: no stale-id receipt lookup; a third fresh id confirms.
+      await makeAvailable(store, backend, id);
+      transport.receiptStatus = "SUCCESS";
+      const receiptsBefore = transport.receipts.length;
+      const third = await runRelayPass(store, { owner: "relay-a", transport });
+      assert.equal(third.confirmed, 1);
+      assert.equal(new Set(transport.submitted).size, 3);
+      assert.equal(transport.receipts.length, receiptsBefore + 1);
+      const confirmed = await store.getOutbox(id);
+      assert.equal(confirmed?.status, "CONFIRMED");
+      assert.equal(confirmed?.transactionId, transport.submitted[2]);
     } finally {
       await cleanup();
     }

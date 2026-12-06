@@ -976,6 +976,9 @@ export class PostgresStore implements Store {
       `UPDATE outbox
           SET status = CASE WHEN attempts >= $4 THEN 'DEAD' ELSE 'PENDING' END,
               lease_owner = NULL, lease_expires_at = NULL,
+              -- A definite failure burns this transaction id; the next attempt
+              -- generates a fresh one (only an UNKNOWN outcome reuses it).
+              transaction_id = NULL, submitted_at = NULL,
               last_error = $3,
               available_at = now() + make_interval(secs => least(power(2, attempts) * 5, 600)),
               updated_at = now()

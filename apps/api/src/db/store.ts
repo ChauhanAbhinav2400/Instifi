@@ -950,6 +950,10 @@ export class MemoryStore implements Store {
       status: dead ? "DEAD" : "PENDING",
       leaseOwner: null,
       leaseExpiresAt: null,
+      // A definite failure burns this transaction id; the next attempt must
+      // generate a fresh one instead of resubmitting it until it expires.
+      transactionId: null,
+      submittedAt: null,
       lastError: input.error,
       availableAt: new Date(now.getTime() + backoffSeconds * 1000),
       updatedAt: now,

@@ -102,7 +102,10 @@ export type ProcessOutcome =
  * Crash safety: the transaction id is persisted before `submit`, so a process
  * that dies after the network accepted the message leaves a LEASED row with the
  * id. The next attempt reads it, queries the receipt, and confirms instead of
- * submitting a second message (`INV-D02`).
+ * submitting a second message (`INV-D02`). Only an UNKNOWN outcome keeps the id:
+ * `failOutbox` clears it on a definite submit/receipt failure, so a retry
+ * submits under a fresh id rather than replaying one Hedera already rejected
+ * (which would end in TRANSACTION_EXPIRED and DEAD).
  */
 export async function processOutboxRow(
   store: Store,
