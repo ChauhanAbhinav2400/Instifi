@@ -51,6 +51,25 @@ export interface BuildOptions {
   chainSync?: boolean;
   /** Project contract logs. Defaults to on outside tests when a deployment block exists. */
   eventIndexer?: boolean;
+  /**
+   * Receives every unexpected (500) error. The response stays generic; this is
+   * the only place the cause is visible. Defaults to one JSON line on stderr.
+   */
+  onInternalError?: (error: unknown, context: { requestId: string; method: string; url: string }) => void;
+}
+
+function logInternalError(error: unknown, context: { requestId: string; method: string; url: string }): void {
+  const err = error as { message?: string; code?: string; stack?: string };
+  process.stderr.write(
+    `${JSON.stringify({
+      level: "error",
+      message: "internal_error",
+      ...context,
+      error: err?.message ?? String(error),
+      code: err?.code,
+      stack: err?.stack?.split("\n").slice(0, 6).join("\n"),
+    })}\n`,
+  );
 }
 
 export interface BuiltApi {
@@ -223,6 +242,13 @@ export async function buildApi(options: BuildOptions = {}): Promise<BuiltApi> {
     if (status === 400 && /JSON/i.test((error as Error).message ?? "")) {
       const bad = new AppError("invalid_request", "Request body is not valid JSON.");
       return reply.code(bad.status).send(bad.toBody(requestId));
+    }
+    // Unexpected errors were swallowed without a trace, so a failing route
+    // (e.g. POST /api/sync/tx) only ever showed "internal_error".
+    try {
+      (options.onInternalError ?? logInternalError)(error, { requestId, method: request.method, url: request.url });
+    } catch {
+      // Logging must never change the response.
     }
     const internal = new AppError("internal_error", "The request could not be completed.");
     return reply.code(internal.status).send(internal.toBody(requestId));
