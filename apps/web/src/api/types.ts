@@ -148,7 +148,7 @@ export type AgentSummary = {
 
 export type AgentDetail = AgentSummary & { recentDecisions: Decision[] };
 
-export type RequestStatus = "OPEN" | "FILLED" | "CANCELLED" | "EXPIRED";
+export type RequestStatus = "OPEN" | "FUNDED" | "CANCELLED" | "EXPIRED";
 export type FinancingRequest = {
   requestId: string;
   borrower: Address;

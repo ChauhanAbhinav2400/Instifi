@@ -15,6 +15,7 @@ export function statusTone(status: string): BadgeTone {
     case "VERIFIED":
       return "success";
     case "FILLED":
+    case "FUNDED":
     case "ACCEPTED":
     case "JOINED":
     case "CONSENTED":

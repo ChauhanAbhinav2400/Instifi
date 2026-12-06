@@ -28,6 +28,8 @@ export function createDb(url: string, applicationName = "instifi-api", ownsPool 
     statement_timeout: 15_000,
     idle_in_transaction_session_timeout: 10_000,
   });
+  // A dropped idle connection is an event, not a reason to crash the process.
+  pool.on("error", () => undefined);
   const db = drizzle(pool, { schema, casing: "snake_case" });
   const store = new PostgresStore(pool, pool, ownsPool);
   return { pool, db, store };
