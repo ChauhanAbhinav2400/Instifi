@@ -17,6 +17,31 @@ export interface HcsMessageView {
  * API shape for one mirrored HCS message. The console renders these directly,
  * and an agent following the topic through the API gets the same object.
  */
+/**
+ * Collapse relay duplicates. HCS has no uniqueness, so the same chain event can
+ * be published by more than one deployment relaying the same topic. Market
+ * messages dedupe on (txHash, logIndex); every other message keeps its sequence
+ * identity.
+ */
+export function dedupeHcsMessages(rows: HcsMessageRow[]): HcsMessageRow[] {
+  const seen = new Set<string>();
+  const unique: HcsMessageRow[] = [];
+  for (const row of rows) {
+    const payload = row.payload;
+    const txHash = typeof payload.txHash === "string" ? payload.txHash.toLowerCase() : null;
+    const logIndex = payload.logIndex;
+    const marketKey =
+      row.topicKind === "market" && txHash !== null && (typeof logIndex === "number" || typeof logIndex === "string")
+        ? `market:${txHash}:${String(logIndex)}`
+        : null;
+    const key = marketKey ?? `${row.chainId}:${row.topicId}:${row.sequenceNumber}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(row);
+  }
+  return unique;
+}
+
 export function hcsMessageView(
   row: HcsMessageRow,
   knownDecisionHashes?: ReadonlySet<string>,

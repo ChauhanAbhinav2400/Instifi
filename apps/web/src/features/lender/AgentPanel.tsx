@@ -58,8 +58,9 @@ export function AgentPanel({
   const value = parseBaseUnits(amount, config.loanAsset.decimals);
   const overFree = value !== null && available !== null && value > available;
   const identity = identityCopy(agent.identity);
-  const identityClass =
-    identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
+  const identityClass = !identity
+    ? ""
+    : identity.tone === "danger" ? "identity-danger" : identity.tone === "warning" ? "identity-warning" : identity.tone === "success" ? "identity-success" : "";
 
   const deposit = async () => {
     setLocalError(null);
@@ -305,9 +306,11 @@ export function AgentPanel({
       </Dialog>
 
       <div className="panel-body stack stack-4">
-        <p className={`identity-note ${identityClass}`}>
-          <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
-        </p>
+        {identity ? (
+          <p className={`identity-note ${identityClass}`}>
+            <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
+          </p>
+        ) : null}
 
         <div>
           <h3 className="panel-title">Vault accounting</h3>

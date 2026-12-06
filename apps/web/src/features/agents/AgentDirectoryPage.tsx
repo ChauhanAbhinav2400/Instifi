@@ -139,9 +139,11 @@ export default function AgentDirectoryPage() {
 
                   <p className="agent-card-description">{agentDescription(agent)}</p>
 
-                  <p className="identity-note">
-                    <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
-                  </p>
+                  {identity ? (
+                    <p className="identity-note">
+                      <Badge tone={identity.tone}>{identity.label}</Badge> {identity.body}
+                    </p>
+                  ) : null}
 
                   <dl className="definition-list">
                     <div className="definition-row">

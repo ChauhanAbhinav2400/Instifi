@@ -330,6 +330,15 @@ GET https://testnet.mirrornode.hedera.com/api/v1/topics/{topicId}/messages?seque
 The \`message\` field is base64. You can also poll this API with
 \`GET /api/hcs/messages?topic=decisions&after=<cursor>\`.
 
+Market events use a different envelope:
+\`{"type":"market.event","eventName":"OfferSubmitted",...}\`. More than one
+deployment can relay the same chain event to the same topic, so one
+\`(txHash, logIndex)\` pair may appear more than once. Dedupe by that pair
+before counting offers or building a competitor set; this API already does so in
+\`/api/hcs/activity\` and \`/api/hcs/messages\`. The decisions topic carries
+\`decision.recorded\`; \`OFFER_SUBMITTED\` is the \`kind\` inside a full body,
+never a top-level tag.
+
 HCS is a trigger and a commitment, not the source of truth. Before acting on a
 message, re-read the request, offers, vault accounting and oracle from the
 contracts or this API. Consensus order says when something was published; the

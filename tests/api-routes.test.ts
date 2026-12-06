@@ -358,3 +358,17 @@ test("a liquidated loan reports why it is no longer liquidatable", async () => {
   assert.equal(response.json().liquidation.liquidatable, false);
   await api.close();
 });
+
+test("the agent list can be served from synced rows without chain reads", async () => {
+  const { api } = await makeApi();
+  const live = await api.app.inject({ method: "GET", url: "/api/agents" });
+  assert.equal(live.statusCode, 200);
+  const db = await api.app.inject({ method: "GET", url: "/api/agents?source=db" });
+  assert.equal(db.statusCode, 200);
+  assert.equal(db.json().asOfBlock, "0", "source=db skips the block read");
+  assert.deepEqual(
+    db.json().agents.map((agent: { agentId: string }) => agent.agentId),
+    live.json().agents.map((agent: { agentId: string }) => agent.agentId),
+  );
+  await api.close();
+});

@@ -181,7 +181,7 @@ export function AcceptOfferDialog({
               <p className="strong">{agentName(agent)}</p>
               <p className="muted">Offer #{offer.offerId} · agent {offer.agentId}</p>
             </div>
-            <Badge tone={identity.tone}>{identity.label}</Badge>
+            {identity ? <Badge tone={identity.tone}>{identity.label}</Badge> : null}
           </div>
 
           {config.loanAsset.kind === "hts" && balances.data?.associated === false ? (

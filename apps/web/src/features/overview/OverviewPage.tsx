@@ -22,7 +22,7 @@ export default function OverviewPage() {
   const wallet = useWallet();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents", { interval: POLL.live });
+  const agents = useApiQuery<{ agents: AgentSummary[] }>("/api/agents?source=db", { interval: POLL.live });
   const requests = useApiQuery<RequestList>("/api/market/requests?status=OPEN&limit=50", {
     interval: POLL.live,
   });
@@ -35,7 +35,9 @@ export default function OverviewPage() {
   // Retired agents keep their history but are not lenders any more.
   const agentList = (agents.data?.agents ?? []).filter((agent) => agent.status !== "RETIRED");
   const liquidity = sumAtomic(agentList.map((agent) => agent.vaultAccounting?.availableLiquidity));
-  const activeAgents = agentList.filter((agent) => agent.status === "ACTIVE").length;
+  // Active means a runtime that is actually up right now: the DB heartbeat, not
+  // the registry, which only says the agent is allowed to act.
+  const activeAgents = agentList.filter((agent) => agent.status === "ACTIVE" && agent.online).length;
   const openRequests = requests.data?.requests?.length ?? 0;
   const myActiveLoans = (loans.data?.loans ?? []).filter((loan) => loan.status === "ACTIVE").length;
   const topLenders = [...agentList]
@@ -85,7 +87,7 @@ export default function OverviewPage() {
         <StatTile
           label="Active lenders"
           value={activeAgents}
-          hint="Registry status ACTIVE."
+          hint="Runtime online now, from the last heartbeat."
           loading={agents.loading && !agents.data}
         />
         <StatTile

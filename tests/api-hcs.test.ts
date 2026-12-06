@@ -364,3 +364,47 @@ test("hcs activity reports the mirrored cursor and stored messages", async () =>
 
   await api.close();
 });
+test("market messages published twice for one chain event collapse to one record", async () => {
+  const dataStore = openMemoryStore();
+  const clock = { t: CLOCK };
+  const api = await buildApi({
+    env: { NODE_ENV: "test" },
+    config: configWithTopics(),
+    store: seededStore({}),
+    chain: new FakeChain(() => clock.t),
+    dataStore,
+    hcsWorkers: false,
+    now: () => clock.t,
+  });
+
+  const marketRow = (sequenceNumber: string, txHash: string, logIndex: number, hash: `0x${string}`) => ({
+    chainId: 31337,
+    topicId: TOPICS.market,
+    sequenceNumber,
+    topicKind: "market" as const,
+    consensusTimestamp: `179635818${sequenceNumber}.770272608`,
+    messageType: "market.event",
+    messageHash: hash,
+    payer: "0.0.11624437",
+    payload: { type: "market.event", chainId: 31337, eventName: "OfferSubmitted", txHash, logIndex, blockNumber: "9", blockTime: CLOCK, payload: {} },
+    isChunked: false,
+  });
+
+  const duplicated = HASH(0x75);
+  await dataStore.insertHcsMessage(marketRow("1", duplicated, 1, HASH(0x10)));
+  await dataStore.insertHcsMessage(marketRow("2", duplicated, 1, HASH(0x11)));
+  await dataStore.insertHcsMessage(marketRow("3", HASH(0x76), 1, HASH(0x12)));
+
+  const activity = await api.app.inject({ method: "GET", url: "/api/hcs/activity" });
+  assert.equal(activity.statusCode, 200);
+  const messages = activity.json().messages as Array<{ sequence: number; txHash?: string }>;
+  assert.equal(messages.length, 2, "the duplicated chain event is shown once");
+  assert.equal(messages.filter((message) => message.txHash === duplicated).length, 1);
+
+  const listed = await api.app.inject({ method: "GET", url: "/api/hcs/messages?topic=market&limit=10" });
+  assert.equal(listed.statusCode, 200);
+  assert.equal(listed.json().items.length, 2);
+  assert.equal(listed.json().nextCursor, "3");
+
+  await api.close();
+});
