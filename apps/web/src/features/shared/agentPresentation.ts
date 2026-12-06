@@ -37,11 +37,9 @@ export function identityCopy(identity: AgentSummary["identity"] | null | undefin
       };
     case "UNVERIFIED":
     default:
-      return {
-        label: "Not verified",
-        body: "This agent has no verified identity record.",
-        tone: "neutral",
-      };
+      // The optional identity layer has nothing to report here either; the card
+      // only shows a verified name or a real failure.
+      return null;
   }
 }
 
