@@ -38,6 +38,7 @@ const TESTNET_GRACE = 3n * 24n * 60n * 60n;
 const MAX_LTV_BPS = 8000;
 const HAIRCUT_BPS = 1000;
 const LOCAL_PRICE_6 = 3000n * 1_000_000n;
+const LOCAL_POOL_FUNDING = 50_000n * 10n ** 6n;
 
 const ERC20_ABI = [
   { type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] },
@@ -566,6 +567,14 @@ async function run(ctx: Ctx, preflightResult: Preflight): Promise<DeployResult> 
     await send(ctx, "MockToken", tWETH.address, "mint", [borrower, 100n * 10n ** 18n]);
     manifest.borrower = borrower;
     console.log(`seeded borrower ${borrower} with 100000 iUSDC and 100 tWETH`);
+
+    // Without backstop liquidity every liquidation reverts with
+    // Pool__InsufficientLiquidity, and the console has no pool-funding action.
+    const poolFunding = LOCAL_POOL_FUNDING;
+    await send(ctx, "MockToken", iUSDC.address, "mint", [governor, poolFunding]);
+    await send(ctx, "MockToken", iUSDC.address, "approve", [pool, poolFunding]);
+    await send(ctx, "LiquidationPool", pool, "fund", [poolFunding]);
+    console.log(`funded the liquidation pool with ${poolFunding / 10n ** 6n} iUSDC`);
   } else {
     const pre = preflightResult.testnet;
     if (!pre) throw new Error("internal: testnet preflight missing");
